@@ -4088,10 +4088,14 @@ const SFX = (() => {
     const g3 = ctx.createGain(); envG(g3, t, 0.001, 0.2, sup ? 0.35 : 0.9);
     os.connect(g3); route(g3, vol, rev * 0.6); os.start(t); os.stop(t + 0.3);
   };
+  // Repli autonome pour le mix de proximité défini dans immersion.js.
+  S.baseShot = S.shot;
   /* impact lointain, retardé par la vitesse du son */
   S.later = (dist, fn) => {
-    const d = dist / 343;
-    if (d < 0.04) fn(); else setTimeout(fn, d * 1000);
+    const world = typeof Game !== 'undefined' ? Game.world : null;
+    const play = () => { if (!world || (Game.world === world && Game.active && !App.paused)) fn(); };
+    const d = Math.max(0, dist) / 343;
+    if (d < 0.001) play(); else setTimeout(play, d * 1000);
   };
   const dvol = (dist) => clamp(1 / (1 + dist * 0.012), 0.12, 1);
 
@@ -5899,7 +5903,7 @@ class Particles {
       const p = this.p[i], o = i * 3;
       if (p.life <= 0) { this.alpha[i] = 0; continue; }
       any = true;
-      p.life -= dt;
+      p.life = Math.max(0, p.life - dt);
       const k = Math.exp(-p.drag * dt);
       p.vx *= k; p.vy = p.vy * k - p.grav * dt; p.vz *= k;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
@@ -6132,7 +6136,8 @@ class SteelTarget {
     }
     if (this.plate) this.plate.userData.owner = this;
     world.addTarget(this);
-    this.freq = o.freq || clamp(2200 * Math.pow(0.3 / d, 0.55), 280, 4200) * (this.kind === 'bell' ? 0.8 : 1);
+    // Couleur sonore indicative : une plaque large vibre plus bas.
+    this.freq = o.freq || (this.kind === 'bell' ? 850 * Math.pow(0.3 / d, 0.8) : clamp(490 * Math.pow(0.3 / d, 2), 80, 3200));
     this.ringKind = o.ring || (this.kind === 'bell' ? 'bell' : this.kind === 'gong' ? 'gong' : this.kind === 'ibeam' ? 'ibeam' : 'plate');
   }
   _plate(d) {
@@ -6165,7 +6170,12 @@ class SteelTarget {
     // dynamique
     const pdir = b.dir.clone();
     if (this.kind === 'gong' || this.kind === 'plate' || this.kind === 'bell') {
-      this.omega += clamp(b.speed * b.ammo.g * 0.00045, 0.4, 5) * (pdir.z < 0 ? -1 : 1) * -1 / Math.max(0.5, this.chainL + 0.4) * (this.kind === 'bell' ? 0.6 : 1);
+      const L = Math.max(0.25, Math.abs(this.plateY)), mass = this.kind === 'bell' ? 3.5 : Math.PI * this.d * this.d * 0.25 * 0.021 * 7850;
+      const momentum = b.speed * b.ammo.g / 1000;
+      const local = this.pivot.worldToLocal(hit.point.clone());
+      const arm = clamp(-local.y, 0.05, L + this.d * 0.5);
+      this.omega = clamp(this.omega - pdir.z * momentum * arm / (mass * L * L), -2.5, 2.5);
+      this.twistV = (this.twistV || 0) + clamp(pdir.z * momentum * local.x / Math.max(0.1, mass * this.d * this.d), -0.5, 0.5);
     } else if (this.kind === 'popper') {
       if (!this.fallen) { this.fallen = true; this.timer = 0; SFX.thud(0.4, 400); }
     } else if (this.kind === 'paddle') { this.flipped = !this.flipped; this.flipTo = this.flipped ? Math.PI : 0; }
@@ -6175,6 +6185,8 @@ class SteelTarget {
   }
   reset() {
     this.rung = false;
+    this.ang = this.omega = this.twist = this.twistV = this.tw = 0;
+    if (this.pivot) this.pivot.rotation.set(0, 0, 0);
     if (this.kind === 'popper') { this.fallen = false; }
     if (this.kind === 'paddle') { this.flipped = false; this.flipTo = 0; }
     if (this.cg && this.repaint) this.repaint(); // on repeint le gong, comme au stand
@@ -6182,10 +6194,16 @@ class SteelTarget {
   update(dt) {
     if (this.pivot && (this.kind === 'gong' || this.kind === 'plate' || this.kind === 'bell')) {
       // pendule amorti
-      const L = Math.max(0.3, this.chainL + 0.1);
-      const acc = -(9.81 / L) * Math.sin(this.ang);
-      this.omega += acc * dt; this.omega *= Math.exp(-0.9 * dt); this.ang += this.omega * dt; this.ang = clamp(this.ang, -1.2, 1.2);
+      const L = Math.max(0.25, Math.abs(this.plateY));
+      const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
+      for (let i = 0; i < n; i++) {
+        this.omega = (this.omega - (9.81 / L) * Math.sin(this.ang) * h) * Math.exp(-0.65 * h);
+        this.ang = clamp(this.ang + this.omega * h, -1.05, 1.05);
+        this.twistV = ((this.twistV || 0) - 42 * (this.twist || 0) * h) * Math.exp(-2.2 * h);
+        this.twist = (this.twist || 0) + this.twistV * h;
+      }
       this.pivot.rotation.x = this.ang;
+      this.pivot.rotation.y = this.twist;
     } else if (this.kind === 'popper') {
       const to = this.fallen ? -1.45 : 0;
       this.fallA = lerp(this.fallA, to, 1 - Math.exp(-(this.fallen ? 9 : 6) * dt));
@@ -6573,30 +6591,43 @@ class RangeWorld {
     this.casingPool = [];
   }
   ejectCasing(pos, vel, kind) {
-    let c = this.casingPool.find((x) => !x.live);
+    let c = this.casingPool.length < 90 ? null : this.casingPool.filter((x) => !x.live).sort((a, b) => a.born - b.born)[0] || this.casingPool[0];
     const shell = kind === '12ga', big = kind === '.308' || kind === '7.62x39' || kind === '5.56' || kind === '.357';
     if (!c) { c = { m: new THREE.Mesh(this.casingGeo, this.casingMat), live: false }; this.scene.add(c.m); this.casingPool.push(c); if (this.casingPool.length > 90) { const o = this.casingPool.shift(); this.scene.remove(o.m); } }
     c.m.geometry = shell ? this.casingGeoBig : this.casingGeo; c.m.material = shell ? this.shellMat : this.casingMat;
-    const sc = kind === '.308' ? 1.55 : kind === '7.62x39' ? 1.3 : kind === '.357' ? 1.1 : kind === '.45' ? 1.1 : 1; c.m.scale.setScalar(shell ? 1 : sc);
+    const sizes = { '5.56': [1, 2.35], '7.62x39': [1.15, 2.05], '.308': [1.18, 2.68], '.357': [1, 1.72], '.45': [1.2, 1.2] };
+    const sc = sizes[kind] || [1, 1]; c.m.scale.set(sc[0], sc[1], sc[0]);
     c.m.position.copy(pos); c.v = vel.clone(); c.av = V3(rnd(-30, 30), rnd(-30, 30), rnd(-30, 30)); c.live = true; c.m.visible = true; c.t = 0; c.bounces = 0; c.kind = kind;
     c.m.rotation.set(rnd(0, TAU), rnd(0, TAU), rnd(0, TAU));
+    c.born = this.t;
     return c;
   }
   updateCasings(dt) {
     for (const c of this.casingPool) {
       if (!c.live) continue;
+      const prevY = c.m.position.y;
       c.v.y -= 9.81 * dt; c.m.position.addScaledVector(c.v, dt);
       c.m.rotation.x += c.av.x * dt; c.m.rotation.y += c.av.y * dt; c.m.rotation.z += c.av.z * dt;
-      const gy = this.groundAt(c.m.position);
-      if (c.m.position.y < gy + 0.005) {
-        c.m.position.y = gy + 0.005;
-        if (c.bounces < 3 && Math.abs(c.v.y) > 0.6) { SFX.casing(c.kind === '12ga', this.pan(c.m.position)); c.v.y *= -0.38; c.v.x *= 0.55; c.v.z *= 0.55; c.av.multiplyScalar(0.6); c.bounces++; }
+      const gy = this.groundAt(c.m.position, prevY), radius = c.kind === '12ga' ? 0.0105 : 0.0052 * c.m.scale.x;
+      if (c.m.position.y < gy + radius) {
+        c.m.position.y = gy + radius;
+        const surface = gy > 0.3 ? 'wood' : this.surfaceAt(c.m.position);
+        const hard = surface === 'concrete' || surface === 'wood', bounce = hard ? (surface === 'wood' ? 0.24 : 0.36) : 0.09;
+        if (c.bounces < 3 && Math.abs(c.v.y) > 0.6) { SFX.casing(c.kind === '12ga', this.pan(c.m.position), { surface, speed: Math.abs(c.v.y), dist: c.m.position.distanceTo(this.player.pos), bounce: c.bounces }); c.v.y *= -bounce; c.v.x *= hard ? 0.62 : 0.2; c.v.z *= hard ? 0.62 : 0.2; c.av.multiplyScalar(hard ? 0.55 : 0.1); c.bounces++; }
         else { c.v.set(0, 0, 0); c.av.set(0, 0, 0); c.live = false; c.m.rotation.x = Math.PI / 2; c.m.rotation.z = rnd(0, TAU); }
       }
       if (c.m.position.z < -2.0 && this.kind === 'indoor' && c.m.position.y < 1.1 && c.m.position.z > -2.6) { /* tombe du banc */ }
     }
   }
-  groundAt(p) { if (this.kind === 'indoor') return (p.z < -0.25 && p.z > -1.0 && p.y > 0.95) ? 1.03 : 0; return (this.kind === 'outdoor' && Math.abs(p.x) < 4.2 && p.z > -1.05 && p.z < -0.3 && p.y > 0.9) ? 1.0 : 0; }
+  groundAt(p, prevY = p.y) {
+    if (this.kind === 'indoor') return (Math.abs(p.x) < 4 && p.z < -0.25 && p.z > -1.0 && prevY >= 1.03) ? 1.03 : 0;
+    if (Math.abs(p.x) < 4.5 && p.z > -1.09 && p.z < -0.31 && prevY >= 1) return 1;
+    return Math.abs(p.x) < 7 && p.z >= -3 && p.z <= 5 ? 0.12 : Math.abs(p.x) < 3.5 ? 0.012 : 0;
+  }
+  surfaceAt(p) {
+    if (this.kind === 'indoor' || (Math.abs(p.x) < 7 && p.z >= -3 && p.z <= 5)) return 'concrete';
+    return Math.abs(p.x) < 3.5 ? 'gravel' : 'grass';
+  }
   /* ---------- effets ---------- */
   sparks(p, n, count = 8, power = 1) {
     n = arguments[1]; const nn = n.isVector3 ? n : V3(0, 1, 0);
@@ -6693,7 +6724,10 @@ class RangeWorld {
     this.lanes.forEach((l) => l.update(sdt));
     this.updateCasings(sdt);
     this.fxA.update(sdt); this.fxN.update(sdt);
-    if (this.flashT > 0) { this.flashT -= dt; this.lightsFlash.intensity = Math.max(0, this.flashT * 90); }
+    if (this.flashT > 0) {
+      if (this.flashFresh) this.flashFresh = false; else this.flashT -= dt;
+      if (this.flashT <= 0) this.lightsFlash.intensity = 0;
+    }
     if (this.kind === 'outdoor') {
       this.windGust = Math.sin(this.t * 0.31) * 0.5 + Math.sin(this.t * 0.83 + 1) * 0.3;
       const sp = Math.max(0, this.windBase * (1 + this.windGust * 0.8) * (this.opts.windMul ?? 1));
@@ -6993,6 +7027,8 @@ const Game = {
     this.pos.copy(this.world.player.pos0 || V3(0, 1.62, kind === 'indoor' ? 0.5 : 0.9));
     this.pos.set(0, 1.62, kind === 'indoor' ? 0.5 : 0.9); this.world.player.pos = this.pos;
     this.yaw = 0; this.pitch = 0; this.recAcc = 0; this.adsA = 0; this.ads = false;
+    this.vel.set(0, 0, 0); this.breath = 1; this.holding = false;
+    Immersion.reset(this);
     this.vmScene.environment = cfg.tod === 'night' ? null : ENV;
     const nightK = cfg.tod === 'night' ? 0.15 : cfg.tod === 'dusk' ? 0.6 : 1;
     this.vmHemi.intensity = (kind === 'indoor' ? 0.55 : 0.6) * nightK; this.vmSun.intensity = (kind === 'indoor' ? 0.9 : 1.2) * nightK;
@@ -7059,7 +7095,6 @@ const Game = {
   },
   revolverEject(w) {
     for (let i = 0; i < 6; i++) { const pos = this.cam.localToWorld(V3(0.0 + rnd(-0.04, 0.04), -0.1, -0.35)); const v = V3(rnd(-0.4, 0.4), rnd(-0.4, 0), rnd(-0.3, 0.3)).applyQuaternion(this.cam.quaternion); this.world.ejectCasing(pos, v, '.357'); }
-    SFX.casing(false); setTimeout(() => SFX.casing(false), 120);
   },
   ejectCasing(w) {
     const sp = w.spec; if (!sp.eject) return;
@@ -7067,7 +7102,6 @@ const Game = {
     const p = this.vmGun.localToWorld(V3().fromArray(sp.eject)); const wp = this.cam.localToWorld(p.clone());
     const d = V3().fromArray(sp.ejectDir).normalize().multiplyScalar(rnd(2.0, 3.4)); d.applyQuaternion(this.vmGun.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(this.cam.quaternion);
     this.world.ejectCasing(wp, d, sp.ammo);
-    SFX.casing(sp.ammo === '12ga', 0.4);
   },
   /* ---------- coup de feu ---------- */
   shoot(w) {
@@ -7114,8 +7148,7 @@ const Game = {
     HUD.ammo(w); HUD.crossKick();
   },
   swayVec(ads) {
-    const k = (ads ? 0.0011 : 0.0016) * (this.oneHandA > 0.5 ? 1.75 : 1) * this.weapon.st.sway * (this.restOn ? 0.3 : 1) * (this.holding ? 0.12 : 1) * (this.weapon.st.rest ? 0.4 : 1);
-    return { x: Math.sin(this.swayT * 1.1) * k + Math.sin(this.swayT * 2.7) * k * 0.4, y: Math.sin(this.swayT * 0.9 + 1) * k * 0.9 + Math.sin(this.swayT * 2.1) * k * 0.4 + Math.sin(this.swayT * 0.45) * k * 0.6 };
+    return Immersion.sway(this, ads);
   },
   muzzleFx(w) {
     const st = w.st, ml = w.muzzleLocal(); this.vmGun.updateMatrixWorld(true);
@@ -7177,7 +7210,7 @@ const Game = {
     this.vel.lerp(dir.multiplyScalar(sp), 1 - Math.exp(-10 * dt));
     this.walkStep(world, dt);
     const targetY = this.restOn ? 1.43 : 1.62; this.pos.y = lerp(this.pos.y, targetY, 1 - Math.exp(-6 * dt));
-    const speed = Math.hypot(this.vel.x, this.vel.z); this.bobT += dt * speed * 6; if (speed > 0.4) { this.stepT = (this.stepT || 0) + dt * speed; if (this.stepT > 0.75) { this.stepT = 0; SFX.step(); } }
+    Immersion.motion(this, dt);
     // vue
     this.pitch = clamp(this.pitch, -1.45, 1.45);
     const recDec = this.recAcc * (1 - Math.exp(-5 * dt)); this.recAcc -= recDec; this.pitch -= recDec * 0.55;
@@ -7191,6 +7224,7 @@ const Game = {
     const sway = this.swayVec(this.adsA > 0.5);
     const cam = this.cam; cam.position.copy(this.pos); if (this.climbA > 0.01) cam.position.y -= 0.32 * this.climbA; // on enjambe le banc
     cam.rotation.order = 'YXZ'; cam.rotation.y = this.yaw + sway.x; cam.rotation.x = this.pitch + sway.y; cam.rotation.z = 0;
+    Immersion.camera(this);
     const eyeOpt = w.optic && (w.L.optic !== 'none' || w.spec.scopeBuiltin);
     let zoom = eyeOpt ? (w.optic.scope ? (Array.isArray(w.optic.zoom) ? this.zoomLevel : w.optic.zoom) : 1.15) : 1.12;
     const baseFov = Bodycam.on() ? 88 : settings.fov;
@@ -7205,7 +7239,8 @@ const Game = {
     this.updateDropped(dt);
     this.updateAccessories(w);
     if (this.modeCfg && this.modeCfg.tick) this.modeCfg.tick(this, dt);
-    this.flashT -= dt; if (this.flashT <= 0) { this.flashSprite.visible = false; } this.vmFlash.intensity *= Math.exp(-22 * dt);
+    if (this.flashFresh) this.flashFresh = false; else this.flashT -= dt;
+    if (this.flashT <= 0) { this.flashSprite.visible = false; } this.vmFlash.intensity *= Math.exp(-70 * dt);
     this.vmPart.update(dt);
     // télémètre
     this.rangeT = (this.rangeT || 0) - dt;
@@ -7248,7 +7283,8 @@ const Game = {
     const adsPos = V3(-eye.x, -eye.y, -dist - eye.z); const ho = sp.hipOff || (po ? [0.07, -0.032, -0.012] : [0.095, -0.04, 0.0]); const hip = adsPos.clone().add(V3(ho[0], ho[1], ho[2]));
     const bob = Math.sin(this.bobT) * 0.004 * Math.min(1, Math.hypot(this.vel.x, this.vel.z)), bobY = Math.abs(Math.cos(this.bobT)) * 0.003 * Math.min(1, Math.hypot(this.vel.x, this.vel.z));
     const sw = this.swayVec(false);
-    const vf = armsX ? Math.min(this.cam.fov, Bodycam.on() ? 100 : 74) : lerp(58, 44, a); // bras réalistes : même angle de vue que le stand, tailles réelles if (Math.abs(this.vmCam.fov - vf) > 0.05) { this.vmCam.fov = vf; this.vmCam.updateProjectionMatrix(); }
+    const vf = armsX ? Math.min(this.cam.fov, Bodycam.on() ? 100 : 74) : lerp(58, 44, a);
+    if (Math.abs(this.vmCam.fov - vf) > 0.05) { this.vmCam.fov = vf; this.vmCam.updateProjectionMatrix(); }
     const p = hip.clone().lerp(adsPos, a);
     p.x += bob * (1 - a * 0.8) - sw.x * 0.6; p.y += -bobY * (1 - a * 0.8) - sw.y * 0.4 + K.y * 0.01;
     p.z += K.z * 0.012 * (1 - a * 0.4);
@@ -7271,6 +7307,7 @@ const Game = {
     this.vmGun.position.set(p.x + dx, p.y + dy, p.z + dz);
     const hipYaw = lerp(0.045, 0, a), hipPitch = lerp(0.02, 0, a);
     this.vmGun.rotation.set(hipPitch + K.rx * 0.012 + pitch, hipYaw + K.ry * 0.01 + yaw, roll + K.rz * 0.006 - sw.x * 0.5);
+    Immersion.weaponPose(this, w);
     // main droite sur la poignée
     const H = sp.hands, R = this.handR, Lh = this.handL;
     const place = (hand, cfg) => { hand.root.position.fromArray(cfg.p); const qx = new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), cfg.r[0]), qy = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), cfg.r[1]), qz = new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), cfg.r[2]); hand.root.quaternion.copy(qy).multiply(qx).multiply(qz); };
@@ -9969,6 +10006,7 @@ Game.selGun = function (w, act) {
 };
 // chaque image : angle du levier, et main droite (pouce ou index) pendant le geste
 Game.selFrame = function (w, act, R) {
+  this._aims = null;
   const S = w._sel; if (!S) return;
   const sel = act && act.type === 'sel';
   if (S.inner) {
@@ -10191,6 +10229,336 @@ RangeWorld.prototype.realGround = function () {
 (() => {
   const a0 = RangeWorld.prototype.applyRealTex;
   RangeWorld.prototype.applyRealTex = function () { a0.call(this); try { this.realGround(); } catch (e) { console.warn('sol', e); } };
+})();
+
+'use strict';
+/* V20 : sensations de présence. Paramètres artistiques, pas un modèle de mesure.
+   Mouvement sans allocations dans la boucle ; effets dans les pools existants. */
+const Immersion = {
+  version: 20,
+  reset(G) {
+    G.presence = { x: G.pos.x, z: G.pos.z, yaw: G.yaw, pitch: G.pitch,
+      time: 0, phase: 0, steps: 0, foot: 1, pace: 0, effort: 0, hold: 0,
+      turnX: 0, turnY: 0, speed: 0, sway: { x: 0, y: 0 }, smoke: 0 };
+    G.bobT = 0;
+  },
+  motion(G, dt) {
+    G.frameDt = dt;
+    const s = G.presence;
+    if (!s || dt <= 0) return;
+    s.time += dt;
+    let distance = Math.hypot(G.pos.x - s.x, G.pos.z - s.z);
+    // Un retour au banc n'est pas une foulée.
+    if (distance > 0.5) distance = 0;
+    s.x = G.pos.x; s.z = G.pos.z;
+    s.speed = distance / dt;
+    const k = 1 - Math.exp(-9 * dt);
+    s.pace = lerp(s.pace, clamp(s.speed / 1.7, 0, 1), k);
+    s.effort = lerp(s.effort, clamp((s.speed - 0.5) / 2.3, 0, 1), 1 - Math.exp(-dt * (s.speed > 1 ? 0.6 : 0.25)));
+    s.hold = lerp(s.hold, G.holding ? 1 : 0, 1 - Math.exp(-7 * dt));
+    s.phase += distance * TAU / 1.45; G.bobT = s.phase;
+    s.steps += distance;
+    const stride = G.sprinting ? 0.85 : 0.67;
+    if (s.steps >= stride) {
+      s.steps %= stride; s.foot *= -1;
+      SFX.footstep(G.world.surfaceAt(G.pos), s.speed, s.foot * 0.14);
+    }
+    if (s.speed < 0.03) s.steps = Math.min(s.steps, stride * 0.7);
+    const dy = Math.atan2(Math.sin(G.yaw - s.yaw), Math.cos(G.yaw - s.yaw));
+    s.turnX = lerp(s.turnX, clamp(dy / dt, -3, 3), k);
+    s.turnY = lerp(s.turnY, clamp((G.pitch - s.pitch) / dt, -2, 2), k);
+    s.yaw = G.yaw; s.pitch = G.pitch;
+    const w = G.weapon;
+    w.warmth = Math.max(0, (w.warmth || 0) - dt * 0.085);
+    s.smoke += dt;
+    if (w.warmth > 0.18 && s.smoke > 0.14 && !settings.reduceFx && !w.act) {
+      s.smoke = 0; this.smoke(G, w, true);
+    }
+  },
+  sway(G, ads) {
+    const s = G.presence;
+    if (!s) return { x: 0, y: 0 };
+    const t = s.time, hold = lerp(1, 0.13, s.hold);
+    const recovery = 1 + s.effort * 0.9 + (1 - G.breath) * 0.35;
+    const k = (ads ? 0.0009 : 0.0014) * G.weapon.st.sway * recovery *
+      (G.oneHandA > 0.5 ? 1.65 : 1) * (G.restOn ? 0.28 : 1) * (G.weapon.st.rest ? 0.4 : 1);
+    const respiratory = t * (1.55 + s.effort * 0.8);
+    const pulse = Math.pow(Math.max(0, Math.sin(t * (6.6 + s.effort * 2.8))), 16);
+    // Respiration lente + petites variations continues ; aucun hasard par image.
+    s.sway.x = k * (Math.sin(respiratory * 0.53) * 0.7 * hold + Math.sin(t * 3.2) * 0.12 + Math.sin(t * 8.3) * 0.045);
+    s.sway.y = k * (Math.sin(respiratory) * hold + Math.sin(t * 2.3 + 0.6) * 0.14 + pulse * 0.09);
+    return s.sway;
+  },
+  camera(G) {
+    const s = G.presence, comfort = settings.reduceFx ? 0.2 : 1;
+    const k = s.pace * (1 - G.adsA * 0.8) * comfort;
+    G.cam.position.y += (Math.cos(s.phase * 2) - 1) * 0.006 * k;
+    G.cam.rotation.z = Math.sin(s.phase) * 0.0025 * k;
+  },
+  weaponPose(G, w) {
+    const s = G.presence;
+    const k = (1 - smooth(0.25, 0.95, G.adsA)) * (w.act ? 0.15 : 1) * (settings.reduceFx ? 0.25 : 1);
+    // Inertie douce, appliquée avant les mains pour garder la prise solidaire.
+    G.vmGun.position.x -= s.turnX * 0.004 * k;
+    G.vmGun.position.y += s.turnY * 0.003 * k;
+    G.vmGun.rotation.y -= s.turnX * 0.012 * k;
+    G.vmGun.rotation.x += s.turnY * 0.008 * k;
+    G.vmGun.rotation.z += (s.turnX * 0.008 + Math.sin(s.phase) * s.pace * 0.009) * k;
+  },
+  smoke(G, w, residual = false) {
+    const world = G.world;
+    G.vmGun.updateMatrixWorld(true); G.cam.updateMatrixWorld(true);
+    const p = G.cam.localToWorld(G.vmGun.localToWorld(w.muzzleLocal()));
+    const q = G.vmGun.getWorldQuaternion(new THREE.Quaternion()).premultiply(G.cam.quaternion);
+    const dir = V3(0, 0, -1).applyQuaternion(q);
+    const n = residual ? 1 : settings.reduceFx ? 1 : 4;
+    for (let i = 0; i < n; i++) {
+      const speed = residual ? 0.04 : rnd(0.45, 1.8), heat = w.warmth || 0;
+      world.fxN.spawn(p.x + rnd(-0.006, 0.006), p.y, p.z,
+        dir.x * speed + world.wind.x * 0.28, dir.y * speed + rnd(0.06, 0.13), dir.z * speed + world.wind.z * 0.28,
+        residual ? 0.85 : rnd(0.35, 0.65), residual ? 0.009 : 0.018,
+        residual ? 0.08 : 0.13 + heat * 0.09,
+        (residual ? 0.055 * heat : 0.12) * (w.st.suppressed ? 0.65 : 1),
+        0.65, 0.67, 0.69, residual ? 0.6 : 1.8, -0.07);
+    }
+  },
+};
+
+/* Flash bref, fumée ancrée au monde et emportée par le vent.
+   La chaleur visuelle décroît : elle n'altère ni les armes ni leurs statistiques. */
+Game.muzzleFx = function (w) {
+  w.warmth = Math.min(1, (w.warmth || 0) + (w.st.suppressed ? 0.095 : 0.075));
+  const ml = w.muzzleLocal(); this.vmGun.updateMatrixWorld(true);
+  const p = this.vmGun.localToWorld(ml), f = this.flashSprite;
+  const size = (w.spec.cat === 'Pistolet' || w.spec.cat === 'Revolver' ? 0.10 : 0.15) *
+    w.st.flash * (w.spec.ammo === '12ga' ? 1.3 : 1) * rnd(0.75, 1.2);
+  f.position.copy(p); f.material.rotation = rnd(0, TAU);
+  f.scale.set(size, size * rnd(0.65, 1.1), 1);
+  f.visible = !w.st.suppressed && !settings.reduceFx;
+  this.flashT = w.st.suppressed ? 0 : 0.018;
+  this.flashFresh = true;
+  this.vmFlash.position.copy(p);
+  this.vmFlash.intensity = (w.st.suppressed || settings.reduceFx ? 0.08 : 1.5) * w.st.flash;
+  // Le flash du décor s'éteint comme celui de l'arme, sans plateau lumineux.
+  this.world.flashT = settings.reduceFx || w.st.suppressed ? 0 : 0.018;
+  this.world.flashFresh = true;
+  this.world.lightsFlash.intensity = w.st.suppressed || settings.reduceFx ? 0 : 1.6 * w.st.flash;
+  Immersion.smoke(this, w);
+};
+
+/* Audio : un départ, ses réflexions, puis la résonance du lieu.
+   Les niveaux sont un mix pour téléphone, jamais des dB d'une arme réelle. */
+SFX.acousticProfile = (world, p) => {
+  if (!world) return [];
+  const reflections = [{ delay: 2 * Math.max(0.3, p.y) / 343, vol: 0.14, lp: 4300, pan: 0 }];
+  if (world.kind === 'indoor') {
+    for (const side of [-1, 1]) reflections.push({ delay: 2 * Math.abs(side * 6.4 - p.x) / 343, vol: 0.18, lp: 3400, pan: side * 0.7 });
+    reflections.push({ delay: 2 * Math.abs(4 - p.z) / 343, vol: 0.11, lp: 2300, pan: 0 });
+  } else {
+    if (Math.abs(p.x) < 5.5 && p.z > -1 && p.z < 4) reflections.push({ delay: 2 * Math.max(0.2, 3.4 - p.y) / 343, vol: 0.09, lp: 3000, pan: 0 });
+    // Les merlons existent dans le décor : leur distance fixe l'écho.
+    const berms = world.colliders.filter(m => m.userData.surface === 'dirt' && m.geometry.type === 'SphereGeometry' && m.scale.x > 10);
+    const near = berms.map(m => ({ m, d: Math.hypot(m.position.x - p.x, m.position.z - p.z) })).sort((a, b) => a.d - b.d).slice(0, 2);
+    for (const b of near) if (b.d > 5 && b.d < 260) reflections.push({ delay: 2 * b.d / 343, vol: 0.24 / (1 + b.d * 0.014), lp: 1600, pan: world.pan(b.m.position) });
+  }
+  return reflections;
+};
+SFX.shot = (kind, o = {}) => {
+  const T = SFX.tools(), ctx = T.ctx; if (!ctx || ctx.state !== 'running') return;
+  const w = Game.weapon, wid = SFX.wid, snap = wid && SFX.has(wid + ':snap') ? wid + ':snap' : null;
+  if (!snap) { SFX.baseShot(kind, o); return; }
+  const indoor = Game.world && Game.world.kind === 'indoor';
+  const variation = rnd(0.97, 1.03), v = (o.vol ?? 1) * rnd(0.94, 1.04);
+  const quiet = o.suppressed ? 0.22 : 1;
+  const first = !w || w.lastReport == null || ctx.currentTime - w.lastReport > 4;
+  if (w) w.lastReport = ctx.currentTime;
+  SFX.sample(snap, { rate: variation, vary: false, vol: v * quiet * (o.suppressed && first ? 1.25 : 1), lp: o.suppressed ? 2200 : 18000, rev: indoor ? 0.11 : 0.025 });
+  const tail = wid + ':' + (indoor ? 'walls' : 'open');
+  if (SFX.has(tail)) SFX.sample(tail, { rate: variation, vary: false, delay: 0.009, vol: v * quiet * (indoor ? 0.42 : 0.18), lp: o.suppressed ? 1200 : 6500, rev: 0.02 });
+  for (const r of SFX.acousticProfile(Game.world, Game.pos)) SFX.sample(snap, {
+    delay: r.delay, rate: variation, vary: false, vol: v * quiet * r.vol, lp: r.lp, pan: r.pan, rev: 0.035,
+  });
+  // La mécanique vient du cycle local ; aucune piste de projectile passant à côté du tireur.
+  if (o.suppressed && w && (w.spec.action === 'auto' || w.spec.action === 'semi')) {
+    const mechanical = wid + ':bolt_release';
+    if (SFX.has(mechanical)) SFX.sample(mechanical, { delay: 0.022, vol: 0.14, rate: 1.15, lp: 5500, rev: 0.08 });
+    else SFX.click(0.055, 1900, 0.024, 0.08);
+  }
+};
+
+SFX.footstep = (surface = 'concrete', speed = 1, pan = 0) => {
+  const T = SFX.tools(), ctx = T.ctx; if (!ctx || ctx.state !== 'running') return;
+  const soft = surface === 'grass', gravel = surface === 'gravel', t = ctx.currentTime;
+  const strength = clamp(0.045 + speed * 0.018, 0.045, 0.105);
+  const n = T.noise(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  f.type = 'bandpass'; f.frequency.value = (soft ? 1000 : gravel ? 1850 : 260) * rnd(0.86, 1.12); f.Q.value = 0.65;
+  T.envG(g, t, 0.009, soft ? 0.14 : gravel ? 0.11 : 0.075, strength);
+  n.connect(f); f.connect(g); T.route(g, 1, surface === 'concrete' ? 0.1 : 0.015, pan); T.stopAt([n], t + 0.23);
+  if (gravel) {
+    for (let i = 0; i < 3; i++) {
+      const nn = T.noise(), bp = ctx.createBiquadFilter(), gg = ctx.createGain(), tt = t + 0.025 + i * 0.024;
+      bp.type = 'bandpass'; bp.frequency.value = rnd(1800, 4200); bp.Q.value = 1.3;
+      T.envG(gg, tt, 0.001, 0.019, strength * 0.4); nn.connect(bp); bp.connect(gg); T.route(gg, 1, 0.01, pan); T.stopAt([nn], tt + 0.05);
+    }
+  }
+};
+
+SFX.casing = (shell = false, pan = 0, o = {}) => {
+  // Seul le contact appelle cette fonction ; le sol extérieur peut être une dalle.
+  const surface = o.surface || (Game.world ? Game.world.surfaceAt(Game.pos) : 'concrete');
+  if (surface === 'grass' || surface === 'gravel') return;
+  const T = SFX.tools(), ctx = T.ctx; if (!ctx) return;
+  const v = (shell ? 0.035 : 0.024) * (surface === 'wood' ? 0.4 : 1) *
+    clamp((o.speed || 2) / 3, 0.15, 1) / (1 + (o.dist || 1) * 0.2) * Math.pow(0.6, o.bounce || 0);
+  const key = shell ? 'shell_drop' : SFX.has('brass:casing') ? 'brass:casing' : 'casing';
+  if (SFX.sample(key, { vol: v, pan, rate: rnd(0.92, 1.1), lp: surface === 'wood' ? 2300 : 6500, rev: 0.1 })) return;
+  const osc = ctx.createOscillator(), gain = ctx.createGain(), t = ctx.currentTime;
+  osc.frequency.value = shell ? 1250 : rnd(3500, 5200); T.envG(gain, t, 0.001, shell ? 0.025 : 0.065, v);
+  osc.connect(gain); T.route(gain, 1, 0.12, pan); osc.start(t); osc.stop(t + 0.12);
+};
+
+SFX.ring = (kind = 'plate', freq = 490, dist = 10, pan = 0, vol = 1) => {
+  const T = SFX.tools(), ctx = T.ctx; if (!ctx) return;
+  SFX.later(dist, () => {
+    const t = ctx.currentTime, att = vol / (1 + dist * 0.04), bell = kind === 'bell', suspended = kind === 'gong' || bell;
+    const ratios = bell ? [0.5, 1, 1.19, 1.5, 2, 2.75, 3.2, 4.1] : [1, 1.59, 2.14, 2.65, 2.92, 3.78, 4.53, 5.1];
+    const duration = suspended ? clamp(1.7 + 450 / freq, 1.8, 3.8) : 0.42;
+    const cutoff = clamp(10000 / (1 + dist * 0.025), 1800, 10000);
+    ratios.forEach((ratio, i) => {
+      const f = freq * ratio; if (f > cutoff) return;
+      const osc = ctx.createOscillator(), g = ctx.createGain(); osc.frequency.value = f;
+      const decay = duration / (1 + i * 0.23);
+      T.envG(g, t, 0.001, decay, 0.12 * att / (1 + i * 0.55));
+      osc.connect(g); T.route(g, 1, 0.12, pan); osc.start(t); osc.stop(t + decay + 0.02);
+    });
+    const n = T.noise(), bp = ctx.createBiquadFilter(), gain = ctx.createGain();
+    bp.type = 'bandpass'; bp.frequency.value = Math.min(cutoff, freq * 3.5); bp.Q.value = 0.9;
+    T.envG(gain, t, 0.0008, 0.035, att * 0.25); n.connect(bp); bp.connect(gain); T.route(gain, 1, 0.1, pan); T.stopAt([n], t + 0.07);
+    if (kind === 'gong' && SFX.has('imp:metal')) SFX.sample('imp:metal', { delay: 0.09, vol: att * 0.035, lp: Math.min(cutoff, 4300), pan, rate: 1.2, rev: 0.04 });
+  });
+};
+
+'use strict';
+/* V20 : peau mate, relief propre aux gants, ongles et flexion progressive.
+   Le maillage et le squelette CC0 restent ceux du jeu. */
+(() => {
+  const load = FPArms.load.bind(FPArms);
+  FPArms.load = async function (scene) {
+    await load(scene);
+    if (!this.ready || this.handDetails) return;
+    this.handDetails = true;
+    this.fingerRig = { R: [], L: [] };
+    this.nails = [];
+    const nailGeo = new THREE.SphereGeometry(1, 10, 6);
+    const nailMat = new THREE.MeshStandardMaterial({ color: C(0xc79986), roughness: 0.47, metalness: 0, envMapIntensity: 0.35 });
+    const g = this.mesh.geometry, p = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    // Les attributs du GLTF sont entrelacés : les accesseurs respectent leur pas.
+    const component = (a, v, k) => k === 0 ? a.getX(v) : k === 1 ? a.getY(v) : k === 2 ? a.getZ(v) : a.getW(v);
+    const boneIndex = new Map(this.mesh.skeleton.bones.map((b, i) => [b.name.replace(/\./g, ''), i]));
+    const pos = V3(), detail = new Float32Array(p.count), joints = [];
+    for (const S of ['R', 'L']) {
+      for (const [f, idx] of ['index', 'middle', 'ring', 'pinky', 'thumb'].map((f, i) => [f, i])) {
+        const rig = [];
+        for (let j = 0; j < 3; j++) {
+          const name = f === 'thumb' ? `DEF-thumb.0${j + 1}.${S}` : `DEF-f_${f}.0${j + 1}.${S}`;
+          const b = this.B(name); if (!b) continue;
+          const bi = boneIndex.get(name.replace(/\./g, ''));
+          rig.push({ b, rest: this.R(name).lq, angle: null, index: idx, joint: j });
+          joints[bi] = true;
+          if (j !== 2) continue;
+          // Mesurer le bout du doigt dans son repère au repos : l'ongle reste sur sa surface.
+          const inv = this.mesh.skeleton.boneInverses[bi], bb = new THREE.Box3(), points = [];
+          for (let v = 0; v < p.count; v++) {
+            let weight = 0;
+            for (let k = 0; k < 4; k++) if (component(si, v, k) === bi) weight += component(sw, v, k);
+            if (weight < 0.45) continue;
+            pos.fromBufferAttribute(p, v).applyMatrix4(this.mesh.bindMatrix).applyMatrix4(inv);
+            bb.expandByPoint(pos); points.push(pos.clone());
+          }
+          if (bb.isEmpty()) continue;
+          const dorsal = V3(0, 1, 0).transformDirection(inv); dorsal.y = 0; dorsal.normalize();
+          const along = V3(0, 1, 0), across = V3().crossVectors(along, dorsal).normalize();
+          const center = bb.getCenter(V3()), length = bb.max.y - bb.min.y;
+          let edge = -Infinity, minSide = Infinity, maxSide = -Infinity;
+          for (const pt of points) { edge = Math.max(edge, pt.dot(dorsal)); minSide = Math.min(minSide, pt.dot(across)); maxSide = Math.max(maxSide, pt.dot(across)); }
+          const nail = new THREE.Mesh(nailGeo, nailMat);
+          nail.position.copy(center); nail.position.y = bb.min.y + length * 0.61;
+          nail.position.addScaledVector(dorsal, edge - nail.position.dot(dorsal) - 0.0007);
+          nail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, along, dorsal));
+          nail.scale.set((maxSide - minSide) * 0.32, length * 0.25, 0.0008);
+          nail.frustumCulled = false; b.add(nail); this.nails.push(nail);
+        }
+        this.fingerRig[S].push(rig);
+      }
+    }
+    // Chaleur légère des articulations, indépendante des coutures peintes du gant.
+    for (let v = 0; v < p.count; v++) {
+      let value = 0;
+      for (let k = 0; k < 4; k++) {
+        const bi = component(si, v, k), weight = component(sw, v, k); if (!joints[bi] || weight < 0.01) continue;
+        pos.fromBufferAttribute(p, v).applyMatrix4(this.mesh.bindMatrix).applyMatrix4(this.mesh.skeleton.boneInverses[bi]);
+        value += Math.exp(-Math.pow(pos.y / 0.012, 2)) * weight;
+      }
+      detail[v] = value;
+    }
+    g.setAttribute('handJoint', new THREE.BufferAttribute(detail, 1));
+    this.tintSetup(); this.tint(settings.hands);
+  };
+
+  FPArms.tintSetup = function () {
+    const m = this.mat; m.color.set(0xffffff); m.envMapIntensity = 0.5;
+    this.uG = this.uG || { value: C(0xc99a7e) }; this.uS = this.uS || { value: C(0x2a2d31) };
+    this.uBare = this.uBare || { value: settings.hands === 'bare' ? 1 : 0 };
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uGlove = this.uG; sh.uniforms.uSleeve = this.uS; sh.uniforms.uBare = this.uBare;
+      sh.vertexShader = 'attribute float handJoint; varying float vHandJoint;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHandJoint = handJoint;');
+      sh.fragmentShader = 'uniform vec3 uGlove; uniform vec3 uSleeve; uniform float uBare; varying float vHandJoint;\n' + sh.fragmentShader;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+        float bareMask = 0.0;
+        #ifdef USE_MAP
+          vec4 texelColor = mapTexelToLinear(texture2D(map, vUv));
+          bool sleeve = vUv.x < 0.4 && vUv.y > 0.375;
+          bareMask = sleeve ? 0.0 : uBare;
+          float pores = fract(sin(dot(floor(vUv * 1700.0), vec2(12.9898,78.233))) * 43758.5453);
+          float tone = sin(vUv.x * 47.0) * sin(vUv.y * 39.0) * 0.025;
+          vec3 skin = uGlove * (0.97 + tone + pores * 0.035);
+          skin *= mix(vec3(1.0), vec3(1.06, 0.90, 0.86), vHandJoint * 0.5);
+          diffuseColor.rgb *= sleeve ? texelColor.rgb * 1.3 * uSleeve : mix(texelColor.rgb * uGlove, skin, uBare);
+        #endif`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.66, bareMask);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - bareMask;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', 'vec3 skinNormal = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(normal, skinNormal, bareMask));');
+    };
+    m.customProgramCacheKey = () => 'hands-v20';
+    m.needsUpdate = true;
+  };
+  FPArms.tint = function (kind) {
+    if (!this.uG) return;
+    const colors = { bare: [0xc49378, 0x303235], glove: [0x232527, 0x303235], tan: [0x9b8261, 0x4a4f3a] }[kind] || [0x232527, 0x303235];
+    this.uG.value.copy(C(colors[0])); this.uS.value.copy(C(colors[1])); this.uBare.value = kind === 'bare' ? 1 : 0;
+    this.mat.emissive.set(0); this.mat.emissiveIntensity = 0;
+    this.mat.roughness = 0.9;
+    (this.nails || []).forEach(n => n.visible = kind === 'bare');
+  };
+
+  const curl = FPArms.curl.bind(FPArms), bend = new THREE.Quaternion(), spread = new THREE.Quaternion(), zAxis = V3(0, 0, 1);
+  FPArms.curl = function (S, pose, trig) {
+    if (!this.fingerRig) return curl(S, pose, trig);
+    const p = typeof pose === 'string' ? POSES[pose] || POSES.rgrip : pose;
+    if (!p) return;
+    const dt = clamp(Game.frameDt || 1 / 60, 0.001, 0.05), side = S === 'R' ? 1 : -1;
+    this.fingerRig[S].forEach((rig, i) => rig.forEach(r => {
+      const thumb = i === 4;
+      let c = thumb ? (p.th[r.joint] || 0.1) * [0.77, 1.05, 0.84][r.joint] : p.f[i] * [0.72, 1.0, 0.65][r.joint];
+      if (i === 0 && trig != null) c = lerp(0.09, 0.67, trig) * [0.75, 1.05, 0.68][r.joint];
+      r.angle = r.angle == null ? c : lerp(r.angle, c, 1 - Math.exp(-(i === 0 ? 50 : 23) * dt));
+      r.b.quaternion.copy(r.rest).multiply(bend.setFromAxisAngle(this._ax, r.angle));
+      if (r.joint === 0) {
+        const splay = thumb ? (p.sp || 0.2) * 0.17 : (i - 1.3) * 0.021 * (1 - clamp(p.f[i] / 1.5, 0, 1));
+        r.b.quaternion.multiply(spread.setFromAxisAngle(zAxis, side * splay));
+      }
+    }));
+  };
 })();
 
 'use strict';
@@ -10449,9 +10817,9 @@ const App = {
     const st = $('#assetStatus'); if (st) st.textContent = Assets.statusText();
   },
   menu(S) {
-    S.innerHTML = `<div class="menu"><div class="logo"><small>SIMULATEUR</small><h1>STAND<br>&amp; ATELIER</h1><p>Démonte, modifie, règle et tire.<br>Réalisme maximal, en vue à la première personne.</p></div><div class="pView" id="pView"></div>
+    S.innerHTML = `<div class="menu"><div class="logo"><small>SIMULATEUR · V${Immersion.version}</small><h1>STAND<br>&amp; ATELIER</h1><p>Démonte, modifie, règle et tire.<br>Réalisme maximal, en vue à la première personne.</p></div><div class="pView" id="pView"></div>
     <div class="mbtns">
-      <button class="big" data-g="range"><b>Stand de tir</b><small>8 modes : gongs, cibles papier, cible mobile, ball-trap…</small></button>
+      <button class="big" data-g="range"><b>Stand de tir</b><small>${Object.keys(MODES).length} modes : gongs, cibles papier, cible mobile, ball-trap…</small></button>
       <button class="big" data-g="shop"><b>Atelier d’armurerie</b><small>Démonter, remonter, modifier, peindre, comprendre</small></button>
       <div class="two"><button data-g="settings">Réglages</button><button data-g="howto">Comment jouer</button><button data-g="full">Plein écran</button></div>
       <div class="sndBadge off" id="sndBadge"><i></i>Touche l’écran pour activer le son</div><div class="assetStatus" id="assetStatus"></div>
