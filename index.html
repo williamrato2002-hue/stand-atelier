@@ -7263,6 +7263,7 @@ const Game = {
       else { roll = 0.52 * k; pitch = 0.3 * k; dy = 0.05 * k; }
     } else if (act && act.type === 'cycle' && w.spec.action === 'bolt') { const u = act.t / act.dur; const k = smooth(0, 0.1, u) * (1 - smooth(0.9, 1, u)); roll = 0.12 * k; pitch = 0.05 * k; }
     else if (act && act.type === 'rack') { const u = act.t / act.dur; const k = smooth(0, 0.22, u) * (1 - smooth(0.7, 1, u)); roll = -0.5 * k; pitch = 0.1 * k; dx = -0.02 * k; dy = 0.025 * k; dz = 0.07 * k; }
+    if (act && act.type === 'sel' && this.selGun) { const o = this.selGun(w, act); roll += o.roll; pitch += o.pitch; yaw += o.yaw; dx += o.dx; dy += o.dy; dz += o.dz; }
     this.swapT = Math.min(1, (this.swapT ?? 1) + dt / 0.35); const sk = 1 - Ease.out(this.swapT);
     dy -= sk * 0.45; pitch += sk * 0.5; roll += 0.14 * (this.oneHandA || 0);
     this.lowA = lerp(this.lowA || 0, this.sprinting ? 1 : 0, 1 - Math.exp(-6 * dt)); pitch -= 0.62 * this.lowA; dy -= 0.17 * this.lowA; dz += 0.1 * this.lowA; dx += 0.03 * this.lowA;
@@ -7276,6 +7277,7 @@ const Game = {
     const trig = w.trigPull; this._rp = H.r.pose; this._rt = w.spec.action === 'bolt' || w.spec.id === 'rem870' ? 0.2 + trig * 0.3 : trig; setPose(R, H.r.pose, this._rt);
     // rem700 : la main droite quitte la poignée pour manœuvrer la culasse
     place(R, H.r);
+    if (this.selFrame) this.selFrame(w, act, R); // sélecteur : levier et pouce / index
     if (sp.action === 'bolt' && w.act && (w.act.type === 'cycle' || (w.act.type === 'reload' && w.act.kind === 'tube'))) { const u = w.act.t / w.act.dur; const mv = (w.act.type === 'cycle') ? (u < 0.12 ? 0 : u < 0.4 ? Ease.io((u - 0.12) / 0.28) : u < 0.7 ? 1 : 1 - Ease.io((u - 0.7) / 0.3)) : 1; const bp = V3(0.0475, 0, 0.07 + sp.travel.bolt[2] * mv); R.root.position.set(H.r.p[0] + 0.0, H.r.p[1] + 0.045, H.r.p[2] - 0.045 + sp.travel.bolt[2] * mv); setPose(R, 'rbolt'); this._rp = 'rbolt'; this._rt = null; }
     // main gauche
     this.vmGun.updateMatrixWorld(true);
@@ -7317,6 +7319,7 @@ const Game = {
       const A = anchor(H.l); A.pos.add(V3(0, 0, 0).add(this.vmGun.localToWorld(V3(0, 0, sp.travel.forend[2] * m)).sub(this.vmGun.localToWorld(V3())))); tgt = A;
     } else if (sp.action === 'pump' && w.moverG) { const m = w.moverG.position.z / sp.travel.forend[2]; if (m > 0.01) tgt.pos.add(this.vmGun.localToWorld(V3(0, 0, w.moverG.position.z)).sub(this.vmGun.localToWorld(V3()))); }
     else if (act && act.type === 'cycle' && sp.action === 'bolt') { /* main gauche reste */ }
+    if (act && act.type === 'sel' && this.selHandL) { const o = this.selHandL(w, act, anchor, tgt, pose); if (o) { tgt = o.tgt; pose = o.pose; } }
     Lh.root.position.copy(tgt.pos); Lh.root.quaternion.copy(tgt.q);
     setPose(Lh, pose, null); this._lp = pose;
     // objets portés (chargeur / cartouche)
@@ -9850,6 +9853,345 @@ SteelTarget.prototype.markHit = function (hit, b) {
   o.add(m); (this.splats = this.splats || []).push(m);
 };
 (() => { const r0 = SteelTarget.prototype.reset; SteelTarget.prototype.reset = function () { r0.call(this); (this.splats || []).forEach((m) => { if (m.parent) m.parent.remove(m); m.geometry.dispose(); m.material.dispose(); }); this.splats = []; }; })();
+
+/* ============================================================
+   V19 : retours du joueur (04/12 midi)
+   - changer de mode de tir = la main actionne vraiment le sélecteur : pouce sur le M4, le MP5 et le MAC-10,
+     index sur le grand levier de droite de l'AK, main d'appui sur le levier du Glock automatique et sur le M14
+   - mains plus fines : doigts moins épais, main un peu plus petite
+   - sol extérieur réaliste : vraie texture de terre, herbe dense, touffes en relief qui bougent au vent,
+     cailloux, douilles tombées au pas de tir
+   ============================================================ */
+
+/* ---------- mains : doigts affinés, main un peu plus petite ---------- */
+(() => {
+  const l0 = FPArms.load.bind(FPArms);
+  FPArms.load = async function (scene) {
+    await l0(scene);
+    if (!this.ready || this._fine) return; this._fine = true;
+    ['R', 'L'].forEach((S) => {
+      const h = this.B('DEF-hand.' + S); if (h) h.scale.setScalar(0.76);
+      // axe Y = longueur du doigt : on n'affine que la largeur et l'épaisseur
+      ['index', 'middle', 'ring', 'pinky'].forEach((f) => { const b = this.B(`DEF-f_${f}.01.${S}`); if (b) b.scale.set(0.74, 1, 0.74); });
+      const t = this.B('DEF-thumb.01.' + S); if (t) t.scale.set(0.8, 1, 0.8);
+    });
+  };
+})();
+
+/* ---------- sélecteur de tir actionné à la main ---------- */
+POSES.rthumb = { f: [0.55, 1.25, 1.3, 1.25], th: [0.03, 0.04, 0.03], sp: 0.2 };   // pouce levé vers le levier
+POSES.rpush = { f: [0.55, 1.25, 1.3, 1.25], th: [0.8, 0.65, 0.5], sp: 0.2 };      // pouce qui bascule le levier
+POSES.rindex = { f: [0.05, 1.2, 1.3, 1.25], th: [0.35, 0.3, 0.2], sp: 0.2 };      // index tendu vers le levier (AK)
+POSES.lthumb = { f: [1.0, 1.1, 1.15, 1.1], th: [0.03, 0.04, 0.03], sp: 0.3 };     // main d'appui, pouce tendu
+POSES.lpush = { f: [1.0, 1.1, 1.15, 1.1], th: [0.75, 0.6, 0.45], sp: 0.3 };
+const mixPose = (a, b, k) => {
+  const A = typeof a === 'string' ? POSES[a] : a, B = typeof b === 'string' ? POSES[b] : b;
+  if (!A || !B) return A || B; if (k <= 0) return A; if (k >= 1) return B;
+  return { f: A.f.map((v, i) => lerp(v, B.f[i], k)), th: A.th.map((v, i) => lerp(v, B.th[i] != null ? B.th[i] : v, k)), sp: lerp(A.sp || 0, B.sp || 0, k) };
+};
+/* hand : Rt = pouce droit, Ri = index droit, L = main d'appui. side : -1 = levier à gauche, 1 = à droite.
+   piv : pivot du levier en fraction de sa boîte (x, y, z). ang : angle du levier (axe X de l'arme) pour chaque mode.
+   Angles relevés sur les modèles : M4 levier vertical sur « coup par coup », MP5 levier en goutte posé sur « sûreté »,
+   AK grand levier posé en haut (sûreté) : coup par coup = tout en bas (environ 11°), automatique = au milieu. */
+const SEL = {
+  m4a1: { hand: 'Rt', side: -1, piv: [0, 0.3, 0], ang: { semi: 0, auto: 1.5708 }, snd: [0.55, 1900, 0.03] },
+  mp5: { hand: 'Rt', side: -1, piv: [0, 0.22, -0.26], ang: { semi: -0.7, burst: -1.08, auto: -1.48 }, snd: [0.5, 1600, 0.035] },
+  mac10: { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: -0.8 }, snd: [0.5, 1500, 0.035] },
+  ak47: { hand: 'Ri', side: 1, piv: [0, 0.2, 0.45], ang: { semi: -0.2, auto: -0.1 }, snd: [0.95, 950, 0.055] },
+  m14: { hand: 'L', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 1.5708 }, snd: [0.6, 1300, 0.04] },
+  glock: { hand: 'L', side: -1, lever: 'selLever', ang: { semi: 0, auto: -0.6 }, snd: [0.35, 2400, 0.025] },
+};
+SEL.ak47poly = SEL.ak47; SEL.rpk = SEL.ak47;
+// levier du Glock automatique : pièce séparée qui pivote à l'arrière (haut = coup par coup, bas = automatique)
+ATT.sel.auto.build = function (g) {
+  box(g, 'steel', 0.0032, 0.009, 0.0065, -0.0006, 0, 0);
+  const lv = new THREE.Group(); lv.name = 'selLever'; lv.position.set(-0.0019, -0.002, 0.0085); g.add(lv);
+  box(lv, 'steel', 0.0016, 0.0045, 0.012, 0, -0.0022, -0.005);
+};
+// boîte d'un objet dans le repère de l'arme
+const boxIn = (root, obj) => {
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), b = new THREE.Box3(), v = V3(), m = new THREE.Matrix4();
+  obj.updateMatrixWorld(true);
+  obj.traverse((o) => { if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return; const pa = o.geometry.attributes.position; m.multiplyMatrices(inv, o.matrixWorld); for (let i = 0; i < pa.count; i++) b.expandByPoint(v.fromBufferAttribute(pa, i).applyMatrix4(m)); });
+  return b;
+};
+Game.selSetup = function (w) {
+  if (!w) return null; if (w._sel !== undefined) return w._sel;
+  w._sel = null;
+  const id = w.spec.id, cfg = SEL[id] || (/^g(17|34)$/.test(id) ? SEL.glock : null);
+  if (!cfg || w.modes.length < 2) return null;
+  this.vmGun.updateMatrixWorld(true);
+  let inner = null, pos;
+  if (cfg.lever) {
+    inner = this.vmGun.getObjectByName(cfg.lever); if (!inner) return null;
+    pos = this.vmGun.worldToLocal(inner.getWorldPosition(V3()));
+  } else {
+    const P = w.parts && w.parts.selector; if (!P || !P.g) return null;
+    const b = boxIn(this.vmGun, P.g); if (b.isEmpty()) return null;
+    const c = b.getCenter(V3()), s = b.getSize(V3()); pos = c.clone();
+    const pv = c.clone().add(V3(cfg.piv[0] * s.x, cfg.piv[1] * s.y, cfg.piv[2] * s.z));
+    const pl = P.g.worldToLocal(this.vmGun.localToWorld(pv));
+    inner = pivotize(P.g, pl.y, pl.z);
+  }
+  inner.rotation.x = cfg.ang[w.mode] != null ? cfg.ang[w.mode] : 0;
+  return (w._sel = { cfg, inner, pos: [pos.x, pos.y, pos.z] });
+};
+(() => {
+  const sw = Game.setWeapon;
+  Game.setWeapon = function () {
+    const r = sw.apply(this, arguments);
+    if (this.weapon) { this.weapon._sel = undefined; try { this.selSetup(this.weapon); } catch (e) { console.warn('sélecteur', e); } }
+    return r;
+  };
+})();
+const MODE_NAME = { semi: 'Coup par coup', burst: 'Rafale de 3', auto: 'Automatique' };
+Game.fireMode = function () {
+  const w = this.weapon; if (!w) return;
+  if (w.modes.length < 2) { this.toast('Cette arme n’a qu’un mode de tir'); return; }
+  if (w.act) return; // mains occupées (rechargement, réarmement)
+  const S = this.selSetup(w), next = (w.modeIdx + 1) % w.modes.length, nm = w.modes[next];
+  const done = () => { w.modeIdx = next; const s = S ? S.cfg.snd : [0.5, 1600, 0.04]; SFX.click(s[0], s[1], s[2]); HUD.ammo(w); this.toast('Mode : ' + (MODE_NAME[nm] || nm)); };
+  if (!S) { done(); return; }
+  const L = S.cfg.hand === 'L', dur = L ? 1.05 : S.cfg.hand === 'Ri' ? 0.62 : 0.46;
+  if (L) this.setAds(false); // il faut lâcher la prise de la main d'appui
+  const from = S.inner ? S.inner.rotation.x : 0, to = S.cfg.ang[nm] != null ? S.cfg.ang[nm] : from;
+  w.act = { type: 'sel', t: 0, dur, at: 0.5, from, to, ev: [{ u: 0.5, f: done }] };
+  w.act.ev.forEach((e) => (e.done = false));
+};
+// inclinaison de l'arme pendant le geste : on montre le côté du levier
+Game.selGun = function (w, act) {
+  const S = w._sel, o = { roll: 0, pitch: 0, yaw: 0, dx: 0, dy: 0, dz: 0 }; if (!S) return o;
+  const u = act.t / act.dur, k = smooth(0, 0.28, u) * (1 - smooth(0.7, 1, u)), s = S.cfg.side;
+  // le tireur ramène un peu l'arme et la tourne pour voir le levier (assez pour qu'on voie le geste à l'écran)
+  if (S.cfg.hand === 'L') { o.yaw = -s * 0.4 * k; o.roll = s * 0.3 * k; o.dy = 0.03 * k; o.dz = 0.03 * k; o.pitch = 0.05 * k; }
+  else { const a = 1 - 0.5 * (this.adsA || 0); o.yaw = -s * 0.38 * k * a; o.roll = s * 0.32 * k * a; o.dy = 0.045 * k * a; o.dz = 0.07 * k * a; o.pitch = 0.06 * k * a; }
+  return o;
+};
+// chaque image : angle du levier, et main droite (pouce ou index) pendant le geste
+Game.selFrame = function (w, act, R) {
+  const S = w._sel; if (!S) return;
+  const sel = act && act.type === 'sel';
+  if (S.inner) {
+    let a = S.cfg.ang[w.mode] != null ? S.cfg.ang[w.mode] : 0;
+    if (sel) a = lerp(act.from, act.to, smooth(act.at - 0.08, act.at + 0.01, act.t / act.dur));
+    S.inner.rotation.x = a;
+  }
+  this._aims = null;
+  if (!sel || S.cfg.hand === 'L') return;
+  const u = act.t / act.dur, k = smooth(0.04, 0.3, u) * (1 - smooth(0.72, 0.97, u));
+  const kp = smooth(act.at - 0.15, act.at + 0.02, u) * (1 - smooth(0.62, 0.9, u));
+  const H = w.spec.hands, dir = Math.sign(act.to - act.from) || 1;
+  this._rt = 0; // l'index sort de la détente pendant le geste
+  if (S.cfg.hand === 'Rt') {
+    this._rp = mixPose(mixPose(H.r.pose, 'rthumb', k), 'rpush', kp);
+    R.root.position.y += 0.016 * k; R.root.position.z -= 0.035 * k; R.root.position.x -= 0.004 * k; // la main avance sur la poignée pour que le pouce atteigne le levier
+    this._aims = [{ b: 'DEF-thumb.01.R', t: this.vmGun.localToWorld(V3(S.pos[0] - 0.011, S.pos[1] + 0.006 + 0.004 * dir * kp, S.pos[2] + 0.003)), k }]; // le pouce vise le levier
+  } else {
+    // AK : la main monte un peu, l'index va chercher le levier et le pousse (vers le bas pour le coup par coup)
+    this._rp = mixPose(H.r.pose, 'rindex', k);
+    R.root.position.y += 0.028 * k + 0.008 * dir * kp; R.root.position.x += 0.005 * k; R.root.position.z -= 0.012 * k;
+    const shelf = V3(S.pos[0] + 0.009, S.pos[1] - 0.012 + 0.006 * dir * kp, S.pos[2] + 0.03); // cran du levier, près du pivot
+    this._aims = [{ b: 'DEF-f_index.01.R', t: this.vmGun.localToWorld(shelf), k }];
+  }
+  setPose(R, this._rp, this._rt);
+};
+// main d'appui : va au levier, le pouce bascule, puis elle reprend sa place
+Game.selHandL = function (w, act, anchor, tgt, pose) {
+  const S = w._sel; if (!S || S.cfg.hand !== 'L') return null;
+  const u = act.t / act.dur, H = w.spec.hands, p = S.pos;
+  const B = S.cfg.lever
+    ? anchor({ p: [H.l.p[0] - 0.006, H.l.p[1] + 0.036, H.l.p[2] + 0.006], r: H.l.r })
+    : anchor({ p: [p[0] - 0.03, p[1] - 0.05, p[2] + 0.025], r: H.l.r });
+  const k1 = smooth(0, 0.36, u), k2 = smooth(0.62, 1, u);
+  const T = u < 0.5 ? { pos: tgt.pos.clone().lerp(B.pos, k1), q: tgt.q.clone().slerp(B.q, k1) } : { pos: B.pos.clone().lerp(tgt.pos, k2), q: B.q.clone().slerp(tgt.q, k2) };
+  const kp = smooth(act.at - 0.14, act.at + 0.02, u) * (1 - smooth(0.6, 0.8, u)), dir = Math.sign(act.to - act.from) || 1;
+  T.pos.add(this.vmGun.localToWorld(V3(0, 0.005 * dir * kp, 0)).sub(this.vmGun.localToWorld(V3())));
+  const kt = smooth(0.08, 0.32, u) * (1 - smooth(0.68, 0.95, u));
+  return { tgt: T, pose: mixPose(mixPose(pose, 'lthumb', kt), 'lpush', kp) };
+};
+
+// doigt qui vise un point (pouce sur le levier du M4, index sur le cran du levier de l'AK) : l'os s'oriente vers la cible
+(() => {
+  const u0 = FPArms.update.bind(FPArms), Y = new THREE.Vector3(0, 1, 0);
+  FPArms.update = function (R, L, pr, pl, tr, vis) {
+    const r = u0(R, L, pr, pl, tr, vis), A = Game._aims;
+    if (r && vis && A) A.forEach((a) => {
+      const b = this.B(a.b); if (!b || a.k <= 0) return; b.updateMatrixWorld(true);
+      const p = b.getWorldPosition(V3()), qW = b.getWorldQuaternion(new THREE.Quaternion()), d = a.t.clone().sub(p).normalize();
+      const qT = new THREE.Quaternion().setFromUnitVectors(Y.clone().applyQuaternion(qW), d).multiply(qW);
+      this.setWorld(b, qW.slerp(qT, a.k));
+    });
+    return r;
+  };
+})();
+
+/* ---------- sol extérieur réaliste ---------- */
+const Ground = {
+  time: { value: 0 },
+  // variations lentes : zones tassées, humides, plus claires ; traces de roues sur l'allée de terre
+  macroTex(tracks) {
+    const k = tracks ? '_mt' : '_mg'; if (this[k]) return this[k];
+    const N = 256, t = canvasTex(N, N, (g) => {
+      const im = g.createImageData(N, N), d = im.data, rnd2 = [];
+      const oct = [[8, 0.5], [16, 0.3], [32, 0.2]].map(([n, w]) => { const a = []; for (let i = 0; i < n * n; i++) a.push(Math.random()); return { n, w, a }; });
+      const val = (o, x, y) => { const n = o.n, fx = x / N * n, fy = y / N * n, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, s = (a) => a * a * (3 - 2 * a), A = (i, j) => o.a[((j + n) % n) * n + ((i + n) % n)];
+        return lerp(lerp(A(x0, y0), A(x0 + 1, y0), s(tx)), lerp(A(x0, y0 + 1), A(x0 + 1, y0 + 1), s(tx)), s(ty)); };
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        let v = 0, w2 = 0; oct.forEach((o) => { v += val(o, x, y) * o.w; }); oct.forEach((o) => { w2 += val(o, (x + 97) % N, (y + 41) % N) * o.w; });
+        let r = v;
+        if (tracks) { const tr = (c) => Math.exp(-Math.pow((x - c) / 3.2, 2)); r *= 1 - 0.22 * (tr(57) + tr(91)); } // deux ornières tassées
+        const i = (y * N + x) * 4; d[i] = clamp(r * 255, 0, 255); d[i + 1] = clamp(w2 * 255, 0, 255); d[i + 2] = 128; d[i + 3] = 255;
+      }
+      g.putImageData(im, 0, 0);
+    }, { srgb: false, aniso: 2 });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; return (this[k] = t);
+  },
+  addMacro(mat, tex, s, amp = [0.7, 1.2]) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uMacro = { value: tex }; sh.uniforms.uMacroS = { value: s };
+      sh.fragmentShader = 'uniform sampler2D uMacro; uniform float uMacroS;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+  { vec3 mc = texture2D(uMacro, vUv * uMacroS).rgb; diffuseColor.rgb *= mix(${amp[0].toFixed(2)}, ${amp[1].toFixed(2)}, mc.r) * mix(vec3(0.9, 0.97, 1.03), vec3(1.12, 1.04, 0.82), smoothstep(0.3, 0.75, mc.g)); }`);
+    };
+    mat.customProgramCacheKey = () => 'macro' + s + amp.join(',');
+  },
+  dirtMat(rep, tint) {
+    const al = RealTex.tex('dirt_albedo', true), nm = RealTex.tex('dirt_normal'), orm = RealTex.tex('dirt_orm');
+    [al, nm, orm].forEach((t) => t.repeat.set(rep[0], rep[1]));
+    const m = new THREE.MeshStandardMaterial({ map: al, normalMap: nm, roughnessMap: orm, roughness: 1, metalness: 0, color: C(tint) });
+    m.normalScale.set(1.3, 1.3);
+    this.addMacro(m, this.macroTex(true), 0.14, [0.72, 1.16]);
+    return m;
+  },
+  // herbe rase : milliers de brins de plusieurs verts, quelques brins secs, terre visible entre les touffes
+  grassTex() {
+    if (this._gt) return this._gt;
+    const t = canvasTex(512, 512, (g, W) => {
+      g.fillStyle = '#4c5a2a'; g.fillRect(0, 0, W, W);
+      for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${rnd(70, 95)},${rnd(60, 78)},${rnd(38, 50)},${rnd(0.25, 0.55)})`; g.beginPath(); g.ellipse(rnd(0, W), rnd(0, W), rnd(4, 14), rnd(3, 9), rnd(0, 3), 0, TAU); g.fill(); }
+      g.lineCap = 'round';
+      for (let i = 0; i < 9000; i++) {
+        const x = rnd(0, W), y = rnd(0, W), l = rnd(5, 15), a = rnd(-0.6, 0.6) - Math.PI / 2, dry = Math.random() < 0.09;
+        const c = dry ? [rnd(150, 185), rnd(140, 165), rnd(80, 100)] : [rnd(55, 105), rnd(85, 135), rnd(30, 55)];
+        g.strokeStyle = `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${rnd(0.55, 0.95)})`; g.lineWidth = rnd(0.8, 1.8);
+        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + rnd(-2, 2), y + Math.sin(a) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+        // recopie sur les bords pour une texture qui se raccorde
+        if (x < 16 || y < 16) { g.save(); g.translate(x < 16 ? W : 0, y < 16 ? W : 0); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5, y + Math.sin(a) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); g.restore(); }
+      }
+    }, { aniso: 8 });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; return (this._gt = t);
+  },
+  grassMat(night) {
+    const map = this.grassTex().clone(); map.needsUpdate = true; map.repeat.set(1800 / 1.6, 3000 / 1.6);
+    const m = new THREE.MeshStandardMaterial({ map, roughness: 1, metalness: 0, color: night ? C(0x56685a) : C(0xe4e6d6) });
+    this.addMacro(m, this.macroTex(false), 0.06, [0.58, 1.26]); // pelouse inégale : zones plus sèches, plus foncées
+    return m;
+  },
+  // touffe d'herbe : brins dessinés, puis texture brute avec la couleur moyenne des brins sous les zones transparentes
+  // (sinon les niveaux de détail lointains mélangent les brins avec du noir et les touffes paraissent noires)
+  tuftTex() {
+    if (this._tt) return this._tt;
+    const N = 128, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+    for (let i = 0; i < 34; i++) {
+      const bx = N / 2 + rnd(-0.34, 0.34) * N, h = rnd(0.45, 0.97) * N, bend = rnd(-0.22, 0.22) * N, w = rnd(1.4, 3.2), dry = Math.random() < 0.12;
+      const c = dry ? [rnd(150, 180), rnd(140, 160), rnd(80, 100)] : [rnd(50, 100), rnd(85, 140), rnd(28, 55)];
+      g.fillStyle = `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+      g.beginPath(); g.moveTo(bx - w, N); g.quadraticCurveTo(bx + bend * 0.4, N - h * 0.55, bx + bend, N - h); g.quadraticCurveTo(bx + bend * 0.4 + w * 0.6, N - h * 0.5, bx + w, N); g.closePath(); g.fill();
+    }
+    const src = g.getImageData(0, 0, N, N).data, out = new Uint8Array(N * N * 4);
+    let r = 0, gg = 0, bb = 0, n = 0;
+    for (let i = 0; i < N * N; i++) if (src[i * 4 + 3] > 200) { r += src[i * 4]; gg += src[i * 4 + 1]; bb += src[i * 4 + 2]; n++; }
+    n = Math.max(1, n); r /= n; gg /= n; bb /= n;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = (y * N + x) * 4, o = ((N - 1 - y) * N + x) * 4, a = src[i + 3];
+      out[o] = a > 8 ? src[i] : r; out[o + 1] = a > 8 ? src[i + 1] : gg; out[o + 2] = a > 8 ? src[i + 2] : bb; out[o + 3] = a;
+    }
+    const t = new THREE.DataTexture(out, N, N, THREE.RGBAFormat);
+    t.encoding = THREE.sRGBEncoding; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+    return (this._tt = t);
+  },
+  tufts(world) {
+    const night = world.tod === 'night';
+    const geo = new THREE.BufferGeometry(), P = [], U = [], I = [];
+    [0, Math.PI / 2].forEach((a, q) => { const c = Math.cos(a) * 0.19, s = Math.sin(a) * 0.19, o = q * 4;
+      P.push(-c, 0, -s, c, 0, s, c, 0.3, s, -c, 0.3, -s); U.push(0, 0, 1, 0, 1, 1, 0, 1); I.push(o, o + 1, o + 2, o, o + 2, o + 3, o, o + 2, o + 1, o, o + 3, o + 2); }); // deux faces avant : éclairées pareil des deux côtés
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setIndex(I); geo.computeVertexNormals();
+    // normales vers le haut : les touffes prennent la lumière du ciel comme l'herbe du sol
+    const nn = geo.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 1, 0);
+    const mat = new THREE.MeshLambertMaterial({ map: this.tuftTex(), alphaTest: 0.45, side: THREE.FrontSide, color: night ? C(0x4a5a4c) : C(0xe8f0dc) });
+    const T = this.time;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = T;
+      sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  #ifdef USE_INSTANCING
+  vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+  #else
+  vec3 ip = vec3(0.0);
+  #endif
+  float sw = sin(uT * 1.6 + ip.x * 0.35 + ip.z * 0.21) * 0.6 + sin(uT * 2.9 + ip.z * 0.8 + ip.x) * 0.25;
+  transformed.x += sw * 0.03 * uv.y * uv.y; transformed.z += sw * 0.018 * uv.y * uv.y;`);
+    };
+    mat.customProgramCacheKey = () => 'tuft';
+    const pts = [];
+    const ok = (x, z) => !(Math.abs(x) < 7.4 && z > -3.4) && !(Math.abs(x) < 2.6); // ni sur la dalle de tir, ni au milieu de l'allée
+    for (let i = 0; i < 5200 && pts.length < 4200; i++) {
+      // plus dense au bord de l'allée, puis de plus en plus clairsemé
+      const side = Math.random() < 0.5 ? -1 : 1, x = side * (2.7 + Math.pow(Math.random(), 1.6) * 34), z = 6 - Math.pow(Math.random(), 1.25) * 170;
+      if (Math.abs(x) < 3.5 && Math.random() < 0.55) continue; // l'allée de terre : herbe seulement sur la bordure
+      if (ok(x, z)) pts.push([x, z]);
+    }
+    const mesh = new THREE.InstancedMesh(geo, mat, pts.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = V3();
+    pts.forEach(([x, z], i) => { const s = rnd(0.55, 1.35); q.setFromAxisAngle(V3(0, 1, 0), rnd(0, TAU)); sc.set(s, s * rnd(0.75, 1.25), s); M.compose(V3(x, Math.abs(x) < 3.5 ? 0.012 : 0, z), q, sc); mesh.setMatrixAt(i, M); });
+    mesh.instanceMatrix.needsUpdate = true; mesh.frustumCulled = false; mesh.userData.noTex = true;
+    mesh.onBeforeRender = () => { T.value = performance.now() / 1000; };
+    world.scene.add(mesh); this.tuftMesh = mesh;
+  },
+  pebbles(world) {
+    const geo = new THREE.IcosahedronGeometry(1, 0), mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, flatShading: true });
+    const N = 1100, mesh = new THREE.InstancedMesh(geo, mat, N), M = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+    for (let i = 0; i < N; i++) {
+      const big = i < 70, x = big ? (Math.random() < 0.5 ? -1 : 1) * rnd(2.9, 4.2) : rnd(-3.4, 3.4), z = big ? -rnd(3.5, 120) : -3.4 - Math.pow(Math.random(), 1.4) * 70;
+      const s = big ? rnd(0.035, 0.1) : rnd(0.006, 0.026);
+      q.setFromEuler(new THREE.Euler(rnd(0, TAU), rnd(0, TAU), rnd(0, TAU)));
+      M.compose(V3(x, 0.012 + s * 0.35, z), q, V3(s * rnd(0.8, 1.3), s * rnd(0.45, 0.75), s * rnd(0.8, 1.2))); mesh.setMatrixAt(i, M);
+      mesh.setColorAt(i, col.setHSL(rnd(0.06, 0.11), rnd(0.06, 0.22), rnd(0.32, 0.6)));
+    }
+    mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; mesh.userData.noTex = true;
+    world.scene.add(mesh);
+  },
+  // douilles déjà tombées au pas de tir (9 mm, 5,56, quelques étuis de calibre 12)
+  brass(world, indoor) {
+    const brassM = new THREE.MeshStandardMaterial({ color: C(0xb5904a), metalness: 0.9, roughness: 0.32 }), hullM = new THREE.MeshStandardMaterial({ color: C(0x9a2a22), roughness: 0.55 });
+    const kinds = [[0.0048, 0.0192, 70, brassM], [0.0048, 0.0448, 26, brassM], [0.0104, 0.066, indoor ? 0 : 7, hullM]];
+    const rc = new THREE.Raycaster(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), down = V3(0, -1, 0);
+    kinds.forEach(([r, len, n, mat]) => {
+      if (!n) return;
+      const geo = new THREE.CylinderGeometry(r, r, len, 10); geo.rotateZ(Math.PI / 2);
+      const mesh = new THREE.InstancedMesh(geo, mat, n); let k = 0;
+      for (let i = 0; i < n * 3 && k < n; i++) {
+        const x = rnd(-4.2, 4.2), z = indoor ? rnd(-0.4, 1.6) : (Math.random() < 0.6 ? rnd(-0.6, 1.8) : rnd(-4.5, -1.2));
+        rc.set(V3(x, 2.5, z), down); const h = rc.intersectObjects(world.colliders, false)[0]; if (!h || h.point.y > 0.3) continue;
+        q.setFromAxisAngle(V3(0, 1, 0), rnd(0, TAU)); M.compose(V3(x, h.point.y + r + 0.0005, z), q, V3(1, 1, 1)); mesh.setMatrixAt(k++, M);
+      }
+      mesh.count = k; mesh.instanceMatrix.needsUpdate = true; mesh.userData.noTex = true; world.scene.add(mesh);
+    });
+  },
+};
+RangeWorld.prototype.realGround = function () {
+  const low = settings.quality === 0 && /iPhone|Android/.test(navigator.userAgent);
+  if (this.kind === 'outdoor') {
+    this.scene.traverse((m) => {
+      if (!m.isMesh || !m.geometry || m.geometry.type !== 'PlaneGeometry') return; const P = m.geometry.parameters;
+      if (P.width === 7 && P.height === 1100) m.material = Ground.dirtMat([7 / 1.7, 1100 / 1.7], 0xd2c3aa);
+      else if (P.width === 1800 && P.height === 3000) m.material = Ground.grassMat(this.tod === 'night');
+    });
+    if (!low) { Ground.tufts(this); Ground.pebbles(this); }
+    Ground.brass(this, false);
+  } else Ground.brass(this, true);
+};
+(() => {
+  const a0 = RangeWorld.prototype.applyRealTex;
+  RangeWorld.prototype.applyRealTex = function () { a0.call(this); try { this.realGround(); } catch (e) { console.warn('sol', e); } };
+})();
 
 'use strict';
 /* Musique d'accueil : élément <audio> (audible même téléphone en mode silencieux),
