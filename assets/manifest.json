@@ -1,0 +1,5556 @@
+{
+ "weapons": [
+  {
+   "id": "ak47",
+   "file": "web/ak47/ak47.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "ak47",
+    "raw": [
+     0,
+     0.0412,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "ChargingHandle": "slide",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "OpticRail": "fixed",
+     "Selector": "safety",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "ChargingHandle": {
+      "role": "slide",
+      "id": "bcarrier",
+      "name": "Porte-culasse et levier d'armement",
+      "ex": [
+       0,
+       0.04,
+       0.14
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "OpticRail": {
+      "role": "fixed"
+     },
+     "Selector": {
+      "role": "safety",
+      "id": "selector",
+      "name": "Sélecteur de tir",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.4129
+     ],
+     "eject": [
+      0.012,
+      0.010700000000000001,
+      0.0579
+     ],
+     "eye": [
+      0,
+      0.0412,
+      0.15180000000000002
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcarrier": [
+       0,
+       0,
+       0.08
+      ]
+     },
+     "snd": "ak47",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.0753,
+        0.2318
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.03949999999999999,
+        -0.13749999999999998
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.17930000000000001,
+        0.012150000000000008
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     }
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.0352,
+       0.0424
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "m1911",
+   "file": "web/m1911/m1911.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "m1911",
+    "raw": [
+     0,
+     0.0143,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "Hammer": "hammer",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "Safety": "safety",
+     "Slide": "slide",
+     "SlideStop": "safety",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "Hammer": {
+      "role": "hammer",
+      "id": "hammerx",
+      "name": "Chien",
+      "ex": [
+       0,
+       0.05,
+       0.05
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "Safety": {
+      "role": "safety",
+      "id": "safety",
+      "name": "Sûreté",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Slide": {
+      "role": "slide",
+      "id": "slide",
+      "name": "Culasse",
+      "ex": [
+       0,
+       0.02,
+       -0.15
+      ],
+      "covered": [
+       "mag",
+       "slidestop"
+      ]
+     },
+     "SlideStop": {
+      "role": "safety",
+      "id": "slidestop",
+      "name": "Arrêtoir de culasse",
+      "ex": [
+       -0.06,
+       0,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.1783
+     ],
+     "eject": [
+      0.0102,
+      0.0011999999999999997,
+      -0.0425
+     ],
+     "eye": [
+      0,
+      0.0143,
+      0.0398
+     ],
+     "eyeDist": 0.36,
+     "travel": {
+      "slide": [
+       0,
+       0,
+       0.045
+      ]
+     },
+     "snd": "m1911",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.081,
+        0.07980000000000001
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.0325,
+        -0.084,
+        0.061799999999999994
+       ],
+       "r": [
+        -0.33,
+        0.14,
+        1.5708
+       ],
+       "pose": "lwrap"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.159,
+        0.01575
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     }
+    },
+    "slots": {
+     "optic": {
+      "opts": [
+       "none"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "mp5",
+   "file": "web/mp5/mp5.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "mp5",
+    "raw": [
+     0,
+     0.0799,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "BoltCarrier": "slide",
+     "ChargingHandle": "other",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "OpticRail": "fixed",
+     "Selector": "safety",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "BoltCarrier": {
+      "role": "slide",
+      "id": "bcg",
+      "name": "Groupe de culasse",
+      "ex": [
+       0,
+       0.0,
+       0.2
+      ]
+     },
+     "ChargingHandle": {
+      "role": "other",
+      "id": "chandle",
+      "name": "Poignée d'armement",
+      "ex": [
+       0,
+       0.02,
+       0.12
+      ],
+      "covered": [
+       "bcg"
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "OpticRail": {
+      "role": "fixed"
+     },
+     "Selector": {
+      "role": "safety",
+      "id": "selector",
+      "name": "Sélecteur de tir",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.2891
+     ],
+     "eject": [
+      0.0157,
+      0.0174,
+      -0.0072
+     ],
+     "eye": [
+      0,
+      0.0799,
+      0.1033
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcg": [
+       0,
+       0,
+       0.055
+      ]
+     },
+     "snd": "pdw9",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.1029,
+        0.18330000000000002
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.04870000000000001,
+        -0.15589999999999998
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.2069,
+        -0.021299999999999993
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     }
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.052599999999999994,
+       -0.0
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "m4a1",
+   "file": "web/m4a1/m4a1.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "m4a1",
+    "raw": [
+     0,
+     0.0628,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "BoltCarrier": "slide",
+     "ChargingHandle": "other",
+     "DustCover": "other",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "RearSight": "sight",
+     "Selector": "safety",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "BoltCarrier": {
+      "role": "slide",
+      "id": "bcg",
+      "name": "Groupe de culasse",
+      "ex": [
+       0,
+       0.0,
+       0.2
+      ]
+     },
+     "ChargingHandle": {
+      "role": "other",
+      "id": "chandle",
+      "name": "Poignée d'armement",
+      "ex": [
+       0,
+       0.02,
+       0.12
+      ],
+      "covered": [
+       "bcg"
+      ]
+     },
+     "DustCover": {
+      "role": "other",
+      "id": "dustcover",
+      "name": "Cache-poussière",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "RearSight": {
+      "role": "sight",
+      "id": "sightR",
+      "name": "Hausse",
+      "ex": [
+       0,
+       0.06,
+       0
+      ]
+     },
+     "Selector": {
+      "role": "safety",
+      "id": "selector",
+      "name": "Sélecteur de tir",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.5899
+     ],
+     "eject": [
+      0.0164,
+      0.011699999999999995,
+      -0.0728
+     ],
+     "eye": [
+      0,
+      0.0628,
+      0.0075
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcg": [
+       0,
+       0,
+       0.075
+      ]
+     },
+     "snd": "m4",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.0677,
+        0.0875
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.03130000000000001,
+        -0.2519
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.1717,
+        -0.11720000000000001
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     }
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.03609999999999999,
+       -0.0868
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "rem700",
+   "file": "web/rem700/rem700.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "rem700",
+    "raw": [
+     0,
+     0.0494,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "Bolt": "bolt",
+     "BoltStop": "safety",
+     "Magazine": "mag",
+     "Safety": "safety",
+     "Scope": "optic",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "Bolt": {
+      "role": "bolt",
+      "id": "bolt",
+      "name": "Culasse à verrou",
+      "ex": [
+       0,
+       0.0,
+       0.26
+      ]
+     },
+     "BoltStop": {
+      "role": "safety",
+      "id": "boltstop",
+      "name": "Arrêtoir de culasse",
+      "ex": [
+       -0.06,
+       0,
+       0
+      ]
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "Safety": {
+      "role": "safety",
+      "id": "safety",
+      "name": "Sûreté",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Scope": {
+      "role": "optic",
+      "id": "scopep",
+      "name": "Lunette",
+      "ex": [
+       0,
+       0.1,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.7373
+     ],
+     "eject": [
+      0.014,
+      0.004400000000000001,
+      -0.125
+     ],
+     "eye": [
+      0,
+      0.0494,
+      0.030000000000000002
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bolt": [
+       0,
+       0,
+       0.09
+      ]
+     },
+     "snd": "m40",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.0666,
+        0.11
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.050600000000000006,
+        -0.35
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.1706,
+        -0.155
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "bolt": true,
+     "name": "Remington 700 (M40)",
+     "mags": {
+      "std": {
+       "name": "Chargeur 5 coups",
+       "cap": 5,
+       "desc": "Chargeur amovible de 5 cartouches .308.",
+       "stats": {}
+      }
+     },
+     "scopeBuiltin": {
+      "name": "Lunette 4–14×",
+      "zoom": [
+       4,
+       14
+      ],
+      "ret": "mildot",
+      "scope": true,
+      "aim": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    "slots": {
+     "optic": {
+      "opts": [
+       "none"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "rem870",
+   "file": "web/rem870/rem870.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "rem870",
+    "raw": [
+     0,
+     0.0147,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "Pump": "pump",
+     "Trigger": "trigger",
+     "World": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "Pump": {
+      "role": "pump",
+      "id": "forend",
+      "name": "Fût à pompe et barres",
+      "ex": [
+       0,
+       -0.05,
+       -0.14
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.6333
+     ],
+     "eject": [
+      0.0148,
+      -0.016600000000000004,
+      -0.0385
+     ],
+     "eye": [
+      0,
+      0.0147,
+      0.1401
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "forend": [
+       0,
+       0,
+       0.075
+      ]
+     },
+     "snd": "m870",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.086,
+        0.2201
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.0711,
+        -0.2652
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.19,
+        -0.057550000000000004
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     }
+    },
+    "slots": {
+     "optic": {
+      "opts": [
+       "none"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "mac10",
+   "file": "web/mac10/mac10.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "mp5",
+    "raw": [
+     0,
+     0.0651,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "ChargingHandle": "slide",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "OpticRail": "fixed",
+     "Selector": "safety",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "ChargingHandle": {
+      "role": "slide",
+      "id": "bcarrier",
+      "name": "Porte-culasse et levier d'armement",
+      "ex": [
+       0,
+       0.04,
+       0.14
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "OpticRail": {
+      "role": "fixed"
+     },
+     "Selector": {
+      "role": "safety",
+      "id": "selector",
+      "name": "Sélecteur de tir",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.1392
+     ],
+     "eject": [
+      0.014,
+      0.007300000000000008,
+      0.0296
+     ],
+     "eye": [
+      0,
+      0.0651,
+      0.0193
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcarrier": [
+       0,
+       0,
+       0.055
+      ]
+     },
+     "snd": "cq10",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.0635,
+        0.0993
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.0543,
+        -0.0824
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.16749999999999998,
+        -0.026549999999999997
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "name": "MAC-10",
+     "cat": "Pistolet-mitrailleur",
+     "country": "États-Unis",
+     "year": 1970,
+     "cal": ".45 ACP",
+     "ammo": ".45",
+     "mv": 280,
+     "rpm": 1090,
+     "modes": [
+      "semi",
+      "auto"
+     ],
+     "weight": 2.84,
+     "info": "Pistolet-mitrailleur compact à culasse non calée et cadence très élevée (plus de 1 000 coups/min). Culasse télescopique, levier d’armement sur le dessus.",
+     "mags": {
+      "std": {
+       "name": "Chargeur 30 coups",
+       "cap": 30,
+       "desc": "Chargeur droit de 30 cartouches .45 ACP.",
+       "stats": {}
+      }
+     },
+     "stats": {
+      "recoil": 1.0,
+      "recoilV": 1.25,
+      "recoilH": 0.55,
+      "spread": 2.0,
+      "spreadAds": 0.16,
+      "sway": 1.0,
+      "ads": 0.2
+     },
+     "stripSteps": [
+      "Retire le chargeur",
+      "Culasse vers l’arrière, chambre vide",
+      "Pousse la goupille de démontage",
+      "Sépare la carcasse supérieure",
+      "Sors la culasse et son ressort"
+     ]
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.045700000000000005,
+       0.0
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "tec9",
+   "file": "web/tec9/tec9.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "g17",
+    "raw": [
+     0,
+     0.0327,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "ChargingHandle": "slide",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "ChargingHandle": {
+      "role": "slide",
+      "id": "bcarrier",
+      "name": "Porte-culasse et levier d'armement",
+      "ex": [
+       0,
+       0.04,
+       0.14
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.2768
+     ],
+     "eject": [
+      0.012,
+      0.005000000000000001,
+      -0.1159
+     ],
+     "eye": [
+      0,
+      0.0327,
+      0.07
+     ],
+     "eyeDist": 0.36,
+     "travel": {
+      "bcarrier": [
+       0,
+       0,
+       0.04
+      ]
+     },
+     "snd": "bp9",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.1298,
+        0.11000000000000001
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.0325,
+        -0.13279999999999997,
+        0.092
+       ],
+       "r": [
+        -0.33,
+        0.14,
+        1.5708
+       ],
+       "pose": "lwrap"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.20779999999999998,
+        -0.041499999999999995
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "name": "TEC-9",
+     "cat": "Pistolet",
+     "country": "États-Unis",
+     "year": 1985,
+     "cal": "9×19 mm",
+     "ammo": "9x19",
+     "mv": 360,
+     "rpm": 700,
+     "modes": [
+      "semi"
+     ],
+     "weight": 1.4,
+     "info": "Pistolet semi-automatique à culasse non calée et chargeur avant de 32 coups, carcasse en polymère.",
+     "mags": {
+      "std": {
+       "name": "Chargeur 32 coups",
+       "cap": 32,
+       "desc": "Chargeur long de 32 cartouches 9 mm.",
+       "stats": {}
+      }
+     },
+     "stats": {
+      "recoil": 0.95,
+      "recoilV": 1.6,
+      "recoilH": 0.45,
+      "spread": 1.8,
+      "spreadAds": 0.14,
+      "sway": 1.2,
+      "ads": 0.19
+     },
+     "lockOpen": false
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.0288,
+       -0.1141
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "m14",
+   "file": "web/m14/m14.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "ak47",
+    "raw": [
+     0,
+     0.0533,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "BoltCarrier": "other",
+     "BoltStop": "safety",
+     "ChargingHandle": "slide",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "OpticRail": "fixed",
+     "Safety": "safety",
+     "Selector": "safety",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "BoltCarrier": {
+      "role": "other",
+      "id": "bolt",
+      "name": "Culasse",
+      "follow": true,
+      "ex": [
+       0,
+       0.03,
+       0.16
+      ]
+     },
+     "BoltStop": {
+      "role": "safety",
+      "id": "boltstop",
+      "name": "Arrêtoir de culasse",
+      "ex": [
+       -0.06,
+       0,
+       0
+      ]
+     },
+     "ChargingHandle": {
+      "role": "slide",
+      "id": "bcarrier",
+      "name": "Porte-culasse et levier d'armement",
+      "ex": [
+       0,
+       0.04,
+       0.14
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "OpticRail": {
+      "role": "fixed"
+     },
+     "Safety": {
+      "role": "safety",
+      "id": "safety",
+      "name": "Sûreté",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Selector": {
+      "role": "safety",
+      "id": "selector",
+      "name": "Sélecteur de tir",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.6622
+     ],
+     "eject": [
+      0.0122,
+      0.007399999999999997,
+      0.0306
+     ],
+     "eye": [
+      0,
+      0.0533,
+      0.22440000000000002
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcarrier": [
+       0,
+       0,
+       0.07
+      ]
+     },
+     "snd": "br3",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.060200000000000004,
+        0.3044
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.0534,
+        -0.1532
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.1642,
+        0.0406
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "name": "M14",
+     "cat": "Fusil de combat",
+     "country": "États-Unis",
+     "year": 1959,
+     "cal": "7,62×51 mm OTAN",
+     "ammo": ".308",
+     "mv": 850,
+     "rpm": 725,
+     "modes": [
+      "semi",
+      "auto"
+     ],
+     "weight": 4.5,
+     "info": "Fusil de combat américain à emprunt de gaz et culasse rotative, héritier du M1 Garand. Crosse bois, chargeur de 20 coups en 7,62 OTAN.",
+     "mags": {
+      "std": {
+       "name": "Chargeur 20 coups",
+       "cap": 20,
+       "desc": "Chargeur de 20 cartouches 7,62×51.",
+       "stats": {}
+      }
+     },
+     "stats": {
+      "recoil": 1.25,
+      "recoilV": 1.6,
+      "recoilH": 0.5,
+      "spread": 1.6,
+      "spreadAds": 0.05,
+      "sway": 1.1,
+      "ads": 0.3
+     },
+     "stripSteps": [
+      "Retire le chargeur",
+      "Chambre vide",
+      "Déverrouille le pontet et sors le groupe de détente",
+      "Sépare le canon et le boîtier de la crosse",
+      "Sors le ressort, la tige de manœuvre et la culasse"
+     ]
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.0288,
+       -0.0
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "m14dmr",
+   "file": "web/m14dmr/m14dmr.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "ak47",
+    "raw": [
+     0,
+     0.0574,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "BoltCarrier": "other",
+     "BoltStop": "safety",
+     "ChargingHandle": "slide",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "Safety": "safety",
+     "Scope": "optic",
+     "Selector": "safety",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "BoltCarrier": {
+      "role": "other",
+      "id": "bolt",
+      "name": "Culasse",
+      "follow": true,
+      "ex": [
+       0,
+       0.03,
+       0.16
+      ]
+     },
+     "BoltStop": {
+      "role": "safety",
+      "id": "boltstop",
+      "name": "Arrêtoir de culasse",
+      "ex": [
+       -0.06,
+       0,
+       0
+      ]
+     },
+     "ChargingHandle": {
+      "role": "slide",
+      "id": "bcarrier",
+      "name": "Porte-culasse et levier d'armement",
+      "ex": [
+       0,
+       0.04,
+       0.14
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "Safety": {
+      "role": "safety",
+      "id": "safety",
+      "name": "Sûreté",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Scope": {
+      "role": "optic",
+      "id": "scopep",
+      "name": "Lunette",
+      "ex": [
+       0,
+       0.1,
+       0
+      ]
+     },
+     "Selector": {
+      "role": "safety",
+      "id": "selector",
+      "name": "Sélecteur de tir",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.7999
+     ],
+     "eject": [
+      0.0122,
+      0.007399999999999997,
+      -0.1071
+     ],
+     "eye": [
+      0,
+      0.0574,
+      0.0867
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcarrier": [
+       0,
+       0,
+       0.07
+      ]
+     },
+     "snd": "dm7",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.06019999999999999,
+        0.16670000000000001
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.0534,
+        -0.2909
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.16419999999999998,
+        -0.09709999999999999
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "name": "M14 DMR (lunette)",
+     "cat": "Fusil de précision",
+     "country": "États-Unis",
+     "year": 2003,
+     "cal": "7,62×51 mm OTAN",
+     "ammo": ".308",
+     "mv": 850,
+     "rpm": 700,
+     "modes": [
+      "semi"
+     ],
+     "weight": 5.1,
+     "zero": 100,
+     "info": "Fusil de tireur désigné dérivé du M14 : crosse en fibre de verre, lunette et tir coup par coup.",
+     "mags": {
+      "std": {
+       "name": "Chargeur 20 coups",
+       "cap": 20,
+       "desc": "Chargeur de 20 cartouches 7,62×51.",
+       "stats": {}
+      }
+     },
+     "stats": {
+      "recoil": 1.2,
+      "recoilV": 1.5,
+      "recoilH": 0.4,
+      "spread": 1.6,
+      "spreadAds": 0.03,
+      "sway": 1.15,
+      "ads": 0.34
+     },
+     "scopeBuiltin": {
+      "name": "Lunette 3–9×",
+      "zoom": [
+       3,
+       9
+      ],
+      "ret": "duplex",
+      "scope": true,
+      "aim": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    "slots": {
+     "optic": {
+      "opts": [
+       "none"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "rpk",
+   "file": "web/rpk/rpk.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "ak47",
+    "raw": [
+     0,
+     0.0412,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Bipod": "other",
+     "Body": "frame",
+     "ChargingHandle": "slide",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "OpticRail": "fixed",
+     "Selector": "safety",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Bipod": {
+      "role": "other",
+      "id": "bipod",
+      "name": "Bipied",
+      "ex": [
+       0,
+       -0.12,
+       0
+      ]
+     },
+     "Body": {
+      "role": "frame"
+     },
+     "ChargingHandle": {
+      "role": "slide",
+      "id": "bcarrier",
+      "name": "Porte-culasse et levier d'armement",
+      "ex": [
+       0,
+       0.04,
+       0.14
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "OpticRail": {
+      "role": "fixed"
+     },
+     "Selector": {
+      "role": "safety",
+      "id": "selector",
+      "name": "Sélecteur de tir",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.5881
+     ],
+     "eject": [
+      0.012,
+      0.0108,
+      0.058
+     ],
+     "eye": [
+      0,
+      0.0412,
+      0.1461
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcarrier": [
+       0,
+       0,
+       0.08
+      ]
+     },
+     "snd": "lsw6",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.0749,
+        0.2261
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.0398,
+        -0.13729999999999998
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.1789,
+        0.009400000000000006
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "name": "RPK (tambour)",
+     "cat": "Fusil-mitrailleur",
+     "country": "URSS",
+     "year": 1961,
+     "cal": "7,62×39 mm",
+     "rpm": 650,
+     "weight": 4.8,
+     "info": "Fusil-mitrailleur léger dérivé de l’AK : canon long et lourd, bipied et chargeur tambour de 75 coups.",
+     "mags": {
+      "std": {
+       "name": "Tambour 75 coups",
+       "cap": 75,
+       "desc": "Chargeur tambour de 75 cartouches.",
+       "stats": {
+        "ads": 1.1
+       }
+      }
+     },
+     "stats": {
+      "recoil": 0.95,
+      "recoilV": 0.95,
+      "recoilH": 0.4,
+      "spread": 1.7,
+      "spreadAds": 0.07,
+      "sway": 0.75,
+      "ads": 0.34
+     }
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.0353,
+       0.0424
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "ak47poly",
+   "file": "web/ak47poly/ak47poly.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "ak47",
+    "raw": [
+     0,
+     0.0412,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "ChargingHandle": "slide",
+     "MagRelease": "fixed",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "OpticRail": "fixed",
+     "Selector": "safety",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "ChargingHandle": {
+      "role": "slide",
+      "id": "bcarrier",
+      "name": "Porte-culasse et levier d'armement",
+      "ex": [
+       0,
+       0.04,
+       0.14
+      ]
+     },
+     "MagRelease": {
+      "role": "fixed"
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "OpticRail": {
+      "role": "fixed"
+     },
+     "Selector": {
+      "role": "safety",
+      "id": "selector",
+      "name": "Sélecteur de tir",
+      "ex": [
+       0.06,
+       0,
+       0
+      ]
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.4129
+     ],
+     "eject": [
+      0.012,
+      0.010700000000000001,
+      0.0579
+     ],
+     "eye": [
+      0,
+      0.0412,
+      0.15180000000000002
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcarrier": [
+       0,
+       0,
+       0.08
+      ]
+     },
+     "snd": "kr12",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.0753,
+        0.2318
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.03949999999999999,
+        -0.13749999999999998
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.17930000000000001,
+        0.012150000000000008
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "name": "AK-47 polymère noir",
+     "info": "AK-47 dont le bois est remplacé par un polymère noir : même mécanique à long piston, garnitures modernes."
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.0352,
+       0.0424
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "saiga12",
+   "file": "web/saiga12/saiga12.json",
+   "credit": "Modèle 3D CC0 : « Free Classic Weapons Pack » de Stein Games et « Free CC0 Guns & Explosives Pack » de 3dmodelscc0, découpés en pièces et texturés (ambientCG CC0) par le projet open source JedBorseth/shooter.",
+   "meta": {
+    "base": "rem870",
+    "raw": [
+     0,
+     0.0525,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Body": "frame",
+     "BoltCarrier": "other",
+     "ChargingHandle": "slide",
+     "Magazine": "mag",
+     "MagazineSpare": "hide",
+     "RearSight": "sight",
+     "SightGlow": "fixed",
+     "Trigger": "trigger",
+     "World": "hide",
+     "WorldBody": "hide",
+     "WorldMagazine": "hide"
+    },
+    "over": {
+     "Body": {
+      "role": "frame"
+     },
+     "BoltCarrier": {
+      "role": "other",
+      "id": "bolt",
+      "name": "Culasse",
+      "follow": true,
+      "ex": [
+       0,
+       0.03,
+       0.16
+      ]
+     },
+     "ChargingHandle": {
+      "role": "slide",
+      "id": "bcarrier",
+      "name": "Porte-culasse et levier d'armement",
+      "ex": [
+       0,
+       0.04,
+       0.14
+      ]
+     },
+     "Magazine": {
+      "role": "mag",
+      "id": "mag",
+      "name": "Chargeur",
+      "ex": [
+       0,
+       -0.16,
+       0.0
+      ]
+     },
+     "MagazineSpare": {
+      "role": "hide"
+     },
+     "RearSight": {
+      "role": "sight",
+      "id": "sightR",
+      "name": "Hausse",
+      "ex": [
+       0,
+       0.06,
+       0
+      ]
+     },
+     "SightGlow": {
+      "role": "fixed"
+     },
+     "Trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "ex": [
+       0,
+       -0.07,
+       0.0
+      ]
+     },
+     "World": {
+      "role": "hide"
+     },
+     "WorldBody": {
+      "role": "hide"
+     },
+     "WorldMagazine": {
+      "role": "hide"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.715
+     ],
+     "eject": [
+      0.017,
+      -0.0020000000000000018,
+      -0.096
+     ],
+     "eye": [
+      0,
+      0.0525,
+      -0.0078
+     ],
+     "eyeDist": 0.2,
+     "travel": {
+      "bcarrier": [
+       0,
+       0,
+       0.08
+      ]
+     },
+     "snd": "sg12",
+     "hd": true,
+     "hands": {
+      "r": {
+       "p": [
+        0.0262,
+        -0.05900000000000001,
+        0.0722
+       ],
+       "r": [
+        -0.33,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.062,
+        -0.0475,
+        -0.305
+       ],
+       "r": [
+        0,
+        -1.5708,
+        3.1416
+       ],
+       "pose": "lfore"
+      },
+      "lreload": {
+       "p": [
+        -0.02,
+        -0.163,
+        -0.1514
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "name": "Saiga-12",
+     "cat": "Fusil à pompe",
+     "country": "Russie",
+     "year": 1997,
+     "cal": "Calibre 12/76",
+     "action": "semi",
+     "pump": false,
+     "tube": false,
+     "rpm": 300,
+     "modes": [
+      "semi"
+     ],
+     "weight": 3.6,
+     "lockOpen": true,
+     "info": "Fusil de chasse semi-automatique sur mécanisme Kalachnikov, alimenté par chargeur amovible.",
+     "mags": {
+      "std": {
+       "name": "Chargeur 8 coups",
+       "cap": 8,
+       "desc": "Chargeur droit de 8 cartouches de calibre 12.",
+       "stats": {}
+      }
+     },
+     "stripSteps": [
+      "Retire le chargeur",
+      "Chambre vide",
+      "Appuie sur le bouton et soulève le couvre-culasse",
+      "Sors le ressort, le porte-culasse et la culasse"
+     ]
+    },
+    "slots": {
+     "optic": {
+      "pos": [
+       0,
+       0.0325,
+       -0.09
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "g17",
+   "file": "web/g17/g17.json",
+   "credit": "Glock 17 : modèle 3D « GLOCK » de h1ggs (https://sketchfab.com/3d-models/glock-4a92e03e98ea42b58a56a8235cee8ddd), licence CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/), découpé en pièces pour le jeu.",
+   "meta": {
+    "base": "g17",
+    "raw": [
+     0.0025,
+     -0.1012,
+     0.0275
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "handle_low": "frame",
+     "slide_low": "slide",
+     "barrelclip_low": "other",
+     "backplate_low": "other",
+     "sightF": "sight",
+     "sightR": "sight",
+     "laser_low": "spring",
+     "barrel_low": "barrel",
+     "mag_low": "mag",
+     "trigger_low": "trigger",
+     "slidestop": "safety",
+     "takedown": "safety",
+     "magcatch": "other",
+     "magclip_low": "fixed"
+    },
+    "over": {
+     "handle_low": {
+      "role": "frame"
+     },
+     "slide_low": {
+      "role": "slide",
+      "id": "slide",
+      "covered": [
+       "mag"
+      ],
+      "ex": [
+       0,
+       0.015,
+       -0.14
+      ]
+     },
+     "barrelclip_low": {
+      "merge": "slide_low"
+     },
+     "backplate_low": {
+      "role": "other",
+      "id": "backplate",
+      "base": "slide",
+      "hostOff": true,
+      "ex": [
+       0,
+       0,
+       0.05
+      ]
+     },
+     "sightF": {
+      "role": "sight",
+      "id": "sightF",
+      "base": "slide",
+      "hostOff": true,
+      "ex": [
+       0,
+       0.04,
+       0
+      ]
+     },
+     "sightR": {
+      "role": "sight",
+      "id": "sightR",
+      "base": "slide",
+      "hostOff": true,
+      "ex": [
+       0,
+       0.04,
+       0.02
+      ]
+     },
+     "laser_low": {
+      "role": "spring",
+      "id": "rspring",
+      "base": "slide",
+      "hostOff": true,
+      "ex": [
+       0,
+       0.015,
+       -0.1
+      ]
+     },
+     "barrel_low": {
+      "role": "barrel",
+      "id": "barrel",
+      "base": "slide",
+      "hostOff": true,
+      "covered": [
+       "rspring"
+      ],
+      "ex": [
+       0,
+       0.035,
+       -0.06
+      ]
+     },
+     "mag_low": {
+      "role": "mag",
+      "id": "mag",
+      "ex": [
+       0,
+       -0.16,
+       0
+      ]
+     },
+     "trigger_low": {
+      "role": "trigger",
+      "id": "trigger",
+      "covered": [
+       "slide"
+      ],
+      "ex": [
+       0,
+       -0.07,
+       0
+      ]
+     },
+     "slidestop": {
+      "role": "safety",
+      "id": "slidestop",
+      "covered": [
+       "slide"
+      ],
+      "ex": [
+       -0.06,
+       0,
+       0
+      ]
+     },
+     "takedown": {
+      "role": "safety",
+      "id": "takedown",
+      "name": "Leviers de démontage",
+      "covered": [
+       "slide"
+      ],
+      "ex": [
+       0.06,
+       0,
+       0
+      ],
+      "desc": "Deux petits leviers au-dessus de la détente : abaissés, ils libèrent la culasse vers l’avant pour le démontage de campagne."
+     },
+     "magcatch": {
+      "role": "other",
+      "id": "magcatch",
+      "name": "Arrêtoir de chargeur",
+      "covered": [
+       "mag"
+      ],
+      "ex": [
+       -0.05,
+       0,
+       0
+      ],
+      "desc": "Bouton ambidextre derrière le pontet : il libère le chargeur."
+     },
+     "magclip_low": {
+      "role": "fixed"
+     }
+    },
+    "spec": {
+     "muzzle": [
+      0,
+      0,
+      -0.0945
+     ],
+     "eye": [
+      0,
+      0.0158,
+      0.082
+     ],
+     "eyeDist": 0.34,
+     "eject": [
+      0.012,
+      0.012,
+      0.008
+     ],
+     "travel": {
+      "slide": [
+       0,
+       0,
+       0.047
+      ]
+     },
+     "hands": {
+      "r": {
+       "p": [
+        0.0292,
+        -0.058,
+        0.118
+       ],
+       "r": [
+        -0.384,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.0295,
+        -0.061,
+        0.1
+       ],
+       "r": [
+        -0.384,
+        0.1396,
+        1.5708
+       ],
+       "pose": "lwrap"
+      },
+      "lreload": {
+       "p": [
+        -0.012,
+        -0.152,
+        0.095
+       ],
+       "r": [
+        -0.384,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "hd": true
+    },
+    "slots": {
+     "optic": {
+      "base": "slide",
+      "pos": [
+       0,
+       0.0098,
+       0.04
+      ],
+      "ex": [
+       0,
+       0.07,
+       0
+      ],
+      "opts": [
+       "none",
+       "rmr"
+      ]
+     },
+     "muzzle": {
+      "base": "barrel",
+      "pos": [
+       0,
+       0,
+       -0.0945
+      ],
+      "ex": [
+       0,
+       0,
+       -0.14
+      ],
+      "opts": [
+       "none",
+       "supp",
+       "comp"
+      ]
+     },
+     "under": {
+      "base": "frame",
+      "pos": [
+       0,
+       -0.0305,
+       -0.052
+      ],
+      "ex": [
+       0,
+       -0.07,
+       -0.02
+      ],
+      "opts": [
+       "none",
+       "laser",
+       "light"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "g34",
+   "file": "web/g34/g34.json",
+   "credit": "Glock 34 TTI : modèle 3D « TTI G34 » de zzzs570 (https://sketchfab.com/3d-models/tti-g34-1a3f5b8fc5314515aa338b72b42c1d11), licence CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/), découpé en pièces pour le jeu.",
+   "meta": {
+    "base": "g17",
+    "raw": [
+     -0.0213,
+     -0.0368,
+     -0.0165
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "Object_3": "frame",
+     "Object_2": "slide",
+     "sightF": "sight",
+     "sightR": "sight",
+     "rspring": "spring",
+     "barrel": "barrel",
+     "mag": "mag",
+     "trigger": "trigger",
+     "slidestop": "safety",
+     "magcatch": "other"
+    },
+    "over": {
+     "Object_3": {
+      "role": "frame"
+     },
+     "Object_2": {
+      "role": "slide",
+      "id": "slide",
+      "covered": [
+       "mag"
+      ],
+      "ex": [
+       0,
+       0.015,
+       -0.15
+      ]
+     },
+     "sightF": {
+      "role": "sight",
+      "id": "sightF",
+      "base": "slide",
+      "hostOff": true,
+      "ex": [
+       0,
+       0.04,
+       0
+      ]
+     },
+     "sightR": {
+      "role": "sight",
+      "id": "sightR",
+      "base": "slide",
+      "hostOff": true,
+      "ex": [
+       0,
+       0.04,
+       0.02
+      ]
+     },
+     "rspring": {
+      "role": "spring",
+      "id": "rspring",
+      "base": "slide",
+      "hostOff": true,
+      "ex": [
+       0,
+       0.015,
+       -0.1
+      ]
+     },
+     "barrel": {
+      "role": "barrel",
+      "id": "barrel",
+      "base": "slide",
+      "hostOff": true,
+      "covered": [
+       "rspring"
+      ],
+      "ex": [
+       0,
+       0.035,
+       -0.07
+      ]
+     },
+     "mag": {
+      "role": "mag",
+      "id": "mag",
+      "ex": [
+       0,
+       -0.17,
+       0
+      ]
+     },
+     "trigger": {
+      "role": "trigger",
+      "id": "trigger",
+      "covered": [
+       "slide"
+      ],
+      "ex": [
+       0,
+       -0.07,
+       0
+      ]
+     },
+     "slidestop": {
+      "role": "safety",
+      "id": "slidestop",
+      "covered": [
+       "slide"
+      ],
+      "ex": [
+       -0.06,
+       0,
+       0
+      ]
+     },
+     "magcatch": {
+      "role": "other",
+      "id": "magcatch",
+      "name": "Arrêtoir de chargeur",
+      "covered": [
+       "mag"
+      ],
+      "ex": [
+       -0.05,
+       0,
+       0
+      ],
+      "desc": "Bouton derrière le pontet : il libère le chargeur."
+     }
+    },
+    "spec": {
+     "name": "Glock 34 TTI Combat Master",
+     "cat": "Pistolet",
+     "country": "Autriche",
+     "year": 1998,
+     "length": 0.207,
+     "info": "Version longue du Glock 17 pensée pour le tir sportif : canon et culasse allongés, ligne de mire plus longue. Cette finition « Combat Master » ajoute une culasse ajourée, un canon doré, des guidons fibre et un puits de chargeur évasé pour recharger plus vite.",
+     "stats": {
+      "recoil": 0.95,
+      "recoilV": 1.7,
+      "recoilH": 0.32,
+      "spread": 1.4,
+      "spreadAds": 0.1,
+      "sway": 1.15,
+      "ads": 0.18
+     },
+     "muzzle": [
+      0,
+      0,
+      -0.1155
+     ],
+     "eye": [
+      0,
+      0.017,
+      0.08
+     ],
+     "eyeDist": 0.35,
+     "eject": [
+      0.012,
+      0.012,
+      0.0
+     ],
+     "travel": {
+      "slide": [
+       0,
+       0,
+       0.047
+      ]
+     },
+     "hands": {
+      "r": {
+       "p": [
+        0.0292,
+        -0.058,
+        0.118
+       ],
+       "r": [
+        -0.384,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.0295,
+        -0.061,
+        0.1
+       ],
+       "r": [
+        -0.384,
+        0.1396,
+        1.5708
+       ],
+       "pose": "lwrap"
+      },
+      "lreload": {
+       "p": [
+        -0.012,
+        -0.152,
+        0.095
+       ],
+       "r": [
+        -0.384,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     },
+     "hd": true
+    },
+    "slots": {
+     "optic": {
+      "base": "slide",
+      "pos": [
+       0,
+       0.0102,
+       0.035
+      ],
+      "ex": [
+       0,
+       0.07,
+       0
+      ],
+      "opts": [
+       "none",
+       "rmr"
+      ]
+     },
+     "muzzle": {
+      "base": "barrel",
+      "pos": [
+       0,
+       0,
+       -0.1155
+      ],
+      "ex": [
+       0,
+       0,
+       -0.14
+      ],
+      "opts": [
+       "none",
+       "supp",
+       "comp"
+      ]
+     },
+     "under": {
+      "base": "frame",
+      "pos": [
+       0,
+       -0.0305,
+       -0.052
+      ],
+      "ex": [
+       0,
+       -0.07,
+       -0.02
+      ],
+      "opts": [
+       "none",
+       "laser",
+       "light"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "rev357",
+   "file": "web/python/python.json",
+   "credit": "Colt Python : modèle 3D « GameReady: Colt Python Revolver » de HYQQM (https://sketchfab.com/3d-models/gameready-colt-python-revolver-3def6e3980e64dfa832f298004ce1b94), licence CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/), redressé et découpé en pièces pour le jeu.",
+   "meta": {
+    "base": "rev357",
+    "raw": [
+     -0.0002,
+     -0.014,
+     0
+    ],
+    "rot": 0,
+    "rx": 0,
+    "flip": false,
+    "roles": {
+     "body_low001_M_WP_Revolver_0": "frame",
+     "wheel_stop_low001": "fixed",
+     "Hammer_low001": "hammer",
+     "trigger_low001": "trigger",
+     "grip_low001": "grip",
+     "barrel_low001": "barrel",
+     "airtight_low001": "other",
+     "slot_low001": "other",
+     "slot_ball_low001": "other",
+     "sight_low001": "sight",
+     "wheel_rot_low001": "cylinder"
+    },
+    "over": {
+     "body_low001_M_WP_Revolver_0": {
+      "role": "frame"
+     },
+     "wheel_stop_low001": {
+      "role": "fixed"
+     },
+     "Hammer_low001": {
+      "role": "hammer",
+      "id": "hammerx",
+      "name": "Chien",
+      "covered": [
+       "cylinder"
+      ],
+      "ex": [
+       0,
+       0.05,
+       0.05
+      ],
+      "desc": "Chien à crête : armé au pouce en simple action, ou par la détente en double action."
+     },
+     "trigger_low001": {
+      "role": "trigger",
+      "id": "trigger",
+      "name": "Détente",
+      "covered": [
+       "hammerx"
+      ],
+      "ex": [
+       0,
+       -0.07,
+       0
+      ]
+     },
+     "grip_low001": {
+      "role": "grip",
+      "id": "grip",
+      "name": "Plaquettes de crosse",
+      "ex": [
+       0,
+       -0.05,
+       0.06
+      ],
+      "desc": "Plaquettes de crosse fixées par une vis : elles se retirent pour accéder au ressort."
+     },
+     "barrel_low001": {
+      "role": "barrel",
+      "id": "barrel",
+      "name": "Canon à bande ventilée",
+      "covered": [
+       "cylinder"
+      ],
+      "ex": [
+       0,
+       0.02,
+       -0.16
+      ],
+      "essential": true,
+      "desc": "Canon de 6 pouces vissé dans la carcasse, avec bande ventilée et fût d’éjecteur sur toute la longueur."
+     },
+     "airtight_low001": {
+      "merge": "barrel_low001"
+     },
+     "slot_low001": {
+      "role": "other",
+      "id": "latch",
+      "name": "Poussoir de barillet",
+      "ex": [
+       -0.05,
+       0,
+       0
+      ],
+      "desc": "Poussoir côté gauche : tiré vers l’arrière, il libère le barillet qui bascule sur sa grue."
+     },
+     "slot_ball_low001": {
+      "merge": "slot_low001"
+     },
+     "sight_low001": {
+      "role": "sight",
+      "id": "sightR",
+      "name": "Hausse réglable",
+      "ex": [
+       0,
+       0.05,
+       0.02
+      ]
+     },
+     "wheel_rot_low001": {
+      "role": "cylinder",
+      "id": "cylinder",
+      "name": "Barillet, grue et éjecteur",
+      "ex": [
+       -0.09,
+       -0.02,
+       0
+      ],
+      "essential": true,
+      "desc": "Barillet de six chambres monté sur sa grue, avec la tige et l’étoile d’éjecteur."
+     }
+    },
+    "spec": {
+     "name": "Colt Python .357 Magnum (6\")",
+     "year": 1955,
+     "length": 0.289,
+     "hd": true,
+     "info": "Revolver de légende à cadre moyen, réputé pour la douceur de sa détente : canon de 6 pouces à bande ventilée, fût d’éjecteur pleine longueur, barillet de six chambres qui bascule à gauche sur sa grue. Tire le .357 Magnum et le .38 Special.",
+     "muzzle": [
+      0,
+      0,
+      -0.181
+     ],
+     "eye": [
+      0,
+      0.018,
+      0.03
+     ],
+     "eyeDist": 0.36,
+     "eject": null,
+     "travel": {},
+     "mover": null,
+     "cylinder": "cylinder",
+     "hammer": "hammerx",
+     "pivot": [
+      -0.006,
+      -0.0305
+     ],
+     "cylAxis": [
+      -0.0125,
+      0
+     ],
+     "hamPivot": [
+      -0.022,
+      0.024
+     ],
+     "hands": {
+      "r": {
+       "p": [
+        0.0298,
+        -0.054,
+        0.114
+       ],
+       "r": [
+        -0.349,
+        0,
+        -1.5708
+       ],
+       "pose": "rgrip"
+      },
+      "l": {
+       "p": [
+        -0.0305,
+        -0.06,
+        0.098
+       ],
+       "r": [
+        -0.349,
+        0.1396,
+        1.5708
+       ],
+       "pose": "lwrap"
+      },
+      "lreload": {
+       "p": [
+        -0.035,
+        -0.012,
+        -0.015
+       ],
+       "r": [
+        0,
+        0,
+        1.5708
+       ],
+       "pose": "lmag"
+      }
+     }
+    },
+    "slots": {
+     "optic": {
+      "base": "frame",
+      "pos": [
+       0,
+       0.011,
+       0.0
+      ],
+      "ex": [
+       0,
+       0.07,
+       0
+      ],
+      "opts": [
+       "none",
+       "rmr"
+      ]
+     },
+     "muzzle": {
+      "base": "barrel",
+      "pos": [
+       0,
+       0,
+       -0.181
+      ],
+      "ex": [
+       0,
+       0,
+       -0.14
+      ],
+      "opts": [
+       "none",
+       "comp"
+      ]
+     },
+     "under": {
+      "base": "barrel",
+      "pos": [
+       0,
+       -0.023,
+       -0.12
+      ],
+      "ex": [
+       0,
+       -0.08,
+       0
+      ],
+      "opts": [
+       "none",
+       "laser",
+       "light"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "audio": {
+  "bolt_back_bolt": [
+   "audio/bolt_back_bolt_a.mp3",
+   "audio/bolt_back_bolt_b.mp3"
+  ],
+  "bolt_back_pistol": [
+   "audio/bolt_back_pistol_a.mp3"
+  ],
+  "bolt_back_rifle": [
+   "audio/bolt_back_rifle_a.mp3"
+  ],
+  "bolt_fwd_bolt": [
+   "audio/bolt_fwd_bolt_a.mp3",
+   "audio/bolt_fwd_bolt_b.mp3"
+  ],
+  "bolt_fwd_pistol": [
+   "audio/bolt_fwd_pistol_a.mp3",
+   "audio/bolt_fwd_pistol_b.mp3"
+  ],
+  "bolt_fwd_rifle": [
+   "audio/bolt_fwd_rifle_a.mp3"
+  ],
+  "casing": [
+   "audio/casing_a.mp3",
+   "audio/casing_b.mp3",
+   "audio/casing_c.mp3",
+   "audio/casing_d.mp3"
+  ],
+  "cyl_close": [
+   "audio/cyl_close_a.mp3"
+  ],
+  "cyl_open": [
+   "audio/cyl_open_a.mp3"
+  ],
+  "dry_fire": [
+   "audio/dry_fire_a.mp3"
+  ],
+  "gong": [
+   "audio/gong_a.mp3"
+  ],
+  "mag_in": [
+   "audio/mag_in_a.mp3"
+  ],
+  "pump": [
+   "audio/pump_a.mp3",
+   "audio/pump_b.mp3",
+   "audio/pump_c.mp3"
+  ],
+  "rack_pistol": [
+   "audio/rack_pistol_a.mp3",
+   "audio/rack_pistol_b.mp3",
+   "audio/rack_pistol_c.mp3"
+  ],
+  "ricochet": [
+   "audio/ricochet_a.mp3",
+   "audio/ricochet_b.mp3",
+   "audio/ricochet_c.mp3",
+   "audio/ricochet_d.mp3"
+  ],
+  "shell_drop": [
+   "audio/shell_drop_a.mp3"
+  ],
+  "shot_12ga": [
+   "audio/shot_12_a.mp3",
+   "audio/shot_12_b.mp3"
+  ],
+  "shot_.308": [
+   "audio/shot_308_a.mp3",
+   "audio/shot_308_b.mp3"
+  ],
+  "shot_.357": [
+   "audio/shot_357_a.mp3",
+   "audio/shot_357_b.mp3"
+  ],
+  "shot_.45": [
+   "audio/shot_45_a.mp3"
+  ],
+  "shot_5.56": [
+   "audio/shot_556_a.mp3"
+  ],
+  "shot_7.62x39": [
+   "audio/shot_762_a.mp3"
+  ],
+  "shot_7.62x39_in": [
+   "audio/shot_762_in.mp3"
+  ],
+  "shot_9x19": [
+   "audio/shot_9x19_a.mp3"
+  ],
+  "shot_supp": [
+   "audio/shot_supp_a.mp3",
+   "audio/shot_supp_b.mp3"
+  ],
+  "steel": [
+   "audio/steel_a.mp3",
+   "audio/steel_b.mp3",
+   "audio/steel_c.mp3",
+   "audio/steel_d.mp3"
+  ]
+ },
+ "credits": [
+  "Sons : enregistrements CC0 (domaine public) de Freesound.org — areniporgen (Glock 19X, USP45, Saiga MK-106), Shark_Anthony (.357), serøutōnin--deprivəd (M16, AK-47, silencieux), mahecic (Kalachnikov en intérieur), Christian.Combrinck (.308), AnthonyChan0 (Mossberg 500A), mrrap4food (calibre 12), morganpurkis (silencieux), egil2975 (recharge pistolet), nikkolaus (culasse P229), NoonerBear (culasse Taurus G2c), qubodup (levier d'armement, détente Glock), Zott820 (culasse Mosin-Nagant), TotallyPhilip (pompe Remington 870), Guy_Personface (barillet), GrayJoy (douilles sur béton), rammbostein (étui de calibre 12), craigsmith (cibles en acier), glenm8 (gong), cedarstudios (ricochets).",
+  "Tirs et manipulations : « The Free Firearm Sound Library » (Still North Media, archive.org, CC0), préparée par le projet JedBorseth/shooter (réverbérations OpenAIR CC BY 4.0 / CC BY-SA 3.0 : www.openairlib.net).",
+  "Musique d’accueil : « Hitman », Kevin MacLeod (incompetech.com), licence Creative Commons Attribution 4.0.",
+  "Voiture : modèle 3D « Old Car - VAZ 2107 » d'Arkady Gribachev (https://sketchfab.com/3d-models/old-car-vaz-2107-91270dab9d1a47c7ba7ffaaf8c8b0beb), licence CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/), vitres découpées pour le jeu.",
+  "Textures de béton, planches, métal peint, terre et bastions HESCO, ciel HDR, accessoires et bras 3D : dépôt open source JedBorseth/shooter (CC0, d'après ambientCG et Poly Haven)."
+ ],
+ "sprites": {
+  "ak47": {
+   "file": "audio/w_ak47.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2213
+     ],
+     [
+      22.7713,
+      0.2266
+     ],
+     [
+      23.1479,
+      0.227
+     ]
+    ],
+    "mag_out": [
+     [
+      23.5249,
+      0.2783
+     ],
+     [
+      23.9533,
+      0.2022
+     ],
+     [
+      24.3054,
+      0.1854
+     ]
+    ],
+    "charge": [
+     [
+      24.6408,
+      0.3344
+     ],
+     [
+      25.1251,
+      0.3954
+     ],
+     [
+      25.6705,
+      0.3333
+     ]
+    ],
+    "bolt_release": [
+     [
+      26.1538,
+      0.1193
+     ]
+    ],
+    "dry": [
+     [
+      26.4232,
+      0.0944
+     ]
+    ]
+   }
+  },
+  "m1911": {
+   "file": "audio/w_m1911.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2344
+     ],
+     [
+      22.7844,
+      0.2013
+     ],
+     [
+      23.1357,
+      0.2163
+     ]
+    ],
+    "mag_out": [
+     [
+      23.502,
+      0.4603
+     ],
+     [
+      24.1124,
+      0.3663
+     ]
+    ],
+    "charge": [
+     [
+      24.6287,
+      0.3313
+     ],
+     [
+      25.1101,
+      0.2693
+     ]
+    ],
+    "bolt_release": [
+     [
+      25.5294,
+      0.1013
+     ],
+     [
+      25.7807,
+      0.1354
+     ],
+     [
+      26.0661,
+      0.156
+     ]
+    ],
+    "dry": [
+     [
+      26.3721,
+      0.0813
+     ],
+     [
+      26.6034,
+      0.0793
+     ],
+     [
+      26.8327,
+      0.0813
+     ]
+    ]
+   }
+  },
+  "mp5": {
+   "file": "audio/w_mp5.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2113
+     ],
+     [
+      22.7613,
+      0.281
+     ],
+     [
+      23.1922,
+      0.2115
+     ]
+    ],
+    "mag_out": [
+     [
+      23.5537,
+      0.1764
+     ],
+     [
+      23.8802,
+      0.3117
+     ],
+     [
+      24.3418,
+      0.1446
+     ]
+    ],
+    "charge": [
+     [
+      24.6364,
+      0.4973
+     ],
+     [
+      25.2838,
+      0.5483
+     ],
+     [
+      25.9821,
+      0.4983
+     ]
+    ],
+    "bolt_release": [
+     [
+      26.6305,
+      0.1051
+     ]
+    ],
+    "dry": [
+     [
+      26.8856,
+      0.1693
+     ],
+     [
+      27.2049,
+      0.0893
+     ]
+    ]
+   }
+  },
+  "m4a1": {
+   "file": "audio/w_m4a1.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2893
+     ],
+     [
+      22.8393,
+      0.2723
+     ],
+     [
+      23.2617,
+      0.2763
+     ]
+    ],
+    "mag_out": [
+     [
+      23.688,
+      0.4707
+     ],
+     [
+      24.3087,
+      0.1844
+     ],
+     [
+      24.643,
+      0.1873
+     ]
+    ],
+    "charge": [
+     [
+      24.9804,
+      0.3373
+     ],
+     [
+      25.4677,
+      0.3213
+     ]
+    ],
+    "bolt_release": [
+     [
+      25.9391,
+      0.1083
+     ],
+     [
+      26.1974,
+      0.1154
+     ],
+     [
+      26.4628,
+      0.1073
+     ]
+    ],
+    "dry": [
+     [
+      26.7201,
+      0.0744
+     ]
+    ]
+   }
+  },
+  "rem700": {
+   "file": "audio/w_rem700.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2503
+     ],
+     [
+      22.8003,
+      0.2213
+     ],
+     [
+      23.1717,
+      0.2103
+     ]
+    ],
+    "mag_out": [
+     [
+      23.532,
+      0.3173
+     ],
+     [
+      23.9994,
+      0.4333
+     ]
+    ],
+    "dry": [
+     [
+      24.5827,
+      0.0763
+     ]
+    ],
+    "bolt_up": [
+     [
+      24.809,
+      0.1933
+     ],
+     [
+      25.1524,
+      0.4013
+     ],
+     [
+      25.7037,
+      0.3763
+     ]
+    ],
+    "bolt_back": [
+     [
+      26.2301,
+      0.5473
+     ],
+     [
+      26.9274,
+      0.188
+     ],
+     [
+      27.2654,
+      0.4003
+     ]
+    ],
+    "bolt_forward": [
+     [
+      27.8158,
+      0.3723
+     ],
+     [
+      28.3381,
+      0.2083
+     ],
+     [
+      28.6964,
+      0.3444
+     ]
+    ],
+    "bolt_down": [
+     [
+      29.1908,
+      0.1703
+     ],
+     [
+      29.5111,
+      0.3744
+     ],
+     [
+      30.0355,
+      0.4393
+     ]
+    ]
+   }
+  },
+  "rem870": {
+   "file": "audio/w_rem870.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      1.4
+     ],
+     [
+      2.35,
+      2.6
+     ],
+     [
+      5.1,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      7.85,
+      1.4301
+     ],
+     [
+      9.4301,
+      2.6
+     ],
+     [
+      12.1801,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      14.9301,
+      2.4
+     ],
+     [
+      17.4801,
+      2.4
+     ]
+    ],
+    "dry": [
+     [
+      20.0301,
+      0.148
+     ]
+    ],
+    "pump_back": [
+     [
+      20.3281,
+      0.2133
+     ],
+     [
+      20.6914,
+      0.1713
+     ],
+     [
+      21.0128,
+      0.1633
+     ]
+    ],
+    "pump_forward": [
+     [
+      21.3261,
+      0.2273
+     ],
+     [
+      21.7034,
+      0.2313
+     ],
+     [
+      22.0848,
+      0.1663
+     ]
+    ],
+    "shell_in": [
+     [
+      22.4011,
+      0.5263
+     ],
+     [
+      23.0775,
+      0.2344
+     ],
+     [
+      23.4618,
+      0.4554
+     ]
+    ]
+   }
+  },
+  "mac10": {
+   "file": "audio/w_mac10.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2113
+     ],
+     [
+      22.7613,
+      0.281
+     ],
+     [
+      23.1922,
+      0.2115
+     ]
+    ],
+    "mag_out": [
+     [
+      23.5537,
+      0.1764
+     ],
+     [
+      23.8802,
+      0.3117
+     ],
+     [
+      24.3418,
+      0.1446
+     ]
+    ],
+    "charge": [
+     [
+      24.6364,
+      0.4973
+     ],
+     [
+      25.2838,
+      0.5483
+     ],
+     [
+      25.9821,
+      0.4983
+     ]
+    ],
+    "bolt_release": [
+     [
+      26.6305,
+      0.1051
+     ]
+    ],
+    "dry": [
+     [
+      26.8856,
+      0.1693
+     ],
+     [
+      27.2049,
+      0.0893
+     ]
+    ]
+   }
+  },
+  "tec9": {
+   "file": "audio/w_tec9.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2344
+     ],
+     [
+      22.7844,
+      0.2013
+     ],
+     [
+      23.1357,
+      0.2163
+     ]
+    ],
+    "mag_out": [
+     [
+      23.502,
+      0.4603
+     ],
+     [
+      24.1124,
+      0.3663
+     ]
+    ],
+    "charge": [
+     [
+      24.6287,
+      0.3313
+     ],
+     [
+      25.1101,
+      0.2693
+     ]
+    ],
+    "bolt_release": [
+     [
+      25.5294,
+      0.1013
+     ],
+     [
+      25.7807,
+      0.1354
+     ],
+     [
+      26.0661,
+      0.156
+     ]
+    ],
+    "dry": [
+     [
+      26.3721,
+      0.0813
+     ],
+     [
+      26.6034,
+      0.0793
+     ],
+     [
+      26.8327,
+      0.0813
+     ]
+    ]
+   }
+  },
+  "m14": {
+   "file": "audio/w_m14.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2542
+     ],
+     [
+      22.8042,
+      0.2249
+     ],
+     [
+      23.179,
+      0.2136
+     ]
+    ],
+    "mag_out": [
+     [
+      23.5426,
+      0.3266
+     ],
+     [
+      24.0192,
+      0.4495
+     ]
+    ],
+    "charge": [
+     [
+      24.6187,
+      0.3073
+     ],
+     [
+      25.0761,
+      0.4254
+     ]
+    ],
+    "bolt_release": [
+     [
+      25.6514,
+      0.1381
+     ],
+     [
+      25.9395,
+      0.1133
+     ],
+     [
+      26.2028,
+      0.1123
+     ]
+    ],
+    "dry": [
+     [
+      26.4651,
+      0.0797
+     ]
+    ]
+   }
+  },
+  "m14dmr": {
+   "file": "audio/w_m14dmr.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2542
+     ],
+     [
+      22.8042,
+      0.2249
+     ],
+     [
+      23.179,
+      0.2136
+     ]
+    ],
+    "mag_out": [
+     [
+      23.5426,
+      0.3266
+     ],
+     [
+      24.0192,
+      0.4495
+     ]
+    ],
+    "charge": [
+     [
+      24.6187,
+      0.3073
+     ],
+     [
+      25.0761,
+      0.4254
+     ]
+    ],
+    "bolt_release": [
+     [
+      25.6514,
+      0.1381
+     ],
+     [
+      25.9395,
+      0.1133
+     ],
+     [
+      26.2028,
+      0.1123
+     ]
+    ],
+    "dry": [
+     [
+      26.4651,
+      0.0797
+     ]
+    ]
+   }
+  },
+  "rpk": {
+   "file": "audio/w_rpk.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2429
+     ],
+     [
+      22.7929,
+      0.4358
+     ],
+     [
+      23.3787,
+      0.2642
+     ]
+    ],
+    "mag_out": [
+     [
+      23.7929,
+      0.3285
+     ],
+     [
+      24.2713,
+      0.1431
+     ],
+     [
+      24.5644,
+      0.2562
+     ]
+    ],
+    "charge": [
+     [
+      24.9706,
+      0.4882
+     ],
+     [
+      25.6088,
+      0.5066
+     ],
+     [
+      26.2654,
+      0.4789
+     ]
+    ],
+    "bolt_release": [
+     [
+      26.8943,
+      0.1373
+     ]
+    ],
+    "dry": [
+     [
+      27.1816,
+      0.1085
+     ]
+    ]
+   }
+  },
+  "ak47poly": {
+   "file": "audio/w_ak47poly.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.42
+     ]
+    ],
+    "walls": [
+     [
+      8.87,
+      2.6
+     ],
+     [
+      11.62,
+      2.6
+     ],
+     [
+      14.37,
+      2.42
+     ]
+    ],
+    "small": [
+     [
+      16.94,
+      2.4
+     ],
+     [
+      19.49,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.04,
+      0.2213
+     ],
+     [
+      22.4113,
+      0.2266
+     ],
+     [
+      22.7879,
+      0.227
+     ]
+    ],
+    "mag_out": [
+     [
+      23.1649,
+      0.2783
+     ],
+     [
+      23.5933,
+      0.2022
+     ],
+     [
+      23.9454,
+      0.1854
+     ]
+    ],
+    "charge": [
+     [
+      24.2808,
+      0.3344
+     ],
+     [
+      24.7651,
+      0.3954
+     ],
+     [
+      25.3105,
+      0.3333
+     ]
+    ],
+    "bolt_release": [
+     [
+      25.7938,
+      0.1193
+     ]
+    ],
+    "dry": [
+     [
+      26.0632,
+      0.0944
+     ]
+    ]
+   }
+  },
+  "saiga12": {
+   "file": "audio/w_saiga12.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2213
+     ],
+     [
+      22.7713,
+      0.2266
+     ],
+     [
+      23.1479,
+      0.227
+     ]
+    ],
+    "mag_out": [
+     [
+      23.5249,
+      0.2783
+     ],
+     [
+      23.9533,
+      0.2022
+     ],
+     [
+      24.3054,
+      0.1854
+     ]
+    ],
+    "charge": [
+     [
+      24.6408,
+      0.3344
+     ],
+     [
+      25.1251,
+      0.3954
+     ],
+     [
+      25.6705,
+      0.3333
+     ]
+    ],
+    "bolt_release": [
+     [
+      26.1538,
+      0.1193
+     ]
+    ],
+    "dry": [
+     [
+      26.4232,
+      0.0944
+     ]
+    ]
+   }
+  },
+  "g17": {
+   "file": "audio/w_g17.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2344
+     ],
+     [
+      22.7844,
+      0.2013
+     ],
+     [
+      23.1357,
+      0.2163
+     ]
+    ],
+    "mag_out": [
+     [
+      23.502,
+      0.4603
+     ],
+     [
+      24.1124,
+      0.3663
+     ]
+    ],
+    "charge": [
+     [
+      24.6287,
+      0.3313
+     ],
+     [
+      25.1101,
+      0.2693
+     ]
+    ],
+    "bolt_release": [
+     [
+      25.5294,
+      0.1013
+     ],
+     [
+      25.7807,
+      0.1354
+     ],
+     [
+      26.0661,
+      0.156
+     ]
+    ],
+    "dry": [
+     [
+      26.3721,
+      0.0813
+     ],
+     [
+      26.6034,
+      0.0793
+     ],
+     [
+      26.8327,
+      0.0813
+     ]
+    ]
+   }
+  },
+  "imp": {
+   "file": "audio/s_imp.mp3",
+   "clips": {
+    "concrete": [
+     [
+      0.0,
+      0.4971
+     ],
+     [
+      0.6171,
+      0.521
+     ],
+     [
+      1.2581,
+      0.4971
+     ],
+     [
+      1.8752,
+      0.515
+     ]
+    ],
+    "dirt": [
+     [
+      2.5102,
+      0.1122
+     ],
+     [
+      2.7424,
+      0.1553
+     ],
+     [
+      3.0177,
+      0.1414
+     ],
+     [
+      3.2791,
+      0.1768
+     ]
+    ],
+    "grass": [
+     [
+      3.576,
+      0.2523
+     ],
+     [
+      3.9483,
+      0.2266
+     ],
+     [
+      4.2949,
+      0.1993
+     ]
+    ],
+    "gravel": [
+     [
+      4.6142,
+      0.2732
+     ],
+     [
+      5.0074,
+      0.2085
+     ],
+     [
+      5.3359,
+      0.2164
+     ]
+    ],
+    "metal": [
+     [
+      5.6723,
+      0.3418
+     ],
+     [
+      6.1341,
+      0.254
+     ],
+     [
+      6.5081,
+      0.3353
+     ],
+     [
+      6.9634,
+      0.5973
+     ],
+     [
+      7.6807,
+      0.5973
+     ]
+    ],
+    "wood": [
+     [
+      8.398,
+      0.1225
+     ],
+     [
+      8.6406,
+      0.2598
+     ],
+     [
+      9.0204,
+      0.2598
+     ],
+     [
+      9.4002,
+      0.2885
+     ]
+    ],
+    "glass": [
+     [
+      9.8087,
+      0.2307
+     ],
+     [
+      10.1595,
+      0.2067
+     ],
+     [
+      10.4862,
+      0.2067
+     ]
+    ]
+   }
+  },
+  "bul": {
+   "file": "audio/s_bul.mp3",
+   "clips": {
+    "crack": [
+     [
+      0.0,
+      0.32
+     ],
+     [
+      0.44,
+      0.32
+     ],
+     [
+      0.88,
+      0.32
+     ],
+     [
+      1.32,
+      0.32
+     ]
+    ],
+    "whiz": [
+     [
+      1.76,
+      0.3432
+     ],
+     [
+      2.2232,
+      0.3436
+     ],
+     [
+      2.6868,
+      0.3338
+     ]
+    ],
+    "rico": [
+     [
+      3.1406,
+      0.6431
+     ],
+     [
+      3.9037,
+      0.6425
+     ],
+     [
+      4.6661,
+      0.5904
+     ],
+     [
+      5.3766,
+      0.6284
+     ]
+    ]
+   }
+  },
+  "fol": {
+   "file": "audio/s_fol.mp3",
+   "clips": {
+    "ads_in": [
+     [
+      0.0,
+      0.1802
+     ],
+     [
+      0.3002,
+      0.1892
+     ],
+     [
+      0.6095,
+      0.1953
+     ]
+    ],
+    "ads_out": [
+     [
+      0.9247,
+      0.1698
+     ],
+     [
+      1.2146,
+      0.2093
+     ],
+     [
+      1.5439,
+      0.1797
+     ]
+    ],
+    "pouch": [
+     [
+      1.8436,
+      0.3464
+     ],
+     [
+      2.31,
+      0.2763
+     ],
+     [
+      2.7063,
+      0.3024
+     ]
+    ],
+    "draw": [
+     [
+      3.1287,
+      0.4066
+     ],
+     [
+      3.6554,
+      0.3842
+     ]
+    ],
+    "holster": [
+     [
+      4.1595,
+      0.2684
+     ],
+     [
+      4.5479,
+      0.2841
+     ]
+    ],
+    "inspect": [
+     [
+      4.9521,
+      1.7
+     ],
+     [
+      6.7721,
+      1.7
+     ]
+    ],
+    "breath_hold": [
+     [
+      8.5921,
+      0.4883
+     ],
+     [
+      9.2004,
+      0.532
+     ]
+    ],
+    "breath_release": [
+     [
+      9.8524,
+      0.7766
+     ],
+     [
+      10.749,
+      0.7223
+     ]
+    ]
+   }
+  },
+  "brass": {
+   "file": "audio/s_brass.mp3",
+   "clips": {
+    "casing": [
+     [
+      0.0,
+      0.2969
+     ],
+     [
+      0.4169,
+      0.2469
+     ],
+     [
+      0.7839,
+      0.2874
+     ]
+    ]
+   }
+  },
+  "g34": {
+   "file": "audio/w_g17.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.05
+     ],
+     [
+      0.2,
+      0.05
+     ],
+     [
+      0.4,
+      0.05
+     ],
+     [
+      0.6,
+      0.05
+     ]
+    ],
+    "open": [
+     [
+      0.8,
+      2.6
+     ],
+     [
+      3.55,
+      2.6
+     ],
+     [
+      6.3,
+      2.6
+     ]
+    ],
+    "walls": [
+     [
+      9.05,
+      2.6
+     ],
+     [
+      11.8,
+      2.6
+     ],
+     [
+      14.55,
+      2.6
+     ]
+    ],
+    "small": [
+     [
+      17.3,
+      2.4
+     ],
+     [
+      19.85,
+      2.4
+     ]
+    ],
+    "mag_in": [
+     [
+      22.4,
+      0.2344
+     ],
+     [
+      22.7844,
+      0.2013
+     ],
+     [
+      23.1357,
+      0.2163
+     ]
+    ],
+    "mag_out": [
+     [
+      23.502,
+      0.4603
+     ],
+     [
+      24.1124,
+      0.3663
+     ]
+    ],
+    "charge": [
+     [
+      24.6287,
+      0.3313
+     ],
+     [
+      25.1101,
+      0.2693
+     ]
+    ],
+    "bolt_release": [
+     [
+      25.5294,
+      0.1013
+     ],
+     [
+      25.7807,
+      0.1354
+     ],
+     [
+      26.0661,
+      0.156
+     ]
+    ],
+    "dry": [
+     [
+      26.3721,
+      0.0813
+     ],
+     [
+      26.6034,
+      0.0793
+     ],
+     [
+      26.8327,
+      0.0813
+     ]
+    ]
+   }
+  }
+ }
+}
