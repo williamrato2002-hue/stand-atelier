@@ -11926,6 +11926,828 @@ Object.assign(ATT, { akOptic: AKOPT, akMuzzle: AKMZ, akUnder: AKUN, akBipod: AKB
 })();
 
 /* ============================================================
+   V22 : corrections de montage des accessoires sur toutes les armes hors famille AK (positions, contact,
+   alignement, tailles réelles). Inclus seulement avec BUILD_WITH=montages tant qu'il n'est pas validé.
+   Repère des armes : canon vers -Z, haut +Y, axe du canon à y = 0, mètres. Les cotes ci-dessous ont été
+   mesurées sur les modèles (rayons lancés depuis l'accessoire vers l'arme) ; test/t_montages.js les vérifie.
+   ============================================================ */
+const MT = {
+  /* ---------- fiche de corrections par arme réaliste ----------
+     slots : champs remplacés dans l'emplacement (pos, base, opts) ; del : emplacements supprimés ;
+     drop : options retirées ; hide : triangles d'origine masqués quand un accessoire de bouche est vissé
+     (z : tout ce qui est devant, r : rayon autour de l'axe) ; minR : rayon mini d'un accessoire de bouche
+     (il ne doit pas être plus fin que le canon qui le porte) ; thread : un accessoire de bouche demande le
+     canon fileté ; dots : points des organes de visée (guidon f, hausse r, x de la hausse = ±r[0]) ;
+     posBy : position propre à un accessoire ; hideParts : pièce d'origine masquée avec certaines optiques ; adapter : tronçon de rail posé sous un
+     garde-main qui n'en a pas ; collar : rallonge de choke entre la bouche et l'accessoire ; names : libellés
+     propres à l'arme */
+  CFG: {
+    g17: {
+      thread: true,
+      slots: { under: { pos: [0, -0.0265, -0.058] } }, // pince sur le rail, corps de la lampe devant le pontet
+      dots: { f: [0, 0.0135, -0.0782], r: [0.0042, 0.0134, 0.0744] },
+    },
+    g34: {
+      thread: true,
+      slots: { under: { pos: [0, -0.0262, -0.066] }, optic: { pos: [0, 0.0102, 0.0345] }, sel: { pos: [-0.0147, 0.001, 0.068] } },
+      drop: { isight: ['fiber'] }, // le G34 TTI a déjà un guidon à fibre
+      dots: { f: [0, 0.0150, -0.0996], r: [0.0042, 0.0140, 0.0760] },
+    },
+    m1911: {
+      thread: true,
+      slots: { under: { opts: ['none'] }, muzzle: { opts: ['none', 'supp', 'suppS', 'comp'] } },
+      dots: { f: [0, 0.0125, -0.1643], r: [0.0042, 0.0115, 0.0037] },
+      magMax: 1.55, // chargeur à une rangée : le talon allongé ne descend pas indéfiniment
+    },
+    rev357: {
+      slots: { under: { opts: ['none'] }, muzzle: { opts: ['none'] }, optic: { opts: ['none'] } }, // pas de rail, canon non fileté, pas de logement d'optique
+      drop: { mag: ['speed'] }, // barillet déjà cannelé, et rien ne change sur le modèle
+      dots: { f: [0, 0.0155, -0.1636], r: [0.0042, 0.0155, 0.0179] },
+    },
+    tec9: {
+      slots: { under: { opts: ['none'] }, muzzle: { opts: ['none', 'supp', 'suppS', 'comp'] }, mag: { opts: ['std', 'plus'] }, isight: { base: 'frame' }, optic: { opts: ['none'] } },
+      dots: { f: [0, 0.0232, -0.2458], r: [0.0042, 0.0222, 0.0127] },
+      drop: { barrelP: ['thread'] }, // le canon dépasse déjà, fileté, du manchon
+      ownStd: true,
+    },
+    mp5: {
+      slots: { muzzle: { pos: [0, 0, -0.2537], posBy: { supp: [0, 0, -0.2556], suppS: [0, 0, -0.2556] } }, under: { pos: [0, -0.0214, -0.189] }, optic: { pos: [0, 0.0619, 0] } }, // silencieux arrêtés devant le guidon ; optique sur le rail du montage à griffes
+      hide: { z: -0.2537, r: 0.0128 }, minR: 0.0128, // bouchon et trois tenons : les accessoires se clipsent dessus
+      adapter: { h: 0.009, len: 0.05, sink: 0.003, tilt: 0.105 }, // le dessous du garde-main monte vers l'avant
+      magShort: { short: 0.55 },
+      names: { 'muzzle.none': ['Bouchon de filetage d’origine', 'Bouchon moleté sur les trois tenons ; retiré quand un accessoire se monte à sa place.'], under: 'Sous le garde-main (rail ajouté)' },
+    },
+    mac10: {
+      slots: { muzzle: { pos: [0, 0, -0.099] }, under: { pos: [0, -0.037, -0.080] }, optic: { pos: [0, 0.0443, 0] } },
+      hide: { z: -0.099, r: 0.009 }, minR: 0.0130, // l'accessoire vient contre l'écrou de canon
+      drop: { optic: ['lpvo', 'acog'] }, del: ['charge', 'stockR'],
+      names: { 'muzzle.none': ['Bouchon de filetage d’origine', 'Protège le filetage du canon ; retiré quand un accessoire se visse à sa place.'] },
+    },
+    m4a1: {
+      slots: { muzzle: { pos: [0, 0, -0.5455] } },
+      hide: { z: -0.5455, r: 0.0125 }, minR: 0.0100,
+      hideParts: { sightR: { slot: 'optic', opts: ['scope', 'lpvo', 'acog', 'scopeFFP', 'scopeBDC', 'scopeNV'] } }, // hausse rabattue sous une optique grossissante (sinon elle traverse la lunette nocturne)
+      magShort: { short: 0.7 },
+      names: { 'muzzle.none': ['Cache-flamme d’origine', 'Cache-flamme A2 d’usine ; retiré quand un accessoire se visse à sa place.'] },
+    },
+    m14: {
+      slots: { muzzle: { pos: [0, 0, -0.5838] }, under: { pos: [0, -0.0466, -0.314] }, stockR: { opts: ['none', 'cheek'] } }, // contre la bague du guidon
+      hide: { z: -0.5836, r: 0.0112 }, minR: 0.0112, del: ['pgripR', 'charge'],
+      names: { 'muzzle.none': ['Cache-flamme d’origine', 'Cache-flamme à fentes d’usine ; retiré quand un accessoire se monte à sa place.'] },
+    },
+    m14dmr: {
+      slots: { muzzle: { pos: [0, 0, -0.7215] }, under: { pos: [0, -0.0466, -0.4517] }, stockR: { opts: ['none', 'cheek'] }, optic: { pos: [0, 0.0288, -0.130] } }, // optique au milieu du rail (z -179 à -81 mm, dessus des dents à 28,8 mm)
+      hideParts: { scopep: { slot: 'optic', opts: ['scopeFFP', 'scopeBDC', 'scopeNV'] } }, // la lunette d'origine est déposée : la nouvelle se serre sur le même rail, pas par-dessus
+      hide: { z: -0.7213, r: 0.0112 }, minR: 0.0112, del: ['pgripR', 'charge'],
+      names: { 'muzzle.none': ['Cache-flamme d’origine', 'Cache-flamme à fentes d’usine ; retiré quand un accessoire se monte à sa place.'] },
+    },
+    rem870: {
+      muzzleR: 0.0125, collar: { z: -0.6333, r: 0.0106 }, minR: 0.0118,
+      slots: { under: { pos: [0, -0.0538, -0.333], base: 'forend' }, saddle: { pos: [-0.0168, -0.024, 0.01] } }, // l'accessoire suit la pompe
+      adapter: { h: 0.009, len: 0.06, sink: 0.002, tilt: 0.017 }, del: ['stockR'],
+      magDesc: { ext: 'Rallonge de tube : deux cartouches de plus. La rallonge n’est pas représentée sur ce modèle 3D.' },
+      names: { under: 'Sous le fût (rail ajouté)' },
+    },
+    saiga12: {
+      muzzleR: 0.0125, minR: 0.0123,
+      slots: { muzzle: { pos: [0, 0, -0.6335] }, under: { pos: [0, -0.024, -0.426] } }, // pince sur le premier tronçon du rail
+      hide: { z: -0.6333, r: 0.0166 }, del: ['saddle', 'stockR'],
+      names: { 'muzzle.none': ['Manchon de bouche d’origine', 'Manchon à évents d’usine ; retiré quand un accessoire se visse à sa place.'] },
+    },
+    rem700: {
+      muzzleR: 0.0045, minR: 0.0135,
+      slots: { under: { opts: ['none', 'bipod'], pos: [0, -0.0305, -0.45] }, optic: { pos: [0, 0.0211, -0.137] } }, // pas de rail : le bipied se serre sur le goujon de bretelle ; optique au milieu du rail du boîtier (z -221 à -63 mm, dents à 21,1 mm, creux à 18,5 mm, pas de 10 mm : centre calé sur une dent)
+      hideParts: { scopep: { slot: 'optic', opts: ['scopeFFP', 'scopeBDC', 'scopeNV'] } }, // lunette d'origine déposée quand une autre se monte
+      stud: { z: -0.451, r: 0.005 }, // goujon pris dans la pince du bipied
+      names: { under: 'Sous le fût' },
+    },
+  },
+  is(sp) { return !!(sp && sp._mt); },
+  /* ---------- application à la fiche (une seule fois, après extendSlots) ---------- */
+  apply(sp) {
+    if (!sp || !sp.hd || sp._mt || !this.CFG[sp.id]) return sp;
+    const c = this.CFG[sp.id], S = sp.slots;
+    Object.defineProperty(sp, '_mt', { value: c, enumerable: false });
+    Object.keys(c.slots || {}).forEach((k) => { if (S[k]) S[k] = Object.assign({}, S[k], JSON.parse(JSON.stringify(c.slots[k]))); });
+    (c.del || []).forEach((k) => { delete S[k]; });
+    Object.keys(c.drop || {}).forEach((k) => { if (S[k] && S[k].opts) S[k] = Object.assign({}, S[k], { opts: S[k].opts.filter((o) => !c.drop[k].includes(o)) }); });
+    if (c.muzzleR) sp.muzzleR = c.muzzleR;
+    if (S.isight && c.dots) S.isight = Object.assign({}, S.isight, { dots: c.dots });
+    if (c.magDesc) { sp.mags = Object.assign({}, sp.mags); Object.keys(c.magDesc).forEach((k) => { if (sp.mags[k]) sp.mags[k] = Object.assign({}, sp.mags[k], { desc: c.magDesc[k] }); }); }
+    // options : sans doublon, et seulement celles qui existent (chargeurs décrits, accessoires connus)
+    Object.keys(S).forEach((k) => {
+      const sd = S[k]; if (!sd || !sd.opts) return;
+      const ok = sd.opts.filter((o, i, a) => a.indexOf(o) === i && (k === 'mag' ? !!sp.mags[o] : !!(ATT[sd.cat || k] || {})[o]));
+      if (ok.length !== sd.opts.length) S[k] = Object.assign({}, sd, { opts: ok });
+    });
+    // pièces d'origine : triangles à masquer sous l'accessoire de bouche, chargeur à la bonne longueur
+    if (c.hide) sp.parts.forEach((pd) => { if (pd._mtHide) return; const b0 = pd.build; pd._mtHide = true; pd.build = function (g, ctx) { b0.call(this, g, ctx); MT.split(g, sp.id, c.hide); }; });
+    const mp = sp.parts.find((p) => p.id === sp.magPart);
+    if (mp && !mp._mtMag && (c.ownStd || c.magMax || c.magShort)) {
+      const b0 = mp.build; mp._mtMag = true;
+      mp.build = function (g, ctx) {
+        const e0 = Import.extendMag, own = (sp.mags.std || {}).cap || 1;
+        Import.extendMag = function (gg, r) { let rr = c.ownStd && ctx && ctx.mag ? ctx.mag.cap / own : r; if (c.magMax) rr = Math.min(rr, c.magMax); if (rr > 1.001) e0.call(Import, gg, rr); };
+        try { b0.call(this, g, ctx); } finally { Import.extendMag = e0; }
+        const k = c.magShort && ctx && c.magShort[ctx.magId]; if (k) MT.shrinkMag(g, k);
+      };
+    }
+    return sp;
+  },
+  /* ---------- découpe : les triangles d'origine (cache-flamme, bouchon) deviennent un maillage à part ---------- */
+  geoCache: new Map(),
+  split(g, wid, H) {
+    g.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), todo = [];
+    g.traverse((o) => { if (o.isMesh && o.geometry && !o.userData.mtHide && !o.userData.mtSplit) todo.push(o); });
+    todo.forEach((o) => {
+      const geo = o.geometry, key = wid + '|' + geo.uuid;
+      let S = this.geoCache.get(key);
+      if (!S) {
+        const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), p = geo.attributes.position, n = p.count, v = V3();
+        const inR = new Uint8Array(n);
+        for (let i = 0; i < n; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); inR[i] = v.z < H.z && Math.hypot(v.x, v.y) < H.r ? 1 : 0; }
+        const idx = geo.index ? geo.index.array : null, T = idx ? idx.length : n, keep = [], hide = [];
+        for (let t = 0; t < T; t += 3) { const a = idx ? idx[t] : t, b = idx ? idx[t + 1] : t + 1, cc = idx ? idx[t + 2] : t + 2; (inR[a] && inR[b] && inR[cc] ? hide : keep).push(a, b, cc); }
+        S = hide.length ? { keep: this.sub(geo, keep), hide: this.sub(geo, hide) } : { none: true };
+        this.geoCache.set(key, S);
+      }
+      o.userData.mtSplit = true;
+      if (S.none) return;
+      o.geometry = S.keep;
+      const m = new THREE.Mesh(S.hide, o.material); m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale);
+      m.frustumCulled = false; m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.userData.mtHide = 'muzzle'; m.userData.mtSplit = true; m.name = 'mtOrigMuzzle';
+      o.parent.add(m);
+    });
+  },
+  sub(geo, idx) {
+    const g = new THREE.BufferGeometry(); Object.keys(geo.attributes).forEach((a) => g.setAttribute(a, geo.attributes[a]));
+    g.setIndex(idx); g.computeBoundingBox(); g.computeBoundingSphere(); return g;
+  },
+  /* ---------- chargeur court : la partie sous le puits est raccourcie, le fond garde sa forme ---------- */
+  shrinkMag(g, k) {
+    g.updateMatrixWorld(true); const meshes = []; g.traverse((o) => { if (o.isMesh) meshes.push(o); }); if (!meshes.length) return;
+    const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), rel = (m) => new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld), v = V3();
+    const box = new THREE.Box3(); meshes.forEach((m) => { const mm = rel(m), p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) box.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(mm)); });
+    const H = box.max.y - box.min.y, top = V3(), bot = V3(); let nt = 0, nb = 0;
+    meshes.forEach((m) => { const mm = rel(m), p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(mm); if (v.y > box.max.y - H * 0.2) { top.add(v); nt++; } else if (v.y < box.min.y + H * 0.2) { bot.add(v); nb++; } } });
+    top.divideScalar(Math.max(1, nt)); bot.divideScalar(Math.max(1, nb));
+    const ax = top.clone().sub(bot).normalize(); if (!(ax.y > 0.5)) ax.set(0, 1, 0);
+    const s = (w) => w.clone().sub(bot).dot(ax); let sMin = Infinity, sMax = -Infinity;
+    meshes.forEach((m) => { const mm = rel(m), p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const q = s(v.fromBufferAttribute(p, i).applyMatrix4(mm)); sMin = Math.min(sMin, q); sMax = Math.max(sMax, q); } });
+    const Lm = sMax - sMin, keep = sMin + Lm * 0.62, band = sMin + Math.min(0.012, Lm * 0.1); // le haut (dans le puits) ne bouge pas
+    meshes.forEach((m) => {
+      const mm = rel(m), mi = mm.clone().invert(), geo = m.geometry.clone(), p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(mm); const q = s(v); if (q >= keep) continue;
+        const q2 = q <= band ? q + (keep - band) * (1 - k) : keep - (keep - q) * k;
+        v.addScaledVector(ax, q2 - q).applyMatrix4(mi); p.setXYZ(i, v.x, v.y, v.z);
+      }
+      p.needsUpdate = true; geo.computeBoundingBox(); geo.computeBoundingSphere(); m.geometry = geo;
+    });
+  },
+  /* ---------- visibilité des pièces d'origine selon les accessoires ---------- */
+  sync(gm) {
+    const c = gm && gm.spec && gm.spec._mt; if (!c || !gm.L) return;
+    const L = gm.L, muz = !!(L.muzzle && L.muzzle !== 'none' && gm.parts.muzzle);
+    if (c.hide) gm.root.traverse((o) => { if (o.userData.mtHide === 'muzzle') o.visible = !muz; });
+    Object.keys(c.hideParts || {}).forEach((pid) => { const h = c.hideParts[pid], p = gm.parts[pid]; if (!p) return; const off = h.opts.includes(L[h.slot]) && !!gm.parts[h.slot]; p.meshes.forEach((m) => { m.visible = !off; }); });
+  },
+  /* ---------- longueur réelle d'un accessoire de bouche (pour placer la flamme à son extrémité) ---------- */
+  lenCache: {},
+  devLen(spec, opt) {
+    const k = spec.id + '|' + opt; if (this.lenCache[k] != null) return this.lenCache[k];
+    const d = ATT.muzzle[opt]; if (!d || !d.build) return 0;
+    const g = new THREE.Group(); d.build(g, { muzzleR: spec.muzzleR || 0.0085, pistol: spec.cat === 'Pistolet' || spec.cat === 'Revolver', sd: spec.slots.muzzle, spec });
+    g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(g), len = Math.max(0, -b.min.z);
+    if (opt !== 'supp' || AttHD.scenes.supp) this.lenCache[k] = len; // le modèle réel du silencieux peut arriver plus tard
+    return len;
+  },
+  muzzleExtra(spec, L) {
+    const m = spec.muzzle[2], sd = spec.slots.muzzle; let tip = m;
+    if (sd && L.muzzle && L.muzzle !== 'none' && (sd.opts || []).includes(L.muzzle)) tip = ((sd.posBy && sd.posBy[L.muzzle]) || sd.pos)[2] - this.devLen(spec, L.muzzle);
+    else if (spec.slots.barrelP && L.barrelP === 'thread') tip = spec.slots.barrelP.pos[2] - 0.013; // bout du canon fileté
+    return m - tip; // négatif quand l'accessoire est plus court que la pièce d'origine qu'il remplace
+  },
+  /* options d'une ancienne sauvegarde qui n'existent plus sur l'arme */
+  sanitize(spec, L) {
+    if (spec.mags && !spec.mags[L.mag]) L.mag = (spec.slots.mag && spec.slots.mag.opts && spec.slots.mag.opts[0]) || Object.keys(spec.mags)[0];
+    Object.keys(spec.slots).forEach((k) => { const sd = spec.slots[k]; if (k === 'mag' || !sd.opts || L[k] == null) return; if (!sd.opts.includes(L[k])) L[k] = sd.def || 'none'; });
+    const c = spec._mt; if (c && c.thread && L.muzzle && L.muzzle !== 'none' && spec.slots.barrelP) L.barrelP = 'thread';
+  },
+  /* matières sans grain sur les accessoires : le grain de parkérisation scintille en « sel et poivre » de près */
+  cleanMats: {},
+  clean(g) {
+    g.traverse((m) => {
+      if (!m.isMesh || !m.material || !m.material.userData) return; const k = m.material.userData.key;
+      if (!MATDEF[k] || !MATDEF[k].grain || m.material !== MAT(k)) return;
+      if (!this.cleanMats[k]) { const d = MATDEF[k]; const c = this.cleanMats[k] = new THREE.MeshStandardMaterial({ color: C(d.c), metalness: d.m, roughness: Math.max(d.r, 0.38) }); c.userData.key = k; }
+      m.material = this.cleanMats[k];
+    });
+  },
+  /* ---------- pièces ajoutées autour de l'accessoire (rail, rallonge, embase), rayon mini ---------- */
+  extras(gm, slot, sd, optId) {
+    const c = gm.spec._mt;
+    if (slot === 'muzzle' && (c.minR || c.collar)) return (g2, o, opt) => {
+      opt.build.call(opt, g2, o);
+      g2.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(g2), r = (b.max.x - b.min.x) / 2;
+      let s = 1; if (c.minR && r > 0 && r < c.minR) { s = c.minR / r; g2.scale.set(s, s, 1); }
+      if (c.collar) { const len = c.collar.z - sd.pos[2]; if (len > 0.0005) cyl(g2, 'steel', c.collar.r / s, len + 0.0006, 0, 0, len / 2 - 0.0003); }
+    };
+    if (slot === 'under' && c.adapter && optId !== 'none') return (g2, o, opt) => {
+      const A = c.adapter, top = A.sink, h = A.h + A.sink; // tronçon de rail Picatinny vissé sous le garde-main
+      g2.rotation.x = A.tilt || 0; // parallèle au dessous du garde-main
+      box(g2, CLEANM.alu, 0.021, h, A.len, 0, top - h / 2, 0);
+      for (let i = 0; i < Math.floor(A.len / 0.01); i++) box(g2, 'dark', 0.0215, 0.0026, 0.0052, 0, -A.h + 0.0012, -A.len / 2 + 0.005 + i * 0.01);
+      [-1, 1].forEach((sx) => cyl(g2, 'steel', 0.0022, 0.0012, sx * 0.0108, top - h * 0.45, 0, { axis: 'x', seg: 10 }));
+      const inner = new THREE.Group(); inner.position.y = -A.h; g2.add(inner); opt.build.call(opt, inner, o);
+    };
+    return null;
+  },
+};
+
+/* ---------- branchement sur les fiches réalistes (après extendSlots et le sélecteur du Glock) ---------- */
+(() => {
+  const e0 = Assets.ensureWeapon.bind(Assets);
+  Assets.ensureWeapon = async function (id) { const sp = await e0(id); return MT.apply(sp); };
+  const mk0 = GunModel.prototype._makeAtt;
+  GunModel.prototype._makeAtt = function (slot, sd, opt, optId) {
+    const c = this.spec && this.spec._mt;
+    if (!c) return mk0.apply(this, arguments);
+    if (sd.opts && !sd.opts.includes(optId)) { this.L[slot] = sd.def || 'none'; return null; } // ancienne sauvegarde
+    if (sd.posBy && sd.posBy[optId]) sd = Object.assign({}, sd, { pos: sd.posBy[optId] }); // position propre à cet accessoire
+    if (slot === 'muzzle' && c.thread && this.spec.slots.barrelP && this.L.barrelP !== 'thread') this.L.barrelP = 'thread'; // construit juste après (ordre des emplacements)
+    const ex = MT.extras(this, slot, sd, optId);
+    const o2 = Object.create(opt); o2.build = function (g, o) { if (ex) ex(g, o, opt); else opt.build.call(opt, g, o); MT.clean(g); };
+    return mk0.call(this, slot, sd, o2, optId);
+  };
+  const ap0 = GunModel.prototype.applyPaint;
+  GunModel.prototype.applyPaint = function () { const r = ap0.apply(this, arguments); if (MT.is(this.spec)) MT.sync(this); return r; };
+  const cs0 = computeStats;
+  computeStats = function (spec, L) {
+    if (MT.is(spec) && L) MT.sanitize(spec, L);
+    const o = cs0(spec, L);
+    if (MT.is(spec) && L) o.muzzleExtra = MT.muzzleExtra(spec, L);
+    return o;
+  };
+  const co0 = Shop.chooseOpt;
+  Shop.chooseOpt = function (slot, opt) {
+    const G = this.gun, sp = this.spec, c = sp && sp._mt;
+    if (c && G && c.thread && sp.slots.barrelP) {
+      if (slot === 'muzzle' && opt !== 'none' && G.L.barrelP !== 'thread') { co0.call(this, 'barrelP', 'thread'); if (G.L.barrelP !== 'thread') return; this.toast('Canon fileté monté : l’accessoire se visse dessus'); }
+      else if (slot === 'barrelP' && opt !== 'thread' && G.L.muzzle && G.L.muzzle !== 'none') { this.toast('Retire d’abord l’accessoire de bouche : il est vissé sur le canon fileté'); this.renderSide(); return; }
+    }
+    const r = co0.apply(this, arguments);
+    if (c && this.gun) { MT.sync(this.gun); this.refreshAllMats(); }
+    return r;
+  };
+  // atelier : groupes à un seul choix masqués, libellés propres à l'arme
+  const rs0 = Shop.renderSide;
+  Shop.renderSide = function () {
+    const r = rs0.apply(this, arguments); const c = this.spec && this.spec._mt;
+    if (!c || this.tab !== 'mods') return r;
+    const body = document.querySelector('#sSide .tabBody'); if (!body) return r;
+    Array.from(body.querySelectorAll('.grp')).forEach((gEl) => {
+      const items = []; let n = gEl.nextElementSibling; while (n && !n.classList.contains('grp')) { items.push(n); n = n.nextElementSibling; }
+      const opts = items.filter((x) => x.dataset && x.dataset.slot), slot = opts[0] && opts[0].dataset.slot;
+      if (!slot) return;
+      if (opts.length <= 1) { gEl.remove(); opts.forEach((x) => x.remove()); return; }
+      const N = c.names || {};
+      if (N[slot] && typeof N[slot] === 'string') gEl.textContent = N[slot];
+      opts.forEach((b) => { const nm = N[b.dataset.slot + '.' + b.dataset.opt]; if (!nm) return; const bb = b.querySelector('b'), sm = b.querySelector('small'); if (bb) bb.textContent = nm[0]; if (sm) sm.textContent = nm[1]; });
+    });
+    return r;
+  };
+  // laser : le rayon part de l'émetteur du module monté, pas d'un point fixe dans l'arme
+  const ua0 = Game.updateAccessories;
+  Game.updateAccessories = function (w) {
+    ua0.call(this, w);
+    if (!w || !MT.is(w.spec) || !w.laserOn || !w.st.under || !w.st.under.laser || !w.parts.under) return;
+    let em = null; w.parts.under.g.traverse((o) => { if (o.isMesh && o.userData.mk === 'red') em = o; });
+    if (!em) return;
+    this.vmGun.updateMatrixWorld(true);
+    const o = this.cam.localToWorld(em.getWorldPosition(V3())), fwd = V3(0, 0, -1).applyQuaternion(this.cam.quaternion);
+    const rc = this.ray || (this.ray = new THREE.Raycaster()); rc.set(o, fwd); rc.far = 120;
+    const h = rc.intersectObjects(this.world.colliders, false)[0];
+    if (h) { this.laserDot.visible = true; this.laserDot.position.copy(h.point).addScaledVector(fwd, -0.01); const s = 0.012 + h.distance * 0.0045; this.laserDot.scale.set(s, s, 1); } else this.laserDot.visible = false;
+  };
+})();
+
+/* ---------- organes de visée tritium et fibre : points posés sur les faces réelles du guidon et de la hausse ---------- */
+['tritium', 'fiber'].forEach((k) => {
+  const d = ATT.isight && ATT.isight[k]; if (!d || !d.build) return; const b0 = d.build;
+  const front = k === 'tritium' ? [0.3, 1, 0.45] : [1, 0.25, 0.12], rear = k === 'tritium' ? [0.3, 1, 0.45] : null;
+  d.build = function (g, o) {
+    const sd = o && o.sd, D = sd && sd.dots; if (!D) return b0.apply(this, arguments);
+    const p = sd.pos || [0, 0, 0], mk = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c[0], c[1], c[2]) });
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.0011, 10, 8), mk(front)); f.position.set(D.f[0] - p[0], D.f[1] - p[1], D.f[2] - p[2]); g.add(f);
+    if (rear) [-1, 1].forEach((s) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.001, 10, 8), mk(rear)); m.position.set(s * D.r[0] - p[0], D.r[1] - p[1], D.r[2] - p[2]); g.add(m); });
+  };
+});
+
+/* ---------- lampe et combiné sur pistolet : pince de 30 mm qui tient sur le rail court, corps vers l'avant (le pontet reste libre) ---------- */
+[['light', false], ['combo', true]].forEach(([k, laser]) => {
+  const d = ATT.under[k]; if (!d || !d.build) return; const b0 = d.build;
+  d.build = function (g, o) {
+    if (!(o && o.pistol)) return b0.apply(this, arguments);
+    const A = CLEANM.alu;
+    box(g, A, 0.019, 0.006, 0.03, 0, -0.003, 0); // pince
+    box(g, A, 0.022, 0.005, 0.03, 0, -0.008, 0.001); // semelle sous la pince
+    cyl(g, A, 0.0128, 0.058, 0, -0.0205, -0.017); // corps
+    cyl(g, 'steel', 0.0152, 0.011, 0, -0.0205, -0.0475, { rf: 0.0168 }); // tête
+    cyl(g, laser ? 'white' : 'glass', 0.0136, 0.0012, 0, -0.0205, -0.0532);
+    if (!laser) cyl(g, 'white', 0.0085, 0.001, 0, -0.0205, -0.0525);
+    else { cyl(g, 'dark', 0.003, 0.003, 0, -0.0355, -0.044); sph(g, 'red', 0.001, 0, -0.0355, -0.0458); box(g, A, 0.008, 0.006, 0.018, 0, -0.0322, -0.036); }
+    [-1, 1].forEach((sx) => box(g, 'rubber', 0.0028, 0.008, 0.01, sx * 0.0128, -0.0175, 0.0085)); // palettes des deux côtés
+  };
+});
+/* ---------- holographique : capots en cadre ouvert (fenêtre 30 × 24 mm), l'œil voit la cible à travers ---------- */
+ATT.optic.holo.build = function (g) {
+  const A = CLEANM.alu;
+  box(g, A, 0.036, 0.012, 0.074, 0, 0.006, 0); // embase
+  prof(g, A, [[-0.045, 0.012], [0.045, 0.012], [0.05, 0.03], [0.05, 0.034], [-0.05, 0.034], [-0.05, 0.03]], 0.038, 0, { bev: 0.0008 }); // corps sous la fenêtre
+  [[-0.046, 0.012], [0.043, 0.014]].forEach(([zc, len]) => { // capots avant et arrière : deux montants et une traverse
+    [-1, 1].forEach((s) => box(g, A, 0.004, 0.028, len, s * 0.017, 0.048, zc));
+    box(g, A, 0.038, 0.004, len, 0, 0.060, zc);
+  });
+  box(g, A, 0.038, 0.0025, 0.077, 0, 0.0608, -0.0015); // toit qui relie les deux capots
+  box(g, 'glass', 0.03, 0.024, 0.001, 0, 0.046, -0.0365);
+  box(g, 'glass', 0.03, 0.024, 0.001, 0, 0.046, 0.0365);
+  box(g, 'steel', 0.008, 0.004, 0.008, 0.0215, 0.017, 0.024); box(g, 'steel', 0.008, 0.004, 0.008, -0.0215, 0.017, 0.024);
+};
+/* ---------- lunettes : chaque collier a son pied serré sur le rail (l'embase commune ne fait que 60 mm, les colliers
+   sont à ±45 mm et restaient en l'air au-dessus du rail). Toutes les lunettes faites par buildScope en profitent. ---------- */
+buildScope = ((b0) => function (g, rTube, rOb, rEye, len, h, turrets) {
+  b0.apply(this, arguments);
+  [-0.045, 0.045].forEach((z) => box(g, 'alu', 0.026, 0.01, 0.02, 0, 0.005, z));
+})(buildScope);
+/* ---------- lunette 1–6× aux proportions d'une 1–6×24 : environ 26 cm, objectif d'environ 31 mm ---------- */
+if (ATT.optic.lpvo) ATT.optic.lpvo.build = function (g) { buildScope(g, 0.015, 0.0155, 0.021, 0.185, 0.042); };
+/* ---------- porte-cartouches : plaque contre le boîtier, cartouches à l'extérieur de la plaque ---------- */
+if (ATT.saddle && ATT.saddle.six) ATT.saddle.six.build = function (g) {
+  const hull = MT.hull || (MT.hull = new THREE.MeshStandardMaterial({ color: C(0x8e1d16), roughness: 0.55, metalness: 0 })); // étui plastique, pas la matière lumineuse du laser
+  box(g, CLEANM.alu, 0.004, 0.024, 0.11, 0, 0, 0);
+  for (let i = 0; i < 6; i++) { const z = -0.045 + i * 0.018; cyl(g, hull, 0.0094, 0.05, -0.0118, 0.0, z, { axis: 'y' }); cyl(g, 'brass', 0.0099, 0.012, -0.0118, -0.026, z, { axis: 'y' }); }
+};
+/* ---------- textes : pas de chiffre non sourcé, pas de pièce promise qui n'apparaît pas ---------- */
+(() => {
+  const set = (cat, k, desc) => { if (ATT[cat] && ATT[cat][k]) ATT[cat][k].desc = desc; };
+  const NV = ' Changement de comportement seulement : pas de pièce visible sur le modèle 3D.';
+  set('under', 'laser', 'Point rouge visible sur la cible. Le laser s’allume avec le bouton accessoire.');
+  set('under', 'light', 'Lampe puissante : éclaire la cible dans le noir. Bouton accessoire pour allumer.');
+  set('under', 'combo', 'Lampe et laser rouge dans le même boîtier. Bouton accessoire pour allumer.');
+  set('trig', 'flat', 'Lame plate : le doigt se place toujours au même endroit, départ plus régulier.' + NV);
+  set('pgrip', 'stipple', 'Texture creusée au fer chaud : la main ne glisse plus, l’arme tremble moins.' + NV);
+  set('pgrip', 'sleeve', 'Manchon antidérapant : il absorbe un peu le recul.' + NV);
+  [['stockR', 'ext'], ['stockR', 'short'], ['stockR', 'cheek'], ['pgripR', 'ergo'], ['pgripR', 'vert'], ['charge', 'ext']].forEach(([c, k]) => { if (ATT[c] && ATT[c][k] && ATT[c][k].desc.indexOf(NV) < 0) ATT[c][k].desc += NV; });
+})();
+
+/* ============================================================
+   V21 : AK sans crosse (type Draco) — canon court, pas de crosse, accessoires réels uniquement.
+   S'appuie sur les montages AK de src/armes_ak.js. Inclus seulement avec BUILD_WITH=armes_draco tant qu'il n'est pas validé.
+   ============================================================
+   Modèle : le même AK-47 réaliste (CC0), relu une seconde fois et retouché au chargement :
+   - crosse, vis et grenadière de crosse retirées ; la boîte de culasse finit sur le tourillon arrière, avec une plaque et un anneau de bretelle ;
+   - baguette de nettoyage retirée (le Draco n'en a pas) ;
+   - bloc de guidon (et le bec de bouche) reculé juste devant le bloc d'emprunt des gaz : canon court, axe du canon inchangé.
+   Le système de gaz, les garde-mains et la hausse restent ceux d'une AKM (le Draco garde la longueur de gaz AKM).
+   Données publiées (Century Arms Draco, réf. HG1916-N) : canon 12,25 pouces (311 mm), pas 1:10, 21,5 pouces hors tout (546 mm),
+   5,5 lb (2,5 kg), filetage 14×1 à gauche protégé par un écrou soudé par points en usine, chargeurs AK, semi-automatique, pas de rail d'origine.
+   Vitesse à la bouche : aucune mesure publiée pour 12,25 pouces trouvée ; valeur indicative interpolée des mesures Lucky Gunner
+   (environ 137 ft/s perdus en moyenne entre 16,5 et 10,5 pouces) à partir des 715 m/s de l'AK-47 du jeu. */
+
+const DRACO = {
+  id: 'akdraco',
+  NUT: 0.013,                    // écrou de protection du filetage : 13 mm
+  base: { flash: 1.6, noise: 1.25 }, // canon court : flamme et souffle plus forts que sur le fusil (réglages de jeu)
+  braceHold: 0.134,             // eyeDist avec un appui calé à l'épaule : œil à environ 9,6 cm devant l'arrière de l'appui (z 0,402), comme l'œil de l'AK-47 devant sa crosse
+  hold: 0.34,                    // sans crosse : tenu à deux mains devant le visage, coudes pliés, bretelle tendue (main de tir à environ 25 cm de l'œil)
+  info: 'Pistolet AK roumain (Cugir) importé aux États-Unis par Century Arms. Sans crosse : canon de 311 mm (12,25 pouces, pas 1:10), 546 mm hors tout, 2,5 kg à vide, chargeurs AK de 30 coups, semi-automatique seulement. Le bloc de guidon est juste devant le bloc d’emprunt des gaz ; le filetage 14×1 à gauche est protégé par un écrou soudé par points en usine. Pas de rail d’origine. Vitesse à la bouche affichée d’environ 680 m/s : indicative (estimée d’après des mesures publiées sur canons courts).',
+  isW(w) { return !!(w && w.spec && w.spec.id === this.id); },
+  isS(sp) { return !!(sp && sp.id === this.id && AKF.is(sp)); },
+};
+
+/* ---------- fiche ajoutée au manifeste (même fichier que l'AK-47, retouché au chargement) ---------- */
+(() => {
+  const ra = Assets.registerAll;
+  Assets.registerAll = function () {
+    const W = this.manifest.weapons = this.manifest.weapons || [];
+    const ak = W.find((w) => w.id === 'ak47');
+    if (ak && !W.some((w) => w.id === DRACO.id)) {
+      const e = JSON.parse(JSON.stringify(ak)); e.id = DRACO.id;
+      const sp = e.meta.spec = e.meta.spec || {};
+      Object.assign(sp, {
+        name: 'AK sans crosse (type Draco)', cat: 'Pistolet (type AK)', country: 'Roumanie', year: '', info: DRACO.info,
+        modes: ['semi'], mv: 680, weight: 2.5, length: 0.546, rpm: 600, sprite: 'ak47',
+        muzzle: [0, 0, -0.343], eyeDist: DRACO.hold, hipOff: [0.07, -0.05, 0.04],
+        stats: { recoil: 1.12, recoilV: 1.5, recoilH: 0.7, spread: 1.9, spreadAds: 0.11, sway: 1.5, ads: 0.24 },
+      });
+      const i = W.indexOf(ak); W.splice(i + 1, 0, e);
+      const S = this.manifest.sprites; if (S && S.ak47 && !S[DRACO.id]) S[DRACO.id] = S.ak47;
+    }
+    const r = ra.apply(this, arguments);
+    // dans la liste des armes : juste après la famille AK
+    const k = WEAPON_ORDER.indexOf(DRACO.id);
+    if (k >= 0) { WEAPON_ORDER.splice(k, 1); let j = -1; ['ak47', 'ak47poly', 'rpk'].forEach((id) => { j = Math.max(j, WEAPON_ORDER.indexOf(id)); }); WEAPON_ORDER.splice(j >= 0 ? j + 1 : WEAPON_ORDER.length, 0, DRACO.id); }
+    return r;
+  };
+})();
+AKF.ids[DRACO.id] = 1;
+SEL[DRACO.id] = SEL.ak47;
+
+/* ============================================================
+   DÉCOUPE DU MODÈLE : crosse et baguette retirées, guidon reculé
+   ============================================================ */
+DRACO.cut = function (sp) {
+  const gl = Import.gltfs[this.id]; if (!gl) return null;
+  if (this.cutDone === gl) return this.geo;
+  gl.scene.updateMatrixWorld(true);
+  const M0 = Import.normMatrix(gl, sp.meta || { raw: AKF.rawOf(this.id) });
+  const body = gl.scene.getObjectByName('Body'); if (!body) return null;
+  const jobs = [];
+  body.traverse((o) => { if (o.isMesh && o.geometry) { const M = new THREE.Matrix4().multiplyMatrices(M0, o.matrixWorld); const P = AKF.gunPos(o.geometry, M); jobs.push({ o, M, P, isl: AKF.islands(o.geometry, P) }); } });
+  // repères : arrière du bloc de guidon, avant du bloc d'emprunt des gaz
+  let fsbRear = -9, gasFront = 9;
+  const kind = (c) => {
+    const mn = c.min, mx = c.max;
+    if (mx[0] < 0.0035 && -mn[0] < 0.0035 && mx[1] < -0.008 && mx[2] - mn[2] > 0.15) return 'rod';          // baguette de nettoyage
+    if (mn[2] > 0.205 && mn[1] < -0.015) return 'stock';                                                     // crosse, vis, grenadière
+    if (mn[2] < -0.33) return 'front';                                                                        // bloc de guidon, guidon, bec
+    if (mn[2] > -0.30 && mn[2] < -0.28 && mx[2] > -0.22) return 'gas';                                       // bloc d'emprunt des gaz
+    return '';
+  };
+  jobs.forEach((J) => J.isl.list.forEach((c) => {
+    c.k = kind(c);
+    if (c.k === 'gas') gasFront = Math.min(gasFront, c.min[2]);
+    if (c.k === 'front') c.tris.forEach((t) => { for (let q = 0; q < 3; q++) { const z = J.P[J.isl.I(t + q) * 3 + 2]; if (z < -0.33) fsbRear = Math.max(fsbRear, z); } });
+  }));
+  if (gasFront > 1 || fsbRear < -1) { console.warn('Draco : repères du canon introuvables'); return null; }
+  const dz = (gasFront - 0.0025) - fsbRear; // 2,5 mm entre les deux blocs
+  const removed = { rod: 0, stock: 0 };
+  jobs.forEach((J) => {
+    const geo = J.o.geometry, pa = geo.attributes.position, inv = J.M.clone().invert(), v = V3(), moved = new Uint8Array(pa.count), keep = [];
+    J.isl.list.forEach((c) => {
+      if (c.k === 'rod' || c.k === 'stock') { removed[c.k] += c.tris.length; return; }
+      c.tris.forEach((t) => { for (let q = 0; q < 3; q++) keep.push(J.isl.I(t + q)); });
+      if (c.k !== 'front') return;
+      c.tris.forEach((t) => { for (let q = 0; q < 3; q++) { const i = J.isl.I(t + q); if (moved[i]) continue; moved[i] = 1; if (J.P[i * 3 + 2] >= -0.33) continue; v.set(J.P[i * 3], J.P[i * 3 + 1], J.P[i * 3 + 2] + dz).applyMatrix4(inv); pa.setXYZ(i, v.x, v.y, v.z); } });
+    });
+    pa.needsUpdate = true;
+    geo.setIndex(keep); geo.computeBoundingBox(); geo.computeBoundingSphere();
+  });
+  this.dz = dz; this.cutDone = gl; this.removed = removed; this.gap = { fsbRear: fsbRear + dz, gasFront };
+  return dz;
+};
+// bec oblique d'origine : copié dans le repère du filetage, pour devenir un accessoire démontable
+DRACO.slantGeo = function () {
+  if (this._slant) return this._slant;
+  const gl = Import.gltfs[this.id], A = AKF.A[this.id]; if (!gl || !A) return null;
+  const M0 = Import.normMatrix(gl, (WEAPONS[this.id] && WEAPONS[this.id].meta) || { raw: AKF.rawOf(this.id) });
+  let out = null; gl.scene.updateMatrixWorld(true);
+  gl.scene.getObjectByName('Body').traverse((o) => {
+    if (out || !o.isMesh) return; const S = AKF.split.get(o.geometry.uuid); if (!S || !S.brake || !S.brake.length) return;
+    const M = new THREE.Matrix4().makeTranslation(0, 0, -A.thread).multiply(M0).multiply(o.matrixWorld), N = new THREE.Matrix3().getNormalMatrix(M), R = new THREE.Matrix3().setFromMatrix4(M);
+    // tous les attributs de la source (uv2 pour l'occlusion ambiante, tangentes pour la carte de relief) : sans uv2, l'aoMap rend la pièce noire
+    // attributs parfois entrelacés : lecture par getX/getY/getZ/getW
+    const src = o.geometry, n = S.brake.length, v = V3(), g = new THREE.BufferGeometry();
+    Object.keys(src.attributes).forEach((name) => {
+      const a = src.attributes[name], is = a.itemSize, arr = new Float32Array(n * is), get = ['getX', 'getY', 'getZ', 'getW'];
+      S.brake.forEach((i, k) => {
+        if (name === 'position' || name === 'normal' || name === 'tangent') {
+          v.set(a.getX(i), a.getY(i), a.getZ(i));
+          if (name === 'position') v.applyMatrix4(M); else v.applyMatrix3(name === 'normal' ? N : R).normalize();
+          arr[k * is] = v.x; arr[k * is + 1] = v.y; arr[k * is + 2] = v.z; if (is > 3) arr[k * is + 3] = a.getW(i);
+        } else for (let c = 0; c < is; c++) arr[k * is + c] = a[get[c]](i);
+      });
+      g.setAttribute(name, new THREE.BufferAttribute(arr, is, a.normalized));
+    });
+    g.computeBoundingBox(); g.computeBoundingSphere();
+    const m = Array.isArray(o.material) ? o.material[0] : o.material; m.userData.key = m.userData.key || 'custom';
+    out = { geo: g, mat: m, len: -g.boundingBox.min.z };
+  });
+  return (this._slant = out);
+};
+
+/* ---------- fin de la boîte de culasse : plaque du tourillon arrière et anneau de bretelle ---------- */
+DRACO.rear = function (g) {
+  const n0 = g.children.length;
+  akMerge(g, (t) => {
+    box(t, AKMAT.steel, 0.0336, 0.044, 0.003, 0, -0.0185, 0.2141);                    // plaque sur le tourillon arrière
+    [-1, 1].forEach((s) => cyl(t, AKMAT.steel, 0.0022, 0.0012, s * 0.0172, -0.033, 0.2085, { axis: 'x', seg: 10 })); // rivets du tourillon
+  });
+  g.children.slice(n0).forEach((c) => { c.name = 'dracoRear'; });
+  const loop = new THREE.Group(); loop.name = 'dracoSling'; g.add(loop);
+  akMerge(loop, (t) => {
+    box(t, AKMAT.steel, 0.012, 0.009, 0.006, 0, -0.0345, 0.2185);                      // patte soudée
+    tor(t, AKMAT.steel, 0.0085, 0.0019, 0, -0.0345, 0.2285, { axis: 'x', seg: 20 });  // anneau de bretelle
+  });
+};
+
+/* ============================================================
+   CATALOGUES : uniquement ce qui se monte vraiment sur un Draco
+   ============================================================ */
+// bouche : filetage 14×1 à gauche devant le bloc de guidon (origine = face avant du bloc, vers -z)
+const DRMZ = {
+  nut: {
+    name: 'Écrou de protection d’origine (soudé)', desc: 'Écrou moleté soudé par points en usine sur le filetage 14×1 à gauche : il protège le filet et ne se démonte pas sans armurier. Rien ne freine les gaz, la flamme du canon court reste grosse.',
+    len: DRACO.NUT, stats: {},
+    build(g) {
+      akMerge(g, (t) => {
+        akTube(t, AKMAT.blued, 0.0098, 0.0048, 0, -0.011);
+        for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; box(t, AKMAT.blued, 0.0016, 0.0012, 0.009, Math.cos(a) * 0.0099, Math.sin(a) * 0.0099, -0.0055, { rz: a + Math.PI / 2 }); } // moletage
+        akTube(t, AKMAT.blued, 0.0088, 0.0048, -0.011, -0.013);                        // chanfrein avant
+      });
+    },
+  },
+  slant: {
+    name: 'Bec compensateur oblique', desc: 'Bec coupé en biais des AKM, monté une fois l’écrou soudé retiré par un armurier : les gaz partent vers le haut et la droite, la bouche monte un peu moins.',
+    get len() { const s = DRACO.slantGeo(); return s ? s.len : 0.0328; }, stats: { recoilV: 0.9, recoilH: 0.85, flash: 1.05 },
+    build(g) { const s = DRACO.slantGeo(); if (s) { const m = new THREE.Mesh(s.geo, s.mat); m.castShadow = true; m.frustumCulled = false; g.add(m); } else AKMZ.brake.build(g); },
+  },
+  brake: Object.assign({}, AKMZ.brake, { name: 'Frein de bouche type AK-74', desc: 'Frein à deux chambres ouvertes sur les côtés, vissé au filetage 14×1 à gauche une fois l’écrou soudé retiré par un armurier. Il réduit nettement le recul et la montée, mais le souffle part sur les côtés : très bruyant à côté du tireur.', stats: { recoil: 0.82, recoilV: 0.78, noise: 1.2, flash: 1.0 } }),
+  flash: Object.assign({}, AKMZ.flash, { name: 'Cache-flamme', desc: 'Branches fendues ouvertes à l’avant, monté une fois l’écrou soudé retiré par un armurier : il éclate la flamme du canon court. Presque pas d’effet sur le recul.', stats: { flash: 0.3, recoil: 0.99 } }),
+  linear: {
+    name: 'Compensateur linéaire', desc: 'Manchon autour d’une chambre percée, monté une fois l’écrou soudé retiré par un armurier : il renvoie le souffle et le bruit vers l’avant, loin du tireur. Ne réduit pas le recul.',
+    len: 0.062, stats: { noise: 0.85, flash: 0.75, recoil: 1.0 },
+    build(g) {
+      akMerge(g, (t) => {
+        akTube(t, AKMAT.blued, 0.0098, 0.0072, 0, -0.008);                             // manchon fileté
+        akTube(t, AKMAT.blued, 0.0136, 0.0118, -0.008, -0.062);                        // manchon extérieur ouvert devant
+        akTube(t, AKMAT.blued, 0.0136, 0.0046, -0.006, -0.012);                        // fond
+        akTube(t, AKMAT.blued, 0.0066, 0.0046, -0.012, -0.05);                         // chambre intérieure
+        for (let i = 0; i < 6; i++) akHole(t, 0.0066, i * TAU / 6, -0.03, 0.0016);
+        for (let i = 0; i < 10; i++) box(t, AKMAT.dark, 0.0006, 0.0024, 0.0024, Math.cos(i / 10 * TAU) * 0.0137, Math.sin(i / 10 * TAU) * 0.0137, -0.0105, { rz: i / 10 * TAU }); // crans de serrage
+      });
+    },
+  },
+  supp: Object.assign({}, AKMZ.supp, { desc: 'Monté une fois l’écrou soudé retiré par un armurier, juste devant le bloc de guidon. Il étouffe le coup de feu et cache la flamme, mais il allonge l’arme et alourdit l’avant.', stats: { noise: 0.32, flash: 0.1, recoil: 0.92, ads: 1.1, sway: 1.06 } }),
+  suppS: Object.assign({}, AKMZ.suppS, { desc: 'Version courte au même filetage : un peu moins discrète que la longue, l’arme reste compacte.', stats: { noise: 0.45, flash: 0.18, recoil: 0.95, ads: 1.05 } }),
+};
+// garde-main inférieur : à rails (aluminium) à la place du garde-main en bois ; pas de poignée verticale ni de bipied (non montés sur un pistolet)
+function drHandStop(g, R) {
+  const G = new THREE.Group(); G.position.set(0, R.rail, -0.163); g.add(G);
+  akMerge(G, (t) => {
+    box(t, AKMAT.poly, 0.024, 0.006, 0.03, 0, -0.003, 0);                                  // embase sur le rail du dessous
+    [-1, 1].forEach((s) => box(t, AKMAT.poly, 0.0032, 0.0075, 0.03, s * 0.0122, 0.0022, 0)); // mâchoires
+    prof(t, AKMAT.poly, [[-0.015, -0.005], [0.013, -0.005], [0.011, -0.0215], [0.006, -0.0235], [-0.003, -0.019], [-0.015, -0.009]], 0.02, 0, { bev: 0.0012 }); // butée : face droite côté main, pente vers l'avant
+    cyl(t, AKMAT.steel, 0.0022, 0.03, 0, 0.002, 0.008, { axis: 'x', seg: 10 });            // vis transversale
+  });
+}
+const DRUN = {
+  none: { name: 'Garde-main inférieur en bois d’origine', desc: 'Garde-main AKM en bois, sans rail : la main d’appui le tient à plat.', stats: {} },
+  rail: Object.assign({}, AKUN.rail),
+  agrip: Object.assign({}, AKUN.agrip),
+  stop: {
+    name: 'Butée de main sur garde-main à rails', desc: 'Garde-main à rails et petite butée à l’avant du rail du dessous : la main d’appui pousse contre elle et ne glisse pas devant la bouche.',
+    stats: { recoilV: 0.93, recoil: 0.97, ads: 1.0 },
+    build(g, o) { const R = akLowerRail(g, o.spec); drHandStop(g, R); },
+  },
+  light: Object.assign({}, AKUN.light),
+  laser: Object.assign({}, AKUN.laser),
+};
+// appui de bras (« brace ») : aucun par défaut ; fixe sur le tourillon, ou repliable sur un adaptateur 1913.
+// Tenue choisie : appui calé à l'épaule comme une crosse courte (l'usage le plus courant). Volets en caoutchouc fendus au milieu, sangle dessous.
+// polygone (z, y) aux angles arrondis : r = rayon de l'arrondi, plafonné à 45 % des côtés voisins
+function drRound(pts, r, n = 4) {
+  const out = [], N = pts.length;
+  for (let i = 0; i < N; i++) {
+    const p = pts[i], a = pts[(i + N - 1) % N], c = pts[(i + 1) % N], rr = Array.isArray(r) ? r[i] : r;
+    const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lc = Math.hypot(c[0] - p[0], c[1] - p[1]), k = Math.min(rr, la * 0.45, lc * 0.45);
+    if (k < 1e-5) { out.push(p); continue; }
+    const p0 = [p[0] + (a[0] - p[0]) / la * k, p[1] + (a[1] - p[1]) / la * k], p1 = [p[0] + (c[0] - p[0]) / lc * k, p[1] + (c[1] - p[1]) / lc * k];
+    for (let j = 0; j <= n; j++) { const t = j / n, u = 1 - t; out.push([u * u * p0[0] + 2 * u * t * p[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * p[1] + t * t * p1[1]]); }
+  }
+  return out;
+}
+// matières des appuis : polymère et caoutchouc à grain (picots fins), sangle en nylon
+DRACO.braceMat = function () {
+  if (this._bm) return this._bm;
+  const nylon = new THREE.MeshStandardMaterial({ color: C(0x18191b), roughness: 0.92, metalness: 0 }); addGrain(nylon, 2600, 5, 0.25); nylon.userData.key = 'poly';
+  return (this._bm = { poly: MAT('poly'), rubber: MAT('rubber'), nylon });
+};
+// berceau : deux volets en arc autour de l'avant-bras (fente au milieu, sous l'arête du corps), sangle à boucle dessous
+function drCuff(t, z0, z1, yTop) {
+  const M = DRACO.braceMat(), R = 0.041, cy = yTop - R, gap = 0.16; // rayon intérieur environ 4 cm : avant-bras de 8 cm
+  const shell = (a0, a1, zA, zB, rO, rI) => { const m = akTube(t, M.rubber, rO, rI, zA, zB, a0, a1); m.position.y = cy; return m; };
+  [[-0.42, Math.PI / 2 - gap], [Math.PI / 2 + gap, Math.PI + 0.42]].forEach(([a0, a1]) => {
+    shell(a0, a1, z0 + 0.012, z1 - 0.004, R + 0.004, R);                      // volet
+    shell(a0, a1, z1 - 0.004, z1, R + 0.0032, R + 0.0008);                     // bord arrière adouci (appui sur l'épaule)
+    shell(a0, a1, z0 + 0.006, z0 + 0.012, R + 0.0032, R + 0.0008);             // bord avant adouci
+  });
+  [-1, 1].forEach((s) => { for (let k = 0; k < 4; k++) { const a = Math.PI / 2 + s * (0.55 + k * 0.42), m = akTube(t, M.poly, R + 0.0052, R + 0.0036, z0 + 0.018, z1 - 0.012, a - 0.05, a + 0.05); m.position.y = cy; } }); // nervures moulées
+  const st = akTube(t, M.nylon, R + 0.0052, R + 0.0036, z1 - 0.044, z1 - 0.018, Math.PI + 0.36, TAU - 0.36); st.position.y = cy - 0.002; // sangle sous l'avant-bras
+  rbox(t, M.poly, 0.006, 0.012, 0.03, 0.002, Math.cos(-0.36) * (R + 0.005), cy + Math.sin(-0.36) * (R + 0.005) - 0.002, z1 - 0.031); // boucle de la sangle, côté droit
+}
+const DRBRACE = {
+  none: { name: 'Sans appui (d’origine)', desc: 'Le Draco est livré sans crosse ni appui : la boîte de culasse s’arrête sur le tourillon arrière. Selon les lots, un anneau de bretelle y est soudé ou non (ici, présent). On le tient à deux mains devant le visage, coudes pliés, la bretelle tendue.', stats: {} },
+  sob: {
+    name: 'Appui de bras fixe sur le tourillon', desc: 'Appui en polymère de type SB Tactical SOB47, vissé dans le tourillon arrière, contre sa plaque. Ici calé à l’épaule comme une crosse courte : l’arme bouge et monte moins.',
+    stats: { sway: 0.72, recoilV: 0.86, recoil: 0.92, ads: 1.04 },
+    build(g) {
+      const M = DRACO.braceMat();
+      akMerge(g, (t) => {
+        prof(t, AKMAT.steel, drRound([[0.2168, 0.002], [0.236, 0.002], [0.236, -0.036], [0.2168, -0.036]], [0, 0.003, 0.003, 0]), 0.026, 0, { bev: 0.0012 }); // embase vissée dans le tourillon
+        // corps : arête qui descend du haut du tourillon vers le berceau, bords arrondis, allégement au milieu
+        const body = drRound([[0.234, 0.006], [0.27, 0.004], [0.318, -0.004], [0.396, -0.006], [0.402, -0.012], [0.396, -0.016], [0.33, -0.02], [0.29, -0.034], [0.25, -0.042], [0.234, -0.04]], [0.003, 0.02, 0.02, 0.004, 0.004, 0.004, 0.012, 0.012, 0.008, 0.003]);
+        prof(t, M.poly, body, 0.024, 0, { bev: 0.004, cs: 6, holes: [drRound([[0.252, -0.008], [0.29, -0.012], [0.272, -0.03], [0.256, -0.032]], 0.004).reverse()] });
+        drCuff(t, 0.31, 0.402, -0.004);
+        cyl(t, AKMAT.steel, 0.0026, 0.03, 0, -0.016, 0.224, { axis: 'x', seg: 12 });     // vis transversale
+      });
+    },
+  },
+  fold: {
+    name: 'Appui repliable sur adaptateur 1913', desc: 'Adaptateur à rail 1913 vissé sur le tourillon arrière, charnière repliable à gauche et appui à volets (type SB Tactical FS1913). Montré déplié et calé à l’épaule. Replié, l’arme est plus courte.',
+    stats: { sway: 0.76, recoilV: 0.88, recoil: 0.93, ads: 1.05 },
+    build(g) {
+      const M = DRACO.braceMat();
+      akMerge(g, (t) => {
+        prof(t, AKMAT.steel, drRound([[0.2168, 0.003], [0.24, 0.003], [0.24, -0.038], [0.2168, -0.038]], [0, 0.002, 0.002, 0]), 0.03, 0, { bev: 0.001 }); // adaptateur contre la plaque du tourillon
+        for (let i = 0; i < 4; i++) box(t, AKMAT.steel, 0.024, 0.0052, 0.0042, 0, -0.004 - i * 0.0094, 0.2425);             // dents du rail 1913 vertical
+        prof(t, AKMAT.alu, drRound([[0.2445, 0.003], [0.268, 0.003], [0.268, -0.037], [0.2445, -0.037]], 0.004), 0.03, 0, { bev: 0.0015 }); // charnière serrée sur le rail
+        cyl(t, AKMAT.steel, 0.0032, 0.044, -0.0165, -0.017, 0.262, { axis: 'y', seg: 12 });                                   // axe vertical à gauche
+        cyl(t, AKMAT.steel, 0.003, 0.006, 0.0165, -0.012, 0.254, { axis: 'x', seg: 12 });                                    // bouton de verrou
+        // bras de l'appui : profil effilé, deux allégements
+        const arm = drRound([[0.266, 0.003], [0.33, -0.003], [0.396, -0.006], [0.402, -0.012], [0.396, -0.016], [0.33, -0.022], [0.266, -0.036]], [0.003, 0.03, 0.004, 0.004, 0.004, 0.02, 0.003]);
+        prof(t, M.poly, arm, 0.022, 0, { bev: 0.0035, cs: 6, holes: [drRound([[0.276, -0.008], [0.3, -0.009], [0.3, -0.026], [0.276, -0.029]], 0.004).reverse(), drRound([[0.306, -0.009], [0.326, -0.01], [0.322, -0.02], [0.306, -0.024]], 0.003).reverse()] });
+        drCuff(t, 0.312, 0.402, -0.005);
+      });
+    },
+  },
+};
+const DRGRP = {
+  none: { name: 'Poignée polymère d’origine', desc: 'Poignée AK en polymère noir, celle du Draco livré.', stats: {} },
+  bakelite: Object.assign({}, AKGRP.bakelite, { desc: 'Poignée brun-rouge en résine, au profil de celle des AKM : une pièce courante sur les Draco.' }),
+  ergo: Object.assign({}, AKGRP.ergo),
+};
+const DROPT = { none: Object.assign({}, AKOPT.none, { desc: 'Hausse à curseur et guidon reculé juste devant le bloc d’emprunt des gaz : la ligne de mire est plus courte que sur le fusil.' }), reddot: AKOPT.reddot, holo: AKOPT.holo };
+Object.assign(ATT, { drOptic: DROPT, drMuzzle: DRMZ, drUnder: DRUN, drBrace: DRBRACE, drGrip: DRGRP });
+
+/* ============================================================
+   PRÉPARATION DE LA FICHE
+   ============================================================ */
+(() => {
+  const s0 = AKF.setup;
+  AKF.setup = function (sp) {
+    if (!sp || sp.id !== DRACO.id || AKF.is(sp) || !sp.hd) return s0.apply(this, arguments);
+    const dz = DRACO.cut(sp); if (dz == null) return sp;
+    sp.muzzle = [0, 0, -0.4129 + dz];                  // provisoire : même repère que l'AK-47 pour la découpe de la carcasse (bec près de la bouche)
+    const r = s0.apply(this, arguments); if (!AKF.is(sp)) return r;
+    const A = AKF.A[sp.id];
+    sp.muzzle = [0, 0, A.thread - DRACO.NUT];         // bouche nue = avant de l'écrou de protection
+    // carcasse : pas de rail latéral sur le Draco ; plaque arrière et anneau de bretelle
+    const fr = sp.parts.find((p) => p.id === 'frame');
+    if (fr && !fr._draco) {
+      const b0 = fr.build; fr._draco = true;
+      fr.build = function (g, ctx) { b0.call(this, g, ctx); g.children.filter((c) => c.name === 'akSideRail').forEach((c) => g.remove(c)); DRACO.rear(g); };
+    }
+    // chargeurs : polymère noir 30 coups (livré), acier 30, RPK 40, tambour 75
+    sp.mags = {
+      poly: { name: 'Chargeur polymère 30 coups', cap: 30, desc: 'Chargeur AK en polymère noir, du type livré avec le Draco : léger, lèvres renforcées.', stats: {} },
+      std: { name: 'Chargeur acier 30 coups', cap: 30, desc: 'Chargeur AK courbe en tôle d’acier emboutie : plus lourd, très solide.', stats: { ads: 1.02 } },
+      ext: { name: 'Chargeur 40 coups', cap: 40, desc: 'Chargeur du RPK, qui prolonge la courbe : il dépasse nettement sous l’arme.', stats: { ads: 1.06, sway: 1.04 } },
+      drum: { name: 'Tambour 75 coups', cap: 75, desc: 'Tambour du RPK : très lourd sous une arme de 2,5 kg, il fait basculer l’ensemble vers l’avant.', stats: { ads: 1.18, sway: 1.15 } },
+    };
+    const S = sp.slots, N = {};
+    N.optic = Object.assign({}, S.optic, { cat: 'drOptic', opts: ['none', 'reddot', 'holo'] });
+    N.muzzle = Object.assign({}, S.muzzle, { cat: 'drMuzzle', def: 'nut', opts: ['nut', 'slant', 'brake', 'flash', 'linear', 'supp', 'suppS'] });
+    N.under = Object.assign({}, S.under, { cat: 'drUnder', opts: ['none', 'rail', 'agrip', 'stop', 'light', 'laser'] });
+    N.mag = { opts: Object.keys(sp.mags) };
+    N.stockR = Object.assign({}, S.stockR, { cat: 'drBrace', ex: [0, 0, 0.12], opts: ['none', 'sob', 'fold'] });
+    N.pgripR = Object.assign({}, S.pgripR, { cat: 'drGrip', opts: ['none', 'bakelite', 'ergo'] });
+    if (S.charge) N.charge = S.charge;
+    if (S.trig) N.trig = S.trig;
+    Object.defineProperty(N, '_ext', { value: true, enumerable: false });
+    sp.slots = N;
+    sp.length = 0.546; sp.weight = 2.5;
+    sp.stripSteps = ['Retire le chargeur', 'Culasse ouverte, chambre vide', 'Appuie sur le bouton et soulève le couvre-culasse', 'Sors le ressort récupérateur', 'Tire le porte-culasse, sors la culasse', 'Accessoire de bouche ajouté : dévisse-le (filet à gauche) ; l’écrou d’origine, soudé, reste en place'];
+    return r;
+  };
+})();
+
+/* chargeur polymère : noir sur le Draco */
+(() => {
+  const b0 = AKMagB.build, p0 = AKMagB.polymer;
+  AKMagB.build = function (g, sp) { this._dr = sp && sp.id === DRACO.id; try { return b0.apply(this, arguments); } finally { this._dr = false; } };
+  AKMagB.polymer = function (h, black) { return p0.call(this, h, black || this._dr); };
+})();
+
+/* statistiques : catalogues du Draco, flamme et souffle du canon court */
+(() => {
+  const cs0 = computeStats;
+  computeStats = function (spec, L) {
+    const o = cs0(spec, L); if (!DRACO.isS(spec) || !L) return o;
+    const op = DROPT[L.optic]; o.optic = op && L.optic !== 'none' ? op : null;
+    const un = DRUN[L.under]; o.under = un && L.under !== 'none' ? un : null; o.rest = false;
+    const mz = DRMZ[L.muzzle] || DRMZ.nut, A = AKF.A[spec.id];
+    o.suppressed = !!mz.suppressor;
+    o.muzzleExtra = A ? Math.max(0, spec.muzzle[2] - (A.thread - (mz.len || 0))) : 0;
+    o.flash *= DRACO.base.flash; o.noise *= DRACO.base.noise;
+    return o;
+  };
+})();
+
+/* pièces d'origine : bec du modèle toujours masqué (il devient un accessoire), anneau de bretelle, poignée polymère noire */
+DRACO.polyMats = new Map();
+DRACO.blackPoly = function (orig) {
+  let m = this.polyMats.get(orig); if (m) return m;
+  m = orig.clone(); m.map = null; m.color = C(0x1b1c1e); m.roughness = 0.72; m.metalness = 0.03; m.userData = Object.assign({}, orig.userData); m.needsUpdate = true;
+  this.polyMats.set(orig, m); return m;
+};
+(() => {
+  const y0 = AKF.sync;
+  AKF.sync = function (gm) {
+    const r = y0.apply(this, arguments);
+    if (!DRACO.isS(gm.spec) || !gm.L || !gm.parts.frame) return r;
+    const L = gm.L, fr = gm.parts.frame.g, P = L.paint || {}, painted = !!(P.frame || P['*']);
+    (fr.userData.akMeshes || []).forEach((m) => {
+      const k = m.userData.akGroup;
+      if (k === 'brake' || k === 'stock') m.visible = false;
+      if (k === 'grip' && L.pgripR === 'none') {
+        const want = DRACO.blackPoly(m.userData.akOrig || m.userData.origMat);
+        if (m.userData.origMat !== want) { m.userData.origMat = want; m.userData.paintMat = null; if (!painted) m.material = want; }
+      }
+    });
+    const sl = fr.getObjectByName('dracoSling'); if (sl) sl.visible = !L.stockR || L.stockR === 'none';
+    gm._akKey = AKF.key(L);
+    return r;
+  };
+})();
+
+/* ============================================================
+   ATELIER : libellés
+   ============================================================ */
+(() => {
+  const LAB = { optic: 'Optique (rail de tube à gaz)', muzzle: 'Bouche (filetage 14×1 à gauche)', under: 'Garde-main inférieur', mag: 'Chargeur', stockR: 'Appui de bras', pgripR: 'Poignée pistolet', charge: 'Levier d’armement', trig: 'Détente' };
+  const rs0 = Shop.renderSide;
+  Shop.renderSide = function () {
+    const r = rs0.apply(this, arguments);
+    if (this.tab === 'mods' && this.spec && DRACO.isS(this.spec)) document.querySelectorAll('#sSide .grp').forEach((el) => { const n = el.nextElementSibling, s = n && n.dataset && n.dataset.slot; if (s && LAB[s]) el.textContent = LAB[s]; });
+    // fiche : pas d'année d'origine sourcée, on n'affiche que le pays (sans virgule pendante)
+    if (this.tab === 'info' && this.spec && DRACO.isS(this.spec) && !this.spec.year) document.querySelectorAll('#sSide .kv b').forEach((b) => { if (/,\s*$/.test(b.textContent)) b.textContent = b.textContent.replace(/,\s*$/, ''); });
+    return r;
+  };
+  // écrou d'origine soudé par points : pièce fixe à l'atelier (un accessoire ajouté, lui, se dévisse)
+  const ma0 = GunModel.prototype._makeAtt;
+  GunModel.prototype._makeAtt = function (slot, sd, opt, optId) {
+    const p = ma0.apply(this, arguments);
+    if (slot === 'muzzle' && optId === 'nut' && DRACO.isS(this.spec) && p && p.def) p.def.root = true;
+    return p;
+  };
+})();
+
+/* ============================================================
+   STAND : prise à deux mains (ou appui à l'épaule), sélecteur sur « feu », tir depuis la vraie bouche, son plus fort
+   ============================================================ */
+(() => {
+  // main d'appui : derrière la butée quand elle est montée
+  const fh0 = AKF.fitHands;
+  AKF.fitHands = function (w) {
+    const r = fh0.apply(this, arguments);
+    if (!DRACO.isW(w)) return r;
+    if (w.L.under === 'stop') { const H = w.spec.hands; w.spec = Object.assign({}, w.spec, { hands: Object.assign({}, H, { l: { p: [-0.0665, -0.046, -0.131], r: [0, -1.5708, 3.1416], pose: 'lfore' } }) }); }
+    if (w.L.stockR && w.L.stockR !== 'none') w.spec = Object.assign({}, w.spec, { eyeDist: DRACO.braceHold }); // appui calé à l'épaule : l'arme vient contre la joue, coude de tir habituel
+    return r;
+  };
+  // levier : un Draco civil n'a que sûreté (haut) et coup par coup (tout en bas)
+  const ss0 = Game.selSetup;
+  Game.selSetup = function (w) {
+    if (!DRACO.isW(w) || w._sel !== undefined || w.modes.length > 1) return ss0.apply(this, arguments);
+    const m = w.modes; w.modes = ['semi', 'auto'];
+    try { return ss0.apply(this, arguments); } finally { w.modes = m; }
+  };
+  const fm0 = Game.fireMode;
+  Game.fireMode = function () {
+    const w = this.weapon;
+    if (DRACO.isW(w) && w.modes.length < 2) { this.toast('Coup par coup seulement : ce pistolet est semi-automatique'); return; }
+    return fm0.apply(this, arguments);
+  };
+  // balle tirée depuis la bouche réelle (écrou, bec, frein, silencieux…), vers le même point de visée
+  const sh0 = Game.shoot;
+  Game.shoot = function (w) {
+    if (!DRACO.isW(w) || !this.world || !this.vmGun) return sh0.apply(this, arguments);
+    const world = this.world, had = Object.prototype.hasOwnProperty.call(world, 'fire'), f0 = world.fire, G = this;
+    world.fire = function (origin, dir, ammo, o) {
+      try {
+        G.vmGun.updateMatrixWorld(true); G.cam.updateMatrixWorld();
+        const mp = G.cam.localToWorld(G.vmGun.localToWorld(w.muzzleLocal())), zero = w.L.zero || w.spec.zero || 25;
+        const tgt = origin.clone().addScaledVector(dir, zero), nd = tgt.sub(mp).normalize();
+        if (isFinite(nd.x) && isFinite(mp.x)) { origin = mp; dir = nd; }
+      } catch (e) { /* repère indisponible : tir depuis l'œil */ }
+      return f0.call(this, origin, dir, ammo, o);
+    };
+    w._drShot = true;
+    try { return sh0.apply(this, arguments); } finally { if (had) world.fire = f0; else delete world.fire; w._drShot = false; }
+  };
+  // départ plus fort qu'avec le canon long (souffle du canon court), sauf avec silencieux
+  const sf0 = SFX.shot;
+  SFX.shot = function (kind, o) {
+    const w = Game.weapon;
+    if (DRACO.isW(w) && w._drShot && o && !o.suppressed) o = Object.assign({}, o, { vol: (o.vol ?? 1) * clamp(w.st.noise, 0.5, 1.6) });
+    return sf0.call(this, kind, o);
+  };
+})();
+
+/* ============================================================
    V21 : nouvelles armes et leurs options (réglages propres à chaque arme ajoutée).
    Les modèles sont décrits dans tools/extra_weapons.json et assets/manifest.json.
    Desert Eagle Mark XIX (.50 AE), IMI Uzi, HK416 A7, fusil juxtaposé à canons courts, SKS.
@@ -12380,7 +13202,7 @@ SEL.hk416 = { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 0.785 
    Sources : notes « Réalisme sonore des jeux vidéo » (son_armes_jeux, impacts_acoustique_jeux, web_audio_ressources) et rapport
    « Son et physique des tirs réalistes ». Les valeurs marquées « réglage » se règlent à l'oreille ; ce ne sont pas des mesures. */
 const SON = (() => {
-  const S = { version: 22, journal: [], core: {} };
+  const S = { version: 22, journal: [], core: {}, stats: { shots: 0, late: 0, lateMs: 0, maxLateMs: 0, kept: 0, cutMs: 0, shotMs: 0, maxShotMs: 0, envBuilds: 0, envMs: 0, maxEnvMs: 0 } };
   const dbl = (d) => Math.pow(10, d / 20);
 
   /* ---------- 1. Données ----------
@@ -12431,6 +13253,7 @@ const SON = (() => {
      l'écart entre « aucune » et le casque est ramené vers 2,3 dB pour chaque enregistrement. [plein air, salle] en dB. */
   const EAR_TRIM = { g17: [0.9, 0.5], tec9: [0.8, 0.8], m1911: [-1.2, -1.4], mp5: [-0.5, -1.1], son357: [0, 0.7], m4a1: [0.3, -0.3], ak47: [1.3, 2.1], rem700: [-0.4, -0.4], rem870: [-1, -1.4], saiga12: [-0.2, -0.6] };
   S.EARS = EARS; S.CAL = CAL; S.VOICE = VOICE; S.EAR_TRIM = EAR_TRIM;
+  const LIFT = 6; S.LIFT = LIFT;   // dB, tirs sans silencieux (voir S.shot)
   const GUN = dbl(-1.5);   // niveau de référence d'un départ (énergie des 10 premières ms) : réglage de mix
   const PUNCH = 0.45, MECH = dbl(-36), TAILK = 0.62, KAPPA = 0.6;
   if (DEFAULTS.ears === undefined) DEFAULTS.ears = 'passif';
@@ -12681,7 +13504,13 @@ const SON = (() => {
     if (o.len != null) until = Math.min(until, from + o.len * rate);
     let when = o.when ?? c.currentTime;
     if (o.hitAt != null) when = o.hitAt - ((o.at === 'on' ? e.on : e.pk) - from) / rate;
-    if (when < c.currentTime) { from += (c.currentTime - when) * rate; when = c.currentTime; }
+    if (when < c.currentTime) {
+      // l'horloge audio a déjà dépassé l'instant visé (sur iPhone elle avance par paliers de 10 à 20 ms quand le processeur est pris) :
+      // les couches du tir (o.keep) sont jouées en retard, jamais amputées de leur début, qui porte la frappe ; les bruitages calés
+      // sur une image (butée) gardent le rattrapage
+      const late = c.currentTime - when, st = S.stats; st.late++; st.lateMs += late * 1000; st.maxLateMs = Math.max(st.maxLateMs, late * 1000);
+      if (o.keep) { st.kept++; when = c.currentTime + 0.0005; } else { st.cutMs += late * 1000; from += late * rate; when = c.currentTime; }
+    }
     if (until - from < 0.002) return null;
     const src = c.createBufferSource(); src.buffer = e.b; src.playbackRate.value = rate;
     let node = src;
@@ -13020,13 +13849,15 @@ const SON = (() => {
   /* eng : moteur (direct ou hors ligne) ; kind : calibre ; o : { suppressed, sub, at (instant), vol, env } ; W : arme (S.winfo) */
   S.shot = (eng, kind, o = {}, W = S.winfo(typeof Game !== 'undefined' && Game.active ? Game.weapon : null)) => {
     if (!eng) return null;
-    const c = eng.ctx, t = o.at ?? c.currentTime + 0.004;
+    const c = eng.ctx, t = o.at ?? c.currentTime + 0.008;
     const calK = CAL[kind] ? kind : '9x19', cal = CAL[calK], spec = W.spec || {};
     const voice = S.voiceOf(W, calK), snapKey = voice + ':snap';
     const supp = !!o.suppressed, dev = supp ? (SUPP[W.muzzle] != null ? W.muzzle : 'supp') : W.muzzle;
     const sub = !!(o.sub || (W.ammo && W.ammo.sub)) || calK === '.45';
     const crack = sub ? 0 : cal.crack;
-    const base = cal.loud + (DEVICE[dev] || 0) + (W.ammo && AMMO_DB[W.ammo.id] || 0);
+    // tir nu relevé de LIFT dB (05/12) : la chaîne enregistrée jouait 5 dB sous le son de secours et sous l'ancien moteur (niveau moyen sur 150 ms -20 dB contre -15 dB),
+    // William entendait « le bon tir puis un son moins fort ». Le tir au silencieux garde son niveau : l'écart entre les deux reste réel.
+    const base = cal.loud + (DEVICE[dev] || 0) + (W.ammo && AMMO_DB[W.ammo.id] || 0) + (supp ? 0 : LIFT);
     const indoor = o.env ? o.env === 'indoor' : (typeof Game !== 'undefined' && Game.active && Game.world ? Game.world.kind === 'indoor' : true);
     const ears = eng.ears, trim = ears !== 'aucune' && EAR_TRIM[voice] ? EAR_TRIM[voice][indoor ? 1 : 0] : 0;
     const loud = base + trim + (o.fixed ? 0 : Math.random() * 2 - 1); // ±1 dB d'un tir à l'autre
@@ -13053,7 +13884,7 @@ const SON = (() => {
     const norm = e ? GUN / Math.max(1e-4, e.e) : GUN / 0.15;
     const vol = o.vol ?? 1, gSnap = norm * dbl(loud + hi) * vol;
     // 1. départ proche (vrai enregistrement), envoyé aussi dans la réponse du lieu
-    const okSnap = SFX.sample(snapKey, { son: { eng, vi, at: 'on', hitAt: t, pre: 0.0006, rate, gain: gSnap, filters: eqF, send: 1, cat: 'gun', cap: 10 }, vol: 0.9 * vol, rate, rev: 0.05 });
+    const okSnap = SFX.sample(snapKey, { son: { eng, vi, at: 'on', hitAt: t, pre: 0.0006, rate, gain: gSnap, filters: eqF, send: 1, cat: 'gun', cap: 10, keep: true }, vol: 0.9 * vol, rate, rev: 0.05 });
     const fallback = !e && !okSnap;
     eng.fedIR(t + 0.1);
     if (fallback && eng.live && SFX.baseShot) SFX.baseShot(kind, o);
@@ -13062,7 +13893,7 @@ const SON = (() => {
     playBuf(eng, pb[o.fixed ? (o.vi || 0) % pb.length : (Math.random() * pb.length) | 0], { when: t + 0.0015, gain: GUN / 0.15 * PUNCH * cal.punch * dbl(loud + (supp ? low : 0)) * vol, rate: 1 + (o.fixed ? 0 : (Math.random() * 2 - 1) * 0.02), cap: 8 });
     // 3. queue enregistrée en plein air (FFSL : écho du terrain + forêt, OpenAIR CC BY 4.0) sans son début (déjà donné par le départ)
     if (!indoor && S.has(voice + ':open')) {
-      S.play(eng, voice + ':open', { from: 0.06, when: t + 0.06 / rate, rate, gain: norm * dbl(loud + hi) * TAILK * vol, fadeIn: 0.03, fadeOut: 0.25, filters: [['lowshelf', 180, null, -9]].concat(suppF), bus: eng.tail, cat: 'tail', cap: 3 });
+      S.play(eng, voice + ':open', { from: 0.06, when: t + 0.06 / rate, rate, gain: norm * dbl(loud + hi) * TAILK * vol, fadeIn: 0.03, fadeOut: 0.25, filters: [['lowshelf', 180, null, -9]].concat(suppF), bus: eng.tail, cat: 'tail', cap: 3, keep: true });
     }
     // 4. mécanique : percuteur ou chien, culasse qui touche l'arrière puis revient en batterie à l'image près
     const fid = foleyId(W), act = spec.action || 'semi', ads = W.ads > 0.6 && spec.cat !== 'Pistolet' && spec.cat !== 'Revolver' ? dbl(2) : 1;
@@ -13076,7 +13907,7 @@ const SON = (() => {
       // gaz qui sortent par la fenêtre d'éjection : oreille droite seulement -10 à -18 dB (Lobarinas 2016, cité par Murphy 2018)
       if (supp && e) {
         const port = spec.cat === 'Pistolet' ? -18 : -12; // arme d'épaule : la réduction à l'oreille droite reste dans 10-18 dB
-        S.play(eng, snapKey, { vi, at: 'on', hitAt: t + 0.0008, rate, gain: norm * dbl(loud + port * SQZ) * vol, filters: [['bandpass', 2300, 0.8]], pan: 0.65, len: 0.03, send: 0.4, cat: 'mech', cap: 6 });
+        S.play(eng, snapKey, { vi, at: 'on', hitAt: t + 0.0008, rate, gain: norm * dbl(loud + port * SQZ) * vol, filters: [['bandpass', 2300, 0.8]], pan: 0.65, len: 0.03, send: 0.4, cat: 'mech', cap: 6, keep: true });
       }
     } else {
       const dry = S.has(fid + ':dry') ? fid + ':dry' : S.has('dry_fire') ? 'dry_fire' : null;
@@ -13098,11 +13929,14 @@ const SON = (() => {
     const eng = S.live; if (!eng || !SFX.running()) return;
     const G = typeof Game !== 'undefined' ? Game : null, W = S.winfo(G && G.active ? G.weapon : null);
     // la réponse du lieu suit le tireur (préparée à l'avance, voir S.prepEnv) ; à l'atelier, petite pièce
+    const st = S.stats, t0 = performance.now(), n0 = eng.irN || 0;
     try {
       if (G && G.active && G.world && G.cam) S.envFor(eng, G.world, S.place(G, W.spec), W.spec);
       else S.workshopIR(eng);
     } catch (e) { console.warn('son : acoustique', e); }
+    const t1 = performance.now(); if ((eng.irN || 0) !== n0) { st.envBuilds++; st.envMs += t1 - t0; st.maxEnvMs = Math.max(st.maxEnvMs, t1 - t0); }
     const r = S.shot(eng, kind, o, W);
+    const t2 = performance.now(); st.shots++; st.shotMs += t2 - t1; st.maxShotMs = Math.max(st.maxShotMs, t2 - t1);
     if (r && !S.has(r.voice + ':snap') && r.voice !== 'son357' && (Assets.manifest.sprites || {})[r.voice]) Assets.loadSprite(r.voice); // atelier : planche chargée pour le tir suivant
     if (G && G.weapon) G.weapon.lastReport = eng.ctx.currentTime;
     return r;
@@ -13395,6 +14229,59 @@ const SON = (() => {
     };
   })();
 
+  /* ---------- 10a. Diagnostic sur l'appareil ----------
+     Bouton des réglages : tire 8 coups à 0,8 s d'écart, capte la sortie audio, et affiche le niveau de chaque tir, les retards de
+     l'horloge audio, le coût d'un tir et la fluidité de l'image, pour savoir ce que fait vraiment le téléphone. */
+  S.diag = async (box) => {
+    const eng = S.live; if (!eng) { box.textContent = 'Son indisponible : touche l\'écran puis relance.'; return; }
+    const ctx = eng.ctx; try { await ctx.resume(); } catch (e) { /* refusé */ }
+    const G = typeof Game !== 'undefined' ? Game : null, kind = (G && G.active && G.weapon && G.weapon.spec && CAL[G.weapon.spec.ammo] && G.weapon.spec.ammo) || '9x19';
+    const rec = [[], []]; let on = false, raf = true, last = performance.now(), ticks = 0;
+    const sp = ctx.createScriptProcessor(1024, 2, 2);
+    sp.onaudioprocess = (e) => { if (on) { ticks++; for (let c = 0; c < 2; c++) rec[c].push(new Float32Array(e.inputBuffer.getChannelData(c))); } for (let c = 0; c < 2; c++) e.outputBuffer.getChannelData(c).fill(0); };
+    eng.out.connect(sp); sp.connect(ctx.destination);
+    const frames = []; const loop = (t) => { frames.push(t - last); last = t; if (raf) requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+    const s0 = Object.assign({}, S.stats), N = 8, GAP = 800, marks = [], c0 = ctx.currentTime;
+    box.textContent = 'Mesure en cours : 8 tirs, environ 8 secondes. Ne touche à rien.';
+    on = true;
+    for (let i = 0; i < N; i++) { marks.push(ctx.currentTime - c0); SFX.shot(kind, {}); await new Promise((r) => setTimeout(r, GAP)); }
+    await new Promise((r) => setTimeout(r, 700)); on = false; raf = false;
+    try { eng.out.disconnect(sp); sp.disconnect(); } catch (e) { /* déjà */ }
+    const sr = ctx.sampleRate, n = rec[0].reduce((a, c) => a + c.length, 0), d = new Float32Array(n); let o = 0; for (const x of rec[0]) { d.set(x, o); o += x.length; }
+    const win = (t0, t1, hp) => { const i0 = Math.max(0, Math.round(t0 * sr)), i1 = Math.min(n, Math.round(t1 * sr)), al = Math.exp(-2 * Math.PI * 2000 / sr); let lp = 0, e = 0, pk = 0; for (let i = i0; i < i1; i++) { lp = al * lp + (1 - al) * d[i]; const v = hp ? d[i] - lp : d[i]; e += v * v; pk = Math.max(pk, Math.abs(d[i])); } return { rms: 10 * Math.log10(e / Math.max(1, i1 - i0) + 1e-20), pk: 20 * Math.log10(pk + 1e-9) }; };
+    const f1 = (x) => (Math.round(x * 10) / 10).toFixed(1), pad = (x, k) => String(x).padStart(k);
+    const st = S.stats, dlt = (k) => st[k] - s0[k];
+    const fr = frames.slice(2), fm = fr.length ? fr.reduce((a, c) => a + c, 0) / fr.length : 0, fmax = fr.length ? Math.max(...fr) : 0, slow = fr.filter((x) => x > 40).length;
+    const rows = marks.map((m, i) => { const a = win(m + 0.002, m + 0.15, false), h = win(m + 0.002, m + 0.15, true), q = win(m + 0.15, m + 0.6, false); return pad(i + 1, 2) + pad(f1(a.rms), 8) + pad(f1(a.pk), 8) + pad(f1(h.rms), 8) + pad(f1(q.rms), 8); });
+    const lv = marks.map((m) => win(m + 0.002, m + 0.15, false).rms), lmax = Math.max(...lv), lmin = Math.min(...lv);
+    box.textContent = ['DIAGNOSTIC DU SON (son v' + S.version + ')', (navigator.userAgent.match(/(iPhone|iPad|Android|Macintosh|Windows)[^)]*/) || [''])[0].slice(0, 46),
+      'moteur : ' + ctx.state + ', ' + sr + ' Hz, latence ' + f1((ctx.baseLatency || 0) * 1000) + ' ms, sortie ' + f1((ctx.outputLatency || 0) * 1000) + ' ms',
+      'capture : ' + ticks + ' blocs, ' + f1(n / sr) + ' s (attendu ' + f1(N * GAP / 1000 + 0.7) + ' s)',
+      'image : moyenne ' + f1(fm) + ' ms, pire ' + f1(fmax) + ' ms, ' + slow + ' images > 40 ms',
+      'tirs : ' + dlt('shots') + ' (' + kind + ') | en retard : ' + dlt('late') + ', gardés ' + dlt('kept') + ', début coupé ' + f1(dlt('cutMs')) + ' ms | retard max ' + f1(st.maxLateMs) + ' ms',
+      'coût d\'un tir : moyen ' + f1(dlt('shotMs') / Math.max(1, dlt('shots'))) + ' ms, max ' + f1(st.maxShotMs) + ' ms | lieu recalculé ' + dlt('envBuilds') + ' fois, max ' + f1(st.maxEnvMs) + ' ms',
+      'écart de niveau entre tirs : ' + f1(lmax - lmin) + ' dB',
+      ' #   niveau   crête   aigus  queue', ...rows, '(niveau, crête, aigus > 2 kHz, queue : dB, plus petit = plus faible)'].join('\n');
+  };
+
+  /* ---------- 9a. Planches du bon calibre prêtes avant le premier tir ----------
+     Tant qu'une planche n'est pas décodée, le tir part en synthèse de secours (moins d'aigus, crête plus basse), puis le jeu bascule
+     sur l'enregistrement : le premier tir sonne autrement que les suivants. L'interface attend donc ces planches derrière l'écran de
+     chargement. Sur téléphone le décodage prend plus longtemps : c'est là que la différence s'entend. */
+  S._pre = {};
+  const spriteIds = (id) => {
+    const spec = WEAPONS[id], v = VOICE[id] || (spec && VOICE[spec.sprite]), sp = (Assets.manifest && Assets.manifest.sprites) || {};
+    return [v, spec && spec.sprite].filter((x, i, a) => x && x !== 'son357' && a.indexOf(x) === i && sp[x]);
+  };
+  const noWait = /[?&]nosonwait\b/.test(location.search); // tests : démarrer tout de suite, sans attendre les planches
+  S.spritesPending = (id) => !!id && !noWait && !S._pre[id] && SFX.ready() && spriteIds(id).some((x) => Assets.sprites[x] !== 'ok' && Assets.sprites[x] !== null);
+  S.preloadSprites = async (id) => {
+    if (!id || !SFX.ready()) return;
+    const one = async (x) => { await Assets.loadSprite(x); for (let i = 0; i < 120 && Assets.sprites[x] === 'loading'; i++) await new Promise((r) => setTimeout(r, 100)); };
+    await Promise.race([Promise.all([S.loadAssets(), ...spriteIds(id).map(one)]), new Promise((r) => setTimeout(r, 12000))]);
+    S._pre[id] = true; // une seule attente par arme, même si une planche échoue : jamais de boucle
+  };
+
   /* ---------- 10. Réglages : protection auditive ---------- */
   S.uiInto = (el) => {
     if (!el || el.querySelector('#earSeg')) return;
@@ -13407,6 +14294,11 @@ const SON = (() => {
     const hint = div.querySelector('#earHint');
     const say = (k) => { hint.textContent = { aucune: 'Sans protection : détonations brutes ; en salle, les oreilles sifflent un instant.', passif: 'Obligatoire sur un vrai stand : aigus étouffés, détonations moins fortes.', electronique: 'Coupe les détonations et amplifie les sons faibles (douilles, pas, stand).' }[k]; };
     say(cur);
+    // diagnostic de l'appareil : mesure réelle des tirs, pour m'envoyer une capture
+    const db = document.createElement('div'); db.className = 'rg';
+    db.innerHTML = '<button id="sonDiagBtn" style="padding:7px 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:inherit;font-weight:700;font-size:12px">Diagnostic du son</button><pre id="sonDiagOut" style="margin:6px 0 0;font:10.5px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;color:var(--mut);max-height:42vh;overflow:auto;user-select:text"></pre>';
+    div.after(db);
+    db.querySelector('#sonDiagBtn').addEventListener('click', () => { const out = db.querySelector('#sonDiagOut'); S.diag(out).catch((e) => { out.textContent = 'Erreur du diagnostic : ' + (e && e.message); }); });
     div.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-ears]'); if (!b) return;
       S.setEars(b.dataset.ears); div.querySelectorAll('[data-ears]').forEach((x) => x.classList.toggle('on', x === b)); say(settings.ears);
@@ -13660,8 +14552,9 @@ const App = {
   },
   go(screen, p = {}) {
     const wid = p.weapon || (screen === 'shop' || screen === 'range' ? this.ctx && this.ctx.weapon : null);
-    if ((screen === 'shop' || screen === 'range') && wid && Assets.needs(wid)) {
-      this.loading(true); Assets.ensureWeapon(wid).then(() => { this.loading(false); this.go(screen, p); }); return;
+    const sonWait = (screen === 'shop' || screen === 'range') && wid && typeof SON !== 'undefined' && SON.spritesPending(wid); // planche audio du calibre pas encore décodée
+    if ((screen === 'shop' || screen === 'range') && wid && (Assets.needs(wid) || sonWait)) {
+      this.loading(true); Assets.ensureWeapon(wid).then(() => (typeof SON !== 'undefined' ? SON.preloadSprites(wid) : 0)).then(() => { this.loading(false); this.go(screen, p); }); return;
     }
     if (wid) store.set('lastWeapon', wid);
     SFX.ui(760);
@@ -13786,7 +14679,7 @@ const App = {
     };
   },
   openSwap() { this.paused = true; const S = $('#screens'); S.className = 's-arsenal swap'; document.body.dataset.screen = 'arsenal'; this.arsenal(S, { for: 'swap' }); },
-  closeSwap(id) { const done = () => { this.loading(false); this.paused = false; $('#screens').innerHTML = ''; $('#screens').className = ''; document.body.dataset.screen = 'range'; Shop.active = false; if (id && id !== Game.weaponId) Game.setWeapon(id); }; if (id && Assets.needs(id)) { this.loading(true); Assets.ensureWeapon(id).then(done); } else done(); },
+  closeSwap(id) { const done = () => { this.loading(false); this.paused = false; $('#screens').innerHTML = ''; $('#screens').className = ''; document.body.dataset.screen = 'range'; Shop.active = false; if (id && id !== Game.weaponId) Game.setWeapon(id); }; if (id && (Assets.needs(id) || (typeof SON !== 'undefined' && SON.spritesPending(id)))) { this.loading(true); Assets.ensureWeapon(id).then(() => (typeof SON !== 'undefined' ? SON.preloadSprites(id) : 0)).then(done); } else done(); },
   settingsOverlay() {
     const P = $('#pause'); P.hidden = false; const b = document.createElement('div'); b.className = 'pbox wide'; P.innerHTML = ''; P.appendChild(b); this.settingsInto(b, () => { this.pause(true); });
   },
