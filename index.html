@@ -6899,6 +6899,8 @@ class Weapon {
   }
   tryShoot(G) {
     const sp = this.spec;
+    /* en course le canon est baissé : on ne tire pas tant que l'arme n'est pas relevée (la balle ne doit jamais partir tout droit devant alors que le canon pointe vers le sol) */
+    if (G.sprinting || (G.lowA || 0) > 0.28) { this.pending = false; this.burstLeft = 0; const nw = performance.now(); if (!G._lowToast || nw - G._lowToast > 1500) { G._lowToast = nw; G.toast('Arme baissée : arrête de courir pour la relever et tirer', 1400); } return; }
     const can = this.model.canFire();
     if (!can.ok) { G.toast('Arme incomplète : ' + can.why); this.pending = false; this.burstLeft = 0; return; }
     const hasRound = sp.action === 'revolver' ? this.ammo > 0 : this.chamber;
