@@ -393,6 +393,800 @@
      ]
     ]
    }
+  },
+  "fppq": {
+   "file": "audio/son/son_f_ppq.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.384
+     ],
+     [
+      0.534,
+      0.432
+     ],
+     [
+      1.116,
+      0.324
+     ]
+    ],
+    "mag_out": [
+     [
+      1.59,
+      0.34
+     ],
+     [
+      2.08,
+      0.34
+     ],
+     [
+      2.57,
+      0.34
+     ]
+    ],
+    "charge": [
+     [
+      3.06,
+      0.354
+     ],
+     [
+      3.564,
+      0.372
+     ],
+     [
+      4.086,
+      0.21
+     ],
+     [
+      4.446,
+      0.312
+     ]
+    ],
+    "bolt_release": [
+     [
+      4.908,
+      0.208
+     ],
+     [
+      5.266,
+      0.206
+     ],
+     [
+      5.622,
+      0.2
+     ],
+     [
+      5.972,
+      0.206
+     ]
+    ],
+    "dry": [
+     [
+      6.328,
+      0.188
+     ],
+     [
+      6.666,
+      0.188
+     ],
+     [
+      7.004,
+      0.188
+     ],
+     [
+      7.342,
+      0.188
+     ]
+    ]
+   }
+  },
+  "f1911": {
+   "file": "audio/son/son_f_1911.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.352
+     ],
+     [
+      0.502,
+      0.35
+     ],
+     [
+      1.002,
+      0.396
+     ],
+     [
+      1.548,
+      0.384
+     ]
+    ],
+    "mag_out": [
+     [
+      2.082,
+      0.34
+     ],
+     [
+      2.572,
+      0.448
+     ]
+    ],
+    "charge": [
+     [
+      3.17,
+      0.406
+     ],
+     [
+      3.726,
+      0.39
+     ],
+     [
+      4.266,
+      0.36
+     ]
+    ],
+    "bolt_release": [
+     [
+      4.776,
+      0.228
+     ],
+     [
+      5.154,
+      0.212
+     ],
+     [
+      5.516,
+      0.222
+     ]
+    ],
+    "dry": [
+     [
+      5.888,
+      0.18
+     ]
+    ]
+   }
+  },
+  "fm45": {
+   "file": "audio/son/son_f_m45.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.32
+     ],
+     [
+      0.47,
+      0.32
+     ]
+    ],
+    "mag_out": [
+     [
+      0.94,
+      0.34
+     ],
+     [
+      1.43,
+      0.34
+     ]
+    ],
+    "charge": [
+     [
+      1.92,
+      1.174
+     ],
+     [
+      3.244,
+      0.424
+     ],
+     [
+      3.818,
+      0.446
+     ]
+    ],
+    "bolt_release": [
+     [
+      4.414,
+      0.206
+     ],
+     [
+      4.77,
+      0.2
+     ]
+    ],
+    "dry": [
+     [
+      5.12,
+      0.186
+     ],
+     [
+      5.4561,
+      0.18
+     ]
+    ]
+   }
+  },
+  "fmp5": {
+   "file": "audio/son/son_f_mp5.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.5006
+     ],
+     [
+      0.6506,
+      0.4781
+     ]
+    ],
+    "mag_out": [
+     [
+      1.2787,
+      0.4279
+     ],
+     [
+      1.8566,
+      0.4887
+     ],
+     [
+      2.4953,
+      0.6252
+     ]
+    ],
+    "charge": [
+     [
+      3.2705,
+      0.2204
+     ],
+     [
+      3.6409,
+      0.2831
+     ],
+     [
+      4.074,
+      0.2267
+     ]
+    ],
+    "bolt_release": [
+     [
+      4.4507,
+      0.1986
+     ],
+     [
+      4.7994,
+      0.3057
+     ],
+     [
+      5.255,
+      0.2158
+     ]
+    ],
+    "dry": [
+     [
+      5.6208,
+      0.1501
+     ],
+     [
+      5.9209,
+      0.1455
+     ]
+    ]
+   }
+  },
+  "far15": {
+   "file": "audio/son/son_f_ar15.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.352
+     ],
+     [
+      0.502,
+      0.34
+     ],
+     [
+      0.992,
+      0.32
+     ],
+     [
+      1.462,
+      0.32
+     ]
+    ],
+    "mag_out": [
+     [
+      1.932,
+      0.404
+     ],
+     [
+      2.486,
+      0.362
+     ],
+     [
+      2.998,
+      0.5
+     ],
+     [
+      3.648,
+      0.52
+     ]
+    ],
+    "charge": [
+     [
+      4.318,
+      0.386
+     ],
+     [
+      4.854,
+      0.21
+     ],
+     [
+      5.214,
+      0.21
+     ]
+    ],
+    "bolt_release": [
+     [
+      5.574,
+      0.2
+     ],
+     [
+      5.924,
+      0.2
+     ],
+     [
+      6.274,
+      0.2
+     ],
+     [
+      6.624,
+      0.2
+     ]
+    ],
+    "dry": [
+     [
+      6.974,
+      0.194
+     ]
+    ]
+   }
+  },
+  "fak": {
+   "file": "audio/son/son_f_ak.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.32
+     ]
+    ],
+    "mag_out": [
+     [
+      0.47,
+      0.34
+     ]
+    ],
+    "charge": [
+     [
+      0.96,
+      0.47
+     ],
+     [
+      1.58,
+      0.496
+     ],
+     [
+      2.226,
+      0.432
+     ],
+     [
+      2.808,
+      0.486
+     ]
+    ],
+    "bolt_release": [
+     [
+      3.444,
+      0.2
+     ],
+     [
+      3.794,
+      0.326
+     ],
+     [
+      4.27,
+      0.34
+     ]
+    ],
+    "dry": [
+     [
+      4.76,
+      0.188
+     ]
+    ]
+   }
+  },
+  "fsks": {
+   "file": "audio/son/son_f_sks.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.32
+     ],
+     [
+      0.47,
+      0.32
+     ],
+     [
+      0.94,
+      0.324
+     ]
+    ],
+    "charge": [
+     [
+      1.414,
+      0.392
+     ],
+     [
+      1.956,
+      0.312
+     ]
+    ],
+    "bolt_release": [
+     [
+      2.418,
+      0.2
+     ],
+     [
+      2.768,
+      0.2
+     ],
+     [
+      3.118,
+      0.212
+     ]
+    ],
+    "dry": [
+     [
+      3.48,
+      0.18
+     ]
+    ]
+   }
+  },
+  "fm14": {
+   "file": "audio/son/son_f_m14.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.32
+     ]
+    ],
+    "mag_out": [
+     [
+      0.47,
+      0.34
+     ]
+    ],
+    "charge": [
+     [
+      0.96,
+      0.392
+     ],
+     [
+      1.502,
+      0.312
+     ]
+    ],
+    "bolt_release": [
+     [
+      1.964,
+      0.2
+     ],
+     [
+      2.314,
+      0.2
+     ],
+     [
+      2.664,
+      0.212
+     ]
+    ],
+    "dry": [
+     [
+      3.026,
+      0.18
+     ]
+    ]
+   }
+  },
+  "fbolt": {
+   "file": "audio/son/son_f_bolt.mp3",
+   "clips": {
+    "mag_in": [
+     [
+      0.0,
+      0.33
+     ],
+     [
+      0.48,
+      0.32
+     ],
+     [
+      0.95,
+      0.45
+     ]
+    ],
+    "mag_out": [
+     [
+      1.55,
+      0.34
+     ],
+     [
+      2.04,
+      0.34
+     ],
+     [
+      2.53,
+      0.366
+     ]
+    ],
+    "bolt_up": [
+     [
+      3.046,
+      0.2
+     ],
+     [
+      3.396,
+      0.2
+     ],
+     [
+      3.746,
+      0.214
+     ]
+    ],
+    "bolt_back": [
+     [
+      4.11,
+      0.22
+     ],
+     [
+      4.48,
+      0.22
+     ],
+     [
+      4.85,
+      0.22
+     ]
+    ],
+    "bolt_forward": [
+     [
+      5.22,
+      0.344
+     ],
+     [
+      5.714,
+      0.326
+     ],
+     [
+      6.19,
+      0.22
+     ]
+    ],
+    "bolt_down": [
+     [
+      6.56,
+      0.224
+     ],
+     [
+      6.934,
+      0.228
+     ]
+    ],
+    "shell_in": [
+     [
+      7.312,
+      0.372
+     ]
+    ],
+    "dry": [
+     [
+      7.834,
+      0.18
+     ]
+    ]
+   }
+  },
+  "fpump": {
+   "file": "audio/son/son_f_pump.mp3",
+   "clips": {
+    "pump_back": [
+     [
+      0.0,
+      0.314
+     ],
+     [
+      0.464,
+      0.276
+     ],
+     [
+      0.89,
+      0.278
+     ],
+     [
+      1.318,
+      0.3
+     ]
+    ],
+    "pump_forward": [
+     [
+      1.768,
+      0.346
+     ],
+     [
+      2.264,
+      0.29
+     ],
+     [
+      2.704,
+      0.37
+     ],
+     [
+      3.224,
+      0.284
+     ]
+    ],
+    "shell_in": [
+     [
+      3.658,
+      0.3
+     ],
+     [
+      4.108,
+      0.3
+     ],
+     [
+      4.558,
+      0.3
+     ],
+     [
+      5.008,
+      0.3
+     ]
+    ],
+    "dry": [
+     [
+      5.458,
+      0.204
+     ]
+    ]
+   }
+  },
+  "frev": {
+   "file": "audio/son/son_f_rev.mp3",
+   "clips": {
+    "cyl_open": [
+     [
+      0.0,
+      0.448
+     ],
+     [
+      0.598,
+      0.462
+     ],
+     [
+      1.21,
+      0.638
+     ]
+    ],
+    "cyl_close": [
+     [
+      1.998,
+      0.27
+     ],
+     [
+      2.418,
+      0.274
+     ],
+     [
+      2.842,
+      0.27
+     ],
+     [
+      3.262,
+      0.342
+     ]
+    ],
+    "eject": [
+     [
+      3.754,
+      0.454
+     ]
+    ],
+    "shell_in": [
+     [
+      4.358,
+      0.3
+     ],
+     [
+      4.808,
+      0.3
+     ],
+     [
+      5.258,
+      0.3
+     ],
+     [
+      5.708,
+      0.39
+     ]
+    ],
+    "dry": [
+     [
+      6.248,
+      0.184
+     ],
+     [
+      6.582,
+      0.18
+     ]
+    ],
+    "cock": [
+     [
+      6.912,
+      0.324
+     ],
+     [
+      7.386,
+      0.372
+     ]
+    ]
+   }
+  },
+  "sonrev": {
+   "file": "audio/son/son_rev.mp3",
+   "clips": {
+    "snap": [
+     [
+      0.0,
+      0.101
+     ],
+     [
+      0.251,
+      0.101
+     ],
+     [
+      0.502,
+      0.101
+     ],
+     [
+      0.753,
+      0.101
+     ]
+    ],
+    "open": [
+     [
+      1.004,
+      2.2
+     ],
+     [
+      3.354,
+      2.2
+     ],
+     [
+      5.704,
+      2.2
+     ],
+     [
+      8.054,
+      2.2
+     ]
+    ]
+   }
   }
  },
  "credits": [
@@ -401,6 +1195,18 @@
   "Sons réels IMI Uzi 9 mm (assets/audio/son/son_uzi.mp3) : « Uzi-single_96kHz-24bit.wav » de ermfilm (https://freesound.org/people/ermfilm/sounds/162435/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Uzi-serial-fire_96kHz-24bit.wav » de ermfilm (https://freesound.org/people/ermfilm/sounds/162436/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « IMI Uzi Submachine Gun Cocks and Dryfire » de PNMCarrieRailfan (https://freesound.org/people/PNMCarrieRailfan/sounds/682021/), licence CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/) ; « IMI Uzi Submachine Gun Mechan; Empty Mag Inserted Into And Pulled Out » de PNMCarrieRailfan (https://freesound.org/people/PNMCarrieRailfan/sounds/682022/), licence CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/). Coupés, alignés et mis à niveau par tools/prep_son_new.py.",
   "Sons réels HK416 (bruitages d'AR-15) (assets/audio/son/son_hk416.mp3) : « AR15 Various Sounds » de wadaltmon (https://freesound.org/people/wadaltmon/sounds/263513/), licence CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) ; « AR15 Inserting a Loaded Magazine 1 » de DrinkingWindGames (https://freesound.org/people/DrinkingWindGames/sounds/678874/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « PSA 10.5in AR Bolt Release Press.ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698334/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « PSA 10.5in AR Mag In (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698336/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « PSA 10.5in AR Mag Out (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698337/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « M&P15 Bolt Pull [Long Ring] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858503/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « M&P15 Bolt Pull [Short Ring] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858504/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « M&P15 Bolt Release [Long Ring] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858505/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « M&P15 Bolt Release [No Ring] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858506/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Coupés, alignés et mis à niveau par tools/prep_son_new.py.",
   "Sons réels RPK 7,62×39 (assets/audio/son/son_rpk.mp3) : « RPK Kalashnikov 's hand machine gun » de Pashee (https://freesound.org/people/Pashee/sounds/415508/), licence CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/). Coupés, alignés et mis à niveau par tools/prep_son_new.py.",
-  "Sons réels fusil juxtaposé calibre 12 (assets/audio/son/son_dbshotgun.mp3) : « Stoeger Coach Gun Break (1) Close » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858547/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (1) Open » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858549/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (1) Press » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858550/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (1) Release » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858551/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (2) Close » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858552/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (2) Open » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858554/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (2) Press » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858555/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (2) Release » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858556/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (3) Close » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858557/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Insert (1) [267ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858561/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Insert (2) [267ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858565/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Insert (3) [267ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858570/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Insert (4) [267ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858575/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Pull (1) [233ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858581/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Pull (2) [233ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858586/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Coupés, alignés et mis à niveau par tools/prep_son_new.py."
+  "Sons réels fusil juxtaposé calibre 12 (assets/audio/son/son_dbshotgun.mp3) : « Stoeger Coach Gun Break (1) Close » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858547/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (1) Open » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858549/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (1) Press » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858550/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (1) Release » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858551/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (2) Close » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858552/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (2) Open » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858554/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (2) Press » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858555/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (2) Release » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858556/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Break (3) Close » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858557/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Insert (1) [267ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858561/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Insert (2) [267ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858565/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Insert (3) [267ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858570/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Insert (4) [267ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858575/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Pull (1) [233ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858581/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) ; « Stoeger Coach Gun Bullet Pull (2) [233ms] » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/858586/), licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Coupés, alignés et mis à niveau par tools/prep_son_new.py.",
+  "Bruitages réels (fppq, assets/audio/son/son_f_ppq.mp3) : FFSL pistes brutes X_11, X_17, X_18, X_19, X_2, X_21, X_23, X_3, X_4, X_5, X_9 (Walther PPQ 9 mm), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (f1911, assets/audio/son/son_f_1911.mp3) : FFSL pistes brutes A_15, A_16, A_17, A_19, A_2, A_24, A_25, A_26, A_3, A_4, A_5 (Colt 1911 .45), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (fm45, assets/audio/son/son_f_m45.mp3) : FFSL pistes brutes G_10, G_2, G_3, G_8, G_9 (Carl Gustav M45 9 mm (culasse ouverte)), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (fmp5, assets/audio/son/son_f_mp5.mp3) : « MP5 Bolt Lock (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698827/), licence licenses/by/4.0 ; « MP5 Bolt Lock (2).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698828/), licence licenses/by/4.0 ; « MP5 Bolt Pull (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698829/), licence licenses/by/4.0 ; « MP5 Bolt Pull (2).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698830/), licence licenses/by/4.0 ; « MP5 Bolt Pull (3).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698831/), licence licenses/by/4.0 ; « MP5 Bolt Release (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698832/), licence licenses/by/4.0 ; « MP5 Bolt Slap (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698833/), licence licenses/by/4.0 ; « MP5 Bolt Slap (2).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698834/), licence licenses/by/4.0 ; « MP5 Mag In (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698838/), licence licenses/by/4.0 ; « MP5 Mag In (2).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698841/), licence licenses/by/4.0 ; « MP5 Mag Out (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698842/), licence licenses/by/4.0 ; « MP5 Mag Out (2).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698843/), licence licenses/by/4.0 ; « MP5 Mag Pull (1).ogg » de smill.and.welson (https://freesound.org/people/smill.and.welson/sounds/698844/), licence licenses/by/4.0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (far15, assets/audio/son/son_f_ar15.mp3) : FFSL pistes brutes D_11, D_12, D_13, D_14, D_15, D_16, D_2, D_3, D_4, D_5, D_8 (AR-15 5,56), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (fak, assets/audio/son/son_f_ak.mp3) : FFSL pistes brutes C_10, C_11, C_12, C_13, C_14, C_2, C_7 (AK-47 7,62×39), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (fsks, assets/audio/son/son_f_sks.mp3) : FFSL pistes brutes U_0, U_2, U_3, U_4, U_5, U_6 (SKS Norinco 7,62×39), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (fm14, assets/audio/son/son_f_m14.mp3) : FFSL pistes brutes C_10, C_11, U_2, U_3, U_4, U_5, U_6 (AK-47 7,62×39, SKS Norinco 7,62×39), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (fbolt, assets/audio/son/son_f_bolt.mp3) : FFSL pistes brutes T_1, T_6, W_11, W_12, W_13, W_2, W_21, W_3, W_4, W_5, W_6, W_8, W_9 (Savage 10 (à verrou), Tikka T3 (à verrou)), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (fpump, assets/audio/son/son_f_pump.mp3) : FFSL pistes brutes H_0, H_1, H_3, H_4, H_5, O_0, O_1, O_3, O_4, O_5, O_8 (Charles Daly 12 (à pompe), Benelli Nova 12 (à pompe)), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Bruitages réels (frev, assets/audio/son/son_f_rev.mp3) : FFSL pistes brutes V_0, V_1, V_10, V_11, V_12, V_18, V_2, V_3, V_5, V_6, V_8, V_9 (Smith & Wesson 642 .38 Special (revolver double action)), « The Free Firearm Sound Library » de bart (Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media), CC0. Coupés par tools/prep_son_foley.py.",
+  "Voix du revolver (assets/audio/son/son_rev.mp3) : vrais tirs de Smith & Wesson 642 .38 Special pris derrière le tireur, FFSL pistes brutes V_24 et V_26 (« The Free Firearm Sound Library » de bart, Still North Media, https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media, CC0) : départ de 100 ms et queue de plein air de 2,2 s par tir, tools/prep_son_foley.py."
  ]
 }
