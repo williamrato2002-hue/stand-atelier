@@ -9681,10 +9681,16 @@ SFX.sheetMetal = (dist = 10, pan = 0) => {
 
 'use strict';
 /* ============================================================
-   MANNEQUIN BALISTIQUE : buste en gel à 10 % avec squelette et organes de synthèse
-   Tout se voit sur le mannequin, sans fenêtre : trajet de la balle dans le gel, organes percés,
-   os qui éclatent, poches de liquide qui se vident, gel qui se fend ; le mannequin tremble,
-   bascule ou tombe selon l'énergie de la balle.
+   MANNEQUIN BALISTIQUE : buste de gel synthétique transparent avec squelette, organes de synthèse et crâne rempli de gel.
+   Version 22 : le trajet de la balle SUIT sa trajectoire réelle (entrée à l'endroit touché, même direction, sortie là où elle
+   quitte le gel), la profondeur vient d'un tirage autour de valeurs sourcées, l'énergie se dépose selon un profil propre à chaque
+   munition (canal fin puis bascule pour les balles de fusil, champignon pour les pointes creuses, deux renflements pour une FMJ de
+   pistolet qui culbute), la cavité temporaire gonfle, s'effondre et rebondit (chronologie de Schyma 2021, rejouée au ralenti x30),
+   puis les fissures, bulles, jets de liquide (6 à 45 m/s, +-13 degrés, 60 à 100 ms) et fragments suivent.
+   Le mannequin ne vole jamais : il oscille sur son support selon la quantité de mouvement réellement transmise.
+   Sources et réserves : research_notes/Son et physique des tirs réalistes/gel_mannequin_science.md. Tout ce qui est marqué « indicatif »
+   est un réglage de jeu, pas une mesure.
+   Aucune fenêtre de résultat : tout se lit sur le mannequin.
    ============================================================ */
 const dummyTex = (base, vein, spots) => canvasTex(256, 256, (g, W, H) => {
   g.fillStyle = base; g.fillRect(0, 0, W, H);
@@ -9692,17 +9698,109 @@ const dummyTex = (base, vein, spots) => canvasTex(256, 256, (g, W, H) => {
   g.strokeStyle = vein; g.lineWidth = 1.4; for (let i = 0; i < 26; i++) { g.beginPath(); let x = rnd(0, W), y = rnd(0, H); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += rnd(-22, 22); y += rnd(-22, 22); g.lineTo(x, y); } g.globalAlpha = rnd(0.2, 0.5); g.stroke(); } g.globalAlpha = 1;
 });
 const DM = {
-  bone: () => new THREE.MeshStandardMaterial({ color: C(0xe2d6bc), roughness: 0.62, map: dummyTex('#ddd0b4', 'rgba(120,100,70,1)', 160) }),
-  organ: (col, vein) => new THREE.MeshStandardMaterial({ color: C(col), roughness: 0.45, emissive: C(col), emissiveIntensity: 0.12, map: dummyTex('#ffffff', vein, 90) }),
+  bone: () => new THREE.MeshStandardMaterial({ color: C(0xe2d6bc), roughness: 0.62, map: dummyTex('#ddd0b4', 'rgba(120,100,70,1)', 160), side: THREE.DoubleSide }),
+  organ: (col, vein) => new THREE.MeshStandardMaterial({ color: C(col), roughness: 0.45, emissive: C(col), emissiveIntensity: 0.12, map: dummyTex('#ffffff', vein, 90), side: THREE.DoubleSide }),
   dark: new THREE.MeshStandardMaterial({ color: C(0x2a1a12), roughness: 0.8 }),
   fluid: new THREE.MeshBasicMaterial({ color: C(0x7a0a06), transparent: true, opacity: 0.85, depthWrite: false }),
+  cav: new THREE.MeshBasicMaterial({ color: C(0xe4f3ff), transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide }),
+  perm: new THREE.MeshStandardMaterial({ color: C(0x5a120a), roughness: 0.5, emissive: C(0x1c0402), side: THREE.DoubleSide, transparent: true, opacity: 0.92 }),
+  crack: new THREE.MeshBasicMaterial({ color: C(0xf2fbff), transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false }),
+  frag: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+  hole: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.96, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+  bubble: new THREE.PointsMaterial({ color: C(0xffffff), size: 0.0042, transparent: true, opacity: 0.75, depthWrite: false, sizeAttenuation: true }),
+  line: new THREE.LineBasicMaterial({ color: C(0xfff6e0), transparent: true, opacity: 0.9 }),
 };
+/* ---------- géométrie du buste (partagée entre le maillage et le calcul des trajets) ---------- */
+const TORSO_PROF = [[0.0, 0], [0.15, 0], [0.158, 0.06], [0.155, 0.16], [0.16, 0.28], [0.18, 0.4], [0.205, 0.48], [0.212, 0.52], [0.195, 0.56], [0.14, 0.6], [0.075, 0.635], [0.06, 0.66], [0.057, 0.71]];
+const TORSO_RZ = 0.6;                                // le buste est aplati : profondeur = 0,6 x largeur
+const HEAD_C = [0, 0.79, 0.005], HEAD_R = [0.084, 0.108, 0.094];
+const ARM_C = 0.215, ARM_Y = 0.44, ARM_ROT = 0.42, ARM_RAD = 0.052, ARM_HALF = 0.085;
+const gelR = (y) => { if (y < 0 || y > 0.71) return 0; for (let i = 1; i < TORSO_PROF.length; i++) if (y <= TORSO_PROF[i][1]) { const a = TORSO_PROF[i - 1], b = TORSO_PROF[i], t = (y - a[1]) / Math.max(1e-6, b[1] - a[1]); return a[0] + (b[0] - a[0]) * t; } return 0.057; };
+/* dégagement (m) du point local au bord du gel : positif dedans, négatif dehors (réunion du buste, de la tête et des bras) */
+function gelClear(x, y, z) {
+  let best = -1; const r = gelR(y);
+  if (r > 0.02) best = (1 - Math.hypot(x / r, z / (TORSO_RZ * r))) * TORSO_RZ * r;
+  { const e = Math.hypot((x - HEAD_C[0]) / HEAD_R[0], (y - HEAD_C[1]) / HEAD_R[1], (z - HEAD_C[2]) / HEAD_R[2]); best = Math.max(best, (1 - e) * HEAD_R[0]); }
+  for (let s = -1; s <= 1; s += 2) { const qx = x - s * ARM_C, qy = y - ARM_Y, ax = -Math.sin(s * ARM_ROT), ay = Math.cos(s * ARM_ROT), t = qx * ax + qy * ay, rad = Math.sqrt(Math.max(0, qx * qx + qy * qy + z * z - t * t)); best = Math.max(best, Math.min(ARM_RAD - rad, ARM_HALF - Math.abs(t))); }
+  return best;
+}
+/* ---------- constantes de simulation ---------- */
+const GEL_SLOW = 30;        // relecture au ralenti : 1 ms réelle de cavité = 30 ms à l'écran (une image à 60 i/s dure 0,55 ms réelle)
+const GS = { SLOTS: 40, NS: 32, NRT: 12, NRP: 8, FR: 96, NRF: 5, NFR: 4, HOLES: 80, NRH: 12, BUB: 600, LINES: 24, EMIT: 40, STAINS: 8, LEAKS: 12 };
+/* chronologie de la cavité temporaire, en multiples de Tc (instant du premier effondrement) :
+   couronne 0 à 0,2 ms et ballonnement de la face d'entrée vers 0,7 ms, premier effondrement vers 6 ms (9 mm), rebond vers 7,2 ms
+   (Schyma et al. 2021, rapport 7,2 / 6 = 1,2). Les amplitudes entre les jalons sont indicatives. */
+const CAV_KEYS = [[0, 0], [0.12, 0.45], [0.3, 1], [0.55, 0.82], [0.8, 0.45], [1, 0.12], [1.2, 0.42], [1.45, 0.08], [1.65, 0.2], [1.9, 0.04], [2.2, 0]];
+const CAV_TC_9MM = 6.0, CAV_R_9MM = 0.03; // Tc = 6 ms pour une FMJ 9 mm (rayon de cavité de 3 cm d'après la table : indicatif) ; Tc proportionnel au rayon (temps de Rayleigh)
+function cavF(u) { if (u <= 0) return 0; const K = CAV_KEYS; for (let i = 1; i < K.length; i++) if (u <= K[i][0]) { const a = K[i - 1], b = K[i], t = (u - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * (t * t * (3 - 2 * t)); } return 0; }
+const gaussN = () => { let u = 0; for (let i = 0; i < 6; i++) u += Math.random(); return (u - 3) * 1.4142; };
+/* ---------- munitions pour le mannequin ----------
+   m = masse (g) ; pen = [moyenne, mini, maxi] en m de gel à 10 % ; kind : fmj | tumble (FMJ de pistolet qui culbute) | hp (champignon) | yaw (bascule) | frag (bascule puis fragmentation) | pellet | slug ;
+   lam = longueur de décroissance de l'énergie déposée (m), calée sur E15/E0 de Gaylord et al. 2013 ; neck / dd = profondeur de début de bascule et écart jusqu'à la mise en travers.
+   Sources : 9 mm FMJ 124 gr E15 = 233 J pour E0 d'environ 565 J => lam 0,35 ; 9 mm JHP 147 gr SXT E15 = 325 J pour E0 d'environ 420 J => lam 0,10 ; 127 gr +P+ E15 = 475 J pour E0 580 J => lam 0,09 ;
+   147 gr WWB E15 = 267 J => lam 0,17 ; fenêtre FBI 0,30 à 0,46 m ; 7,62x39 M43 : début de bascule 0,10 m (Kerkhoff 2025) à 0,26 m (Fackler), mise en travers 0,175 à 0,30 m, déviation 9 à 14 degrés, plus de 30 cm de pénétration ;
+   12 ga : chevrotine 00 de 20 à 38 cm (moy. 33), slug 56 cm, plomb n° 7,5 : 1,3 cm en moyenne, jusqu'à 7,6 cm (Shooting Illustrated 2020) ; masses : slug 28,35 g, plomb 00 3,5 g (calcul : 9 plombs pour 2558 J à 404 m/s).
+   Valeurs sans source (pistolets .45 et .357, 5,56, .308) : copiées de la table de extra.js ou d'un analogue, donc indicatives. */
+const GB = {
+  '9x19:fmj': { m: 8.0, pen: [0.64, 0.5, 0.78], kind: 'tumble', lam: 0.35, onset: 0.05, mod: 0.35, modL: 0.2, lb: 1.7 },
+  '9x19:jhp': { m: 8.0, pen: [0.36, 0.3, 0.46], kind: 'hp', lam: 0.10, neck: [0.012, 0.03] },
+  '9x19:sub': { m: 9.5, pen: [0.42, 0.34, 0.5], kind: 'hp', lam: 0.17, neck: [0.02, 0.04] },
+  '.45:fmj': { m: 14.9, pen: [0.70, 0.55, 0.85], kind: 'fmj', lam: 0.35, onset: 0.05, lb: 1.4 },
+  '.45:jhp': { m: 14.9, pen: [0.33, 0.3, 0.46], kind: 'hp', lam: 0.10, neck: [0.012, 0.03] },
+  '.357:jsp': { m: 10.2, pen: [0.50, 0.38, 0.62], kind: 'hp', lam: 0.14, neck: [0.02, 0.04] },
+  '.357:jhp': { m: 8.1, pen: [0.31, 0.3, 0.42], kind: 'hp', lam: 0.09, neck: [0.012, 0.03] },
+  '5.56:fmj': { m: 3.56, pen: [0.33, 0.26, 0.42], kind: 'frag', neck: [0.08, 0.15], dd: [0.03, 0.07], nfrag: [5, 9], lb: 3.3 },
+  '5.56:ap': { m: 4.0, pen: [0.45, 0.36, 0.55], kind: 'frag', neck: [0.12, 0.2], dd: [0.03, 0.07], nfrag: [3, 6], deep: 2, lb: 3.3 },
+  '5.56:sp': { m: 4.15, pen: [0.30, 0.24, 0.38], kind: 'hp', lam: 0.11, neck: [0.02, 0.05] },
+  '7.62x39:fmj': { m: 7.97, pen: [0.66, 0.5, 0.8], kind: 'yaw', neck: [0.10, 0.26], dd: [0.04, 0.10], lb: 3.3 },
+  '7.62x39:sp': { m: 7.97, pen: [0.38, 0.3, 0.48], kind: 'hp', lam: 0.12, neck: [0.03, 0.06] },
+  '.308:fmj': { m: 9.5, pen: [0.60, 0.48, 0.72], kind: 'frag', neck: [0.10, 0.18], dd: [0.04, 0.08], nfrag: [2, 5], lb: 3.6 },
+  '.308:sp': { m: 9.7, pen: [0.42, 0.34, 0.52], kind: 'hp', lam: 0.13, neck: [0.02, 0.05] },
+  '.308:ap': { m: 9.7, pen: [0.72, 0.58, 0.86], kind: 'yaw', neck: [0.14, 0.24], dd: [0.04, 0.09], lb: 3.6 },
+  '12ga:buck': { m: 3.5, pen: [0.33, 0.20, 0.38], kind: 'pellet', lam: 0.4, onset: 0.02, lb: 1 },
+  '12ga:slug': { m: 28.35, pen: [0.56, 0.48, 0.62], kind: 'slug', lam: 0.3, onset: 0.04, lb: 1.5 },
+  '12ga:bird': { m: 0.08, pen: [0.013, 0.003, 0.076], kind: 'pellet', lam: 0.4, onset: 0.0, lb: 1 },
+};
+const rng = (a) => (Array.isArray(a) ? rnd(a[0], a[1]) : a);
+/* coût d'un os en gel équivalent (multiple de son épaisseur) et déviation maximale après un os : indicatif */
+const BONE_K = 1.0, BONE_KICK = { 5: 5, 8: 8 };
+const ORGAN_K = { poumon: 0.35, 'cœur': 1.0, estomac: 1.0, intestins: 1.0, foie: 1.3 }; // éclatement par la cavité : le poumon tolère l'étirement, le foie non (WebPath, JMVH)
+const PART_FR = { skull: 'Crâne', spine: 'Colonne', rib: 'Côte', clavicle: 'Clavicule', jaw: 'Mâchoire', poumon: 'Poumon', 'cœur': 'Cœur', foie: 'Foie', estomac: 'Estomac', intestins: 'Intestins' };
+const MAN_MASS = 30, MAN_H = 0.71;                // masse du buste : HYPOTHÈSE non sourcée (30 kg, gel_mannequin_science.md section 3) ; I = M h² / 3
+/* balistique d'un coup : tirage de la profondeur, de la bascule, masse et énergie */
+function gelBallistics(b) {
+  const key = b.ammoKey + ':' + (b.type ? b.type.id : ''), o = GB[key] || {}, T = b.type || { gel: { pen: 40, exp: 9, tc: 8 } }, g = T.gel, A = AMMO[b.ammoKey] || AMMO['9x19'];
+  const cal = A.cal / 1000, m = (o.m != null ? o.m : A.g) / 1000, v = b.speed, vr = clamp(v / (b.v0 || v || 1), 0.25, 1.15), B = { key, kind: o.kind || (g.yaw ? 'yaw' : g.exp > A.cal * 1.2 ? 'hp' : 'fmj'), cal, m, v, E0: 0.5 * m * v * v, vr, g };
+  const pm = o.pen ? o.pen : [g.pen / 100, g.pen / 130, g.pen / 77], cv = 0.11;
+  let pen = clamp(pm[0] * (1 + gaussN() * cv), pm[1], pm[2]) * clamp(vr * vr, 0.2, 1.2);
+  B.opens = g.exp > A.cal * 1.2; B.expMm = B.opens && vr < 0.75 ? lerp(A.cal, g.exp, 0.55) : g.exp; if (B.opens && vr < 0.75) pen *= 1.2;
+  B.pen = pen; B.tc = (g.tc || 6) / 100 * clamp(vr, 0.5, 1.1); B.lb = o.lb || 1.7; B.nfrag = o.nfrag || null; B.deep = o.deep || 0;
+  const nk = o.neck ? rng(o.neck) : (g.neck || 0) / 100; B.neck = nk; B.dd = o.dd ? rng(o.dd) : 0.05; B.dfsp = nk + B.dd; B.sig = B.kind === 'frag' ? 0.04 : 0.045;
+  B.lam = o.lam || 0.2; B.onset = o.onset != null ? o.onset : Math.max(0.03, nk + 0.03); B.mod = o.mod || 0; B.modL = o.modL || 0.2;
+  B.dev = (B.kind === 'yaw' || B.kind === 'frag') ? rnd(9, 14) * DEG : (B.kind === 'tumble' ? rnd(2, 5) * DEG : rnd(0, 1.5) * DEG);
+  B.pellet = !!b.pellet && B.kind !== 'slug'; B.rifle = b.ammoKey === '5.56' || b.ammoKey === '7.62x39' || b.ammoKey === '.308';
+  return B;
+}
+/* profil de dépôt d'énergie dE/d(profondeur) normalisé, et sa somme cumulée */
+function gelProfile(B, out) {
+  const NP = 48; out.NP = NP; let tot = 0, mx = 0;
+  for (let i = 0; i <= NP; i++) {
+    const r = (i / NP) * B.pen; let h;
+    if (B.kind === 'yaw' || B.kind === 'frag') h = 0.25 + (B.kind === 'frag' ? 3.6 : 3.0) * Math.exp(-Math.pow((r - B.dfsp) / B.sig, 2));
+    else h = Math.exp(-r / B.lam) * smooth(0, B.onset, r) * (1 + B.mod * Math.cos((TAU * (r - 0.05)) / B.modL));
+    out.h[i] = Math.max(h, 0); tot += out.h[i]; if (h > mx) mx = h;
+  }
+  let c = 0; for (let i = 0; i <= NP; i++) { c += out.h[i]; out.F[i] = c / tot; } out.hmax = Math.max(mx, 1e-6); return out;
+}
+const profAt = (P, arr, r, pen) => { const x = clamp(r / pen, 0, 1) * P.NP, i = Math.min(P.NP - 1, x | 0); return lerp(arr[i], arr[i + 1], x - i); };
+
 class GelDummy {
   constructor(world, o = {}) {
     this.world = world; this.alive = true; this.o = o; this.hitMeshes = []; this.inner = []; this.anim = []; this.leaks = []; this.stains = [];
-    this.w = 0.3; this.wob = 0; this.t = 0; this.tilt = V3(); this.om = V3(); this.fallen = 0; this.ray = new THREE.Raycaster();
+    this.w = 0.3; this.t = 0; this.tilt = V3(); this.om = V3(); this.fallen = 0; this.ray = new THREE.Raycaster(); this.shotCount = 0; this.log = [];
+    this._v = [V3(), V3(), V3(), V3()]; this._P = { h: new Float32Array(49), F: new Float32Array(49), NP: 48, hmax: 1 };
     this.group = new THREE.Group(); this.group.position.set(o.x || 0, 0, o.z || -6);
-    this.buildStand(); this.buildBody();
+    this.buildStand(); this.buildBody(); this.buildWoundPools();
     world.addTarget(this, true);
   }
   buildStand() {
@@ -9711,21 +9809,28 @@ class GelDummy {
     for (const [x, z] of [[-0.27, -0.21], [0.27, -0.21], [-0.27, 0.21], [0.27, 0.21]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.78, 8), steel); l.position.set(x, 0.39, z); g.add(l); }
   }
   buildBody() {
-    // pivot au pied du buste : c'est autour de lui que le mannequin bascule
+    // pivot au pied du buste : c'est autour de lui que le mannequin oscille sur son tube
     this.pivot = new THREE.Group(); this.pivot.position.y = this.tableTop; this.group.add(this.pivot);
     const B = this.body = new THREE.Group(); this.pivot.add(B);
-    this.gelMat = new THREE.MeshPhysicalMaterial({ color: C(0xdca64a), roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
-    const prof = [[0.0, 0], [0.15, 0], [0.158, 0.06], [0.155, 0.16], [0.16, 0.28], [0.18, 0.4], [0.205, 0.48], [0.212, 0.52], [0.195, 0.56], [0.14, 0.6], [0.075, 0.635], [0.06, 0.66], [0.057, 0.71]].map(([r, y]) => new THREE.Vector2(r, y));
-    const torso = new THREE.Mesh(new THREE.LatheGeometry(prof, 36), this.gelMat); torso.scale.set(1, 1, 0.6); torso.renderOrder = 5; B.add(torso); this.torso = torso;
-    const arms = [-1, 1].map((s) => { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.054, 0.17, 18), this.gelMat); a.position.set(s * 0.215, 0.44, 0); a.rotation.z = s * 0.42; a.renderOrder = 5; B.add(a); return a; });
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), this.gelMat); head.scale.set(0.84, 1.08, 0.94); head.position.set(0, 0.79, 0.005); head.renderOrder = 5; B.add(head); this.headGel = head;
+    // gel synthétique : transparent, très légèrement bleuté, bords plus lumineux (effet Fresnel bon marché, sans passe de transmission)
+    this.gelMat = new THREE.MeshPhysicalMaterial({ color: C(0xc4dcec), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
+    this.gelMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'float fr = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.6); gl_FragColor = vec4(outgoingLight + vec3(0.10, 0.17, 0.22) * fr, diffuseColor.a + 0.42 * fr);'); };
+    this.gelMat.customProgramCacheKey = () => 'gelfresnel1';
+    const prof = TORSO_PROF.map(([r, y]) => new THREE.Vector2(r, y));
+    const torso = new THREE.Mesh(new THREE.LatheGeometry(prof, 36), this.gelMat); torso.scale.set(1, 1, TORSO_RZ); torso.renderOrder = 5; B.add(torso); this.torso = torso;
+    const arms = [-1, 1].map((s) => { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.054, 0.17, 18), this.gelMat); a.position.set(s * ARM_C, ARM_Y, 0); a.rotation.z = s * ARM_ROT; a.renderOrder = 5; B.add(a); return a; });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 20), this.gelMat); head.scale.set(0.84, 1.08, 0.94); head.position.set(HEAD_C[0], HEAD_C[1], HEAD_C[2]); head.renderOrder = 5; B.add(head); this.headGel = head;
     [torso, head, ...arms].forEach((m) => { m.userData = { surface: 'gel', owner: this }; this.hitMeshes.push(m); });
     this.shells = [torso, head, ...arms];
     // squelette
     this.boneMat = DM.bone(); const bone = this.boneMat, ad = (geo, mat, x, y, z, kind, part) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.userData = { kind, part }; B.add(m); this.inner.push(m); return m; };
-    const skull = ad(new THREE.SphereGeometry(0.082, 24, 18), bone, 0, 0.8, 0.004, 'bone', 'skull'); skull.scale.set(0.86, 1, 1.03);
-    const jaw = ad(new THREE.SphereGeometry(0.05, 18, 12), bone, 0, 0.728, 0.03, 'bone', 'skull'); jaw.scale.set(0.95, 0.6, 0.95);
-    this.skull = [skull, jaw];
+    // crâne : coque d'os de 7 mm remplie de gel (le simulant de cerveau), comme les sphères Synbone de Taylor et al. 2022
+    this.skullMat = new THREE.MeshStandardMaterial({ color: C(0xe2d6bc), roughness: 0.6, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false });
+    const skull = ad(new THREE.SphereGeometry(0.082, 24, 18), this.skullMat, 0, 0.8, 0.004, 'bone', 'skull'); skull.scale.set(0.86, 1, 1.03); skull.userData.hollow = true; skull.renderOrder = 4;
+    this.brainMat = new THREE.MeshPhysicalMaterial({ color: C(0xd9a09a), roughness: 0.2, transparent: true, opacity: 0.55, depthWrite: false, clearcoat: 0.6 });
+    const brain = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), this.brainMat); brain.position.set(0, 0.8, 0.004); brain.scale.set(0.86, 1, 1.03); brain.renderOrder = 3; B.add(brain); this.brain = brain;
+    const jaw = ad(new THREE.SphereGeometry(0.05, 18, 12), bone, 0, 0.728, 0.03, 'bone', 'jaw'); jaw.scale.set(0.95, 0.6, 0.95);
+    this.skull = [skull, jaw, brain];
     [-1, 1].forEach((s) => { const e = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 10), DM.dark); e.position.set(s * 0.028, 0.792, 0.068); B.add(e); this.skull.push(e); });
     const nose = new THREE.Mesh(new THREE.ConeGeometry(0.009, 0.02, 3), DM.dark); nose.position.set(0, 0.765, 0.081); nose.rotation.x = Math.PI; B.add(nose); this.skull.push(nose);
     const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.011, 0.012), new THREE.MeshStandardMaterial({ color: C(0xefe6d2), roughness: 0.4 })); teeth.position.set(0, 0.742, 0.072); B.add(teeth); this.skull.push(teeth);
@@ -9736,113 +9841,367 @@ class GelDummy {
       const sc = new THREE.Group(); sc.scale.set(rx, 1, rz); tilt.add(sc); const ry = new THREE.Group(); ry.rotation.y = 0.3 * Math.PI; sc.add(ry);
       const rib = new THREE.Mesh(new THREE.TorusGeometry(1, 0.075, 6, 26, 1.6 * Math.PI), bone); rib.rotation.x = Math.PI / 2; rib.scale.set(1, 1, 0.12); rib.userData = { kind: 'bone', part: 'rib' }; ry.add(rib); this.inner.push(rib);
     }
-    ad(new THREE.BoxGeometry(0.028, 0.17, 0.012), bone, 0, 0.37, 0.104, 'bone', 'rib');
+    ad(new THREE.BoxGeometry(0.028, 0.17, 0.012), bone, 0, 0.37, 0.104, 'bone', 'rib').userData.sternum = true;
     [-1, 1].forEach((s) => { const c = ad(new THREE.CylinderGeometry(0.009, 0.009, 0.15, 8), bone, s * 0.085, 0.51, 0.06, 'bone', 'clavicle'); c.rotation.z = s * 1.35; c.rotation.y = s * 0.35; });
-    // organes de synthèse
-    const org = (col, vein, sx, sy, sz, x, y, z, part, rz = 0) => { const m = ad(new THREE.SphereGeometry(1, 22, 16), DM.organ(col, vein), x, y, z, 'organ', part); m.scale.set(sx, sy, sz); m.rotation.z = rz; return m; };
+    // organes de synthèse (poches remplies de liquide coloré)
+    const org = (col, vein, sx, sy, sz, x, y, z, part, rz = 0) => { const m = ad(new THREE.SphereGeometry(1, 22, 16), DM.organ(col, vein), x, y, z, 'organ', part); m.scale.set(sx, sy, sz); m.rotation.z = rz; m.userData.rad = Math.cbrt(sx * sy * sz); return m; };
     org(0xc06a66, 'rgba(110,30,30,1)', 0.064, 0.115, 0.07, -0.072, 0.34, 0.0, 'poumon'); org(0xc06a66, 'rgba(110,30,30,1)', 0.064, 0.115, 0.07, 0.072, 0.34, 0.0, 'poumon');
     org(0x7d1714, 'rgba(60,0,0,1)', 0.042, 0.056, 0.04, -0.022, 0.3, 0.045, 'cœur', 0.4);
     org(0x6a2418, 'rgba(40,10,5,1)', 0.086, 0.046, 0.062, 0.045, 0.19, 0.012, 'foie', -0.2);
     org(0xb0605a, 'rgba(90,40,30,1)', 0.05, 0.04, 0.036, -0.058, 0.19, 0.022, 'estomac');
     const gut = DM.organ(0xb36a5c, 'rgba(90,40,30,1)');
-    for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.TorusGeometry(rnd(0.026, 0.036), 0.013, 8, 18), gut); m.position.set(rnd(-0.07, 0.07), rnd(0.05, 0.13), rnd(-0.01, 0.06)); m.rotation.set(rnd(0, TAU), rnd(0, TAU), rnd(0, TAU)); m.userData = { kind: 'organ', part: 'intestins' }; B.add(m); this.inner.push(m); }
-    this.wounds = new THREE.Group(); B.add(this.wounds);
-    B.traverse((m) => { if (m.isMesh && m.material !== this.gelMat) m.renderOrder = 1; });
+    for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.TorusGeometry(rnd(0.026, 0.036), 0.013, 8, 18), gut); m.position.set(rnd(-0.07, 0.07), rnd(0.05, 0.13), rnd(-0.01, 0.06)); m.rotation.set(rnd(0, TAU), rnd(0, TAU), rnd(0, TAU)); m.userData = { kind: 'organ', part: 'intestins', rad: 0.045 }; B.add(m); this.inner.push(m); }
+    this.organs = this.inner.filter((m) => m.userData.kind === 'organ');
+    B.traverse((m) => { if (m.isMesh && m.material !== this.gelMat && m !== skull && m !== brain) m.renderOrder = 1; });
+    B.updateMatrixWorld(true);
+  }
+  /* réserves d'objets réutilisés : un seul maillage par type de trace pour tous les coups, rien n'est créé après le premier coup */
+  buildWoundPools() {
+    const W = this.wounds = new THREE.Group(); this.body.add(W);
+    const mk = (geo, mat, ro, Cls = THREE.Mesh) => { const m = new Cls(geo, mat); m.frustumCulled = false; m.renderOrder = ro; W.add(m); return m; };
+    const tubeIdx = (slots, N, NR, off0 = 0) => { const idx = new Uint16Array(slots * N * NR * 6); let k = 0; for (let s = 0; s < slots; s++) { const b = s * (N + 1) * NR; for (let i = 0; i < N; i++) for (let j = 0; j < NR; j++) { const a = b + i * NR + j, a2 = b + i * NR + (j + 1) % NR, c = a + NR, c2 = a2 + NR; idx[k++] = a; idx[k++] = c; idx[k++] = a2; idx[k++] = a2; idx[k++] = c; idx[k++] = c2; } } return idx; };
+    const bufGeo = (nv, withColor) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nv * 3), 3)); if (withColor) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nv * 3), 3)); return g; };
+    const nvT = GS.SLOTS * (GS.NS + 1) * GS.NRT, nvP = GS.SLOTS * (GS.NS + 1) * GS.NRP;
+    this.permGeo = bufGeo(nvP); this.permGeo.setIndex(new THREE.BufferAttribute(tubeIdx(GS.SLOTS, GS.NS, GS.NRP), 1)); this.permMesh = mk(this.permGeo, DM.perm, 2);
+    this.cavGeo = bufGeo(nvT); this.cavGeo.setIndex(new THREE.BufferAttribute(tubeIdx(GS.SLOTS, GS.NS, GS.NRT), 1)); this.cavMesh = mk(this.cavGeo, DM.cav, 3);
+    this.crackGeo = bufGeo(GS.SLOTS * 12 * 9); this.crackMesh = mk(this.crackGeo, DM.crack, 3);
+    const nvF = GS.FR * GS.NFR * GS.NRF; this.fragGeo = bufGeo(nvF, true); { const idx = new Uint16Array(GS.FR * (GS.NFR - 1) * GS.NRF * 6); let k = 0; for (let s = 0; s < GS.FR; s++) { const b = s * GS.NFR * GS.NRF; for (let i = 0; i < GS.NFR - 1; i++) for (let j = 0; j < GS.NRF; j++) { const a = b + i * GS.NRF + j, a2 = b + i * GS.NRF + (j + 1) % GS.NRF, c = a + GS.NRF, c2 = a2 + GS.NRF; idx[k++] = a; idx[k++] = c; idx[k++] = a2; idx[k++] = a2; idx[k++] = c; idx[k++] = c2; } } this.fragGeo.setIndex(new THREE.BufferAttribute(idx, 1)); }
+    this.fragMesh = mk(this.fragGeo, DM.frag, 2);
+    const nvH = GS.HOLES * (1 + 2 * GS.NRH); this.holeGeo = bufGeo(nvH, true); { const idx = new Uint16Array(GS.HOLES * GS.NRH * 9); let k = 0; for (let h = 0; h < GS.HOLES; h++) { const b = h * (1 + 2 * GS.NRH); for (let j = 0; j < GS.NRH; j++) { const j2 = (j + 1) % GS.NRH; idx[k++] = b; idx[k++] = b + 1 + j; idx[k++] = b + 1 + j2; idx[k++] = b + 1 + j; idx[k++] = b + 1 + GS.NRH + j; idx[k++] = b + 1 + j2; idx[k++] = b + 1 + j2; idx[k++] = b + 1 + GS.NRH + j; idx[k++] = b + 1 + GS.NRH + j2; } } this.holeGeo.setIndex(new THREE.BufferAttribute(idx, 1)); }
+    this.holeMesh = mk(this.holeGeo, DM.hole, 6);
+    this.bubGeo = bufGeo(GS.BUB); this.bubMesh = mk(this.bubGeo, DM.bubble, 4, THREE.Points); this.bubN = 0; this.bubCount = 0; this.bubGeo.setDrawRange(0, 0);
+    this.lineGeo = bufGeo(GS.LINES * 56); this.lineMesh = mk(this.lineGeo, DM.line, 4, THREE.LineSegments); this.lineN = 0;
+    const NS1 = GS.NS + 1;
+    this.slots = []; for (let k = 0; k < GS.SLOTS; k++) this.slots.push({ k, on: false, anim: false, t: 0, cen: new Float32Array(NS1 * 3), uu: new Float32Array(NS1 * 3), vv: new Float32Array(NS1 * 3), rp: new Float32Array(NS1), rt: new Float32Array(NS1), ta: new Float32Array(NS1), tcv: new Float32Array(NS1), crack: new Float32Array(12 * 9), nCrack: 0, bub: new Float32Array(24 * 3), nBub: 0, revealed: false, tReveal: 0, tEnd: 0 });
+    this.slotIdx = 0; this.fragIdx = 0; this.holeIdx = 0;
+    this.emit = []; for (let i = 0; i < GS.EMIT; i++) this.emit.push({ on: false, t: 0, t0: 0, t1: 0, next: 0, rate: 0, p: V3(), d: V3(), sp: 0, cone: 0, r: 0, g: 0, b: 0, size: 0.012 });
+    this.cs = []; this.sn = []; for (let j = 0; j < GS.NRT; j++) { this.cs.push(Math.cos((j / GS.NRT) * TAU)); this.sn.push(Math.sin((j / GS.NRT) * TAU)); }
+    this.cs8 = []; this.sn8 = []; for (let j = 0; j < GS.NRP; j++) { this.cs8.push(Math.cos((j / GS.NRP) * TAU)); this.sn8.push(Math.sin((j / GS.NRP) * TAU)); }
   }
   obstacle() { this.group.updateMatrixWorld(true); const p = this.group.position; return { x0: p.x - 0.31, x1: p.x + 0.31, z0: p.z - 0.25, z1: p.z + 0.25 }; }
-  // emprunte au bloc de gel le dessin du canal (cavité permanente, cavité temporaire, fissures, éclats)
-  addChannel(...a) { return GelBlock.prototype.addChannel.apply(this, a); }
-  bits(p, dir, n, col, size, speed, grav = 9) { const w = this.world; for (let i = 0; i < n; i++) { const d = dir.clone().multiplyScalar(rnd(0.3, speed)).add(V3(rnd(-1, 1), rnd(-0.2, 1.4), rnd(-1, 1)).multiplyScalar(speed * 0.45)); w.fxN.spawn(p.x, p.y, p.z, d.x, d.y, d.z, rnd(0.5, 1.2), size * rnd(0.6, 1.5), size * 0.5, 1, col[0], col[1], col[2], 0.7, grav); } }
-  leak(p, n, strong) { this.leaks.push({ p: p.clone(), t: 0, dur: strong ? rnd(3, 5) : rnd(1.5, 3), rate: strong ? 26 : 12, acc: 0 }); this.bits(p, n, strong ? 26 : 12, [0.48, 0.03, 0.02], 0.016, 1.6); }
-  stain(x, z, r) { // flaque sur la table ou au sol
-    const y = this.fallen ? 0.012 : this.tableTop + 0.002, m = new THREE.Mesh(new THREE.CircleGeometry(1, 20), DM.fluid); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.scale.setScalar(0.01); m.userData.r = r; this.world.scene.add(m); this.stains.push(m);
+  /* ---------- outils de trajet (repère local du buste) ---------- */
+  gelLen(p, d, maxL) { // distance parcourue dans le gel avant d'en sortir (marche de 3 mm puis dichotomie)
+    let s = 0; const st = 0.003; while (s < maxL && gelClear(p.x + d.x * (s + st), p.y + d.y * (s + st), p.z + d.z * (s + st)) > -0.0012) s += st;
+    if (s >= maxL) return maxL; let a = s, b = s + st; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (gelClear(p.x + d.x * m, p.y + d.y * m, p.z + d.z * m) > -0.0012) a = m; else b = m; } return a;
   }
+  rayHits(p, d, len, w) { // lancer de rayon sur les os et organes, p et d en repère local ; w = true : renvoie les organes aussi
+    const M = this.body.matrixWorld, o = this._v[0].copy(p).applyMatrix4(M), dd = this._v[1].copy(d).transformDirection(M);
+    this.ray.set(o, dd); this.ray.far = len + 0.002; return this.ray.intersectObjects(this.inner, false);
+  }
+  firstBone(p, d, len) { // premier os rencontré : { m, t0, t1 } (profondeurs le long du segment)
+    const hs = this.rayHits(p, d, len); let best = null; const seen = new Map();
+    for (const h of hs) { const m = h.object, u = m.userData; if (u.kind !== 'bone' || !m.visible) continue; let e = seen.get(m); if (!e) { e = { m, t0: h.distance, t1: h.distance, n: 0 }; seen.set(m, e); } e.t1 = h.distance; e.n++; }
+    seen.forEach((e) => { if (!best || e.t0 < best.t0) best = e; }); return best;
+  }
+  /* trace la trajectoire dans le gel : segments droits (la direction ne change qu'aux os et à la bascule), profondeur de résistance en cm de gel */
+  trace(p0, d0, B) {
+    const segs = [], bones = []; let pos = p0.clone(), dir = d0.clone(), s = 0, rho = 0, through = false, stopped = false, yawn = false, guard = 0;
+    const events = []; const planYaw = (from) => { events.length = 0; if (B.dev > 0.01) events.push({ s: from - 0.03, a: B.dev * 0.3 }, { s: from + 0.01, a: B.dev * 0.4 }, { s: from + 0.05, a: B.dev * 0.3 }); };
+    if (B.kind === 'yaw' || B.kind === 'frag') planYaw(B.dfsp); else if (B.kind === 'tumble') planYaw(0.08);
+    const axisK = V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); const rot = (dv, ang, fresh) => { const k = fresh ? V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)) : axisK, ax = k.clone().sub(dv.clone().multiplyScalar(k.dot(dv))); if (ax.lengthSq() < 1e-8) return; ax.normalize(); dv.applyAxisAngle(ax, ang).normalize(); };
+    while (guard++ < 16) {
+      const rem = B.pen - rho; if (rem <= 0.0006) { stopped = true; break; }
+      const ev = events.find((e) => !e.done), evLen = ev ? Math.max(0, ev.s - s) : Infinity, gl = this.gelLen(pos, dir, rem + 0.02);
+      let segLen = Math.min(rem, evLen, gl); const bh = segLen > 0.002 ? this.firstBone(pos, dir, segLen) : null;
+      if (bh) {
+        const u = bh.m.userData, chord = Math.max(0.0, bh.t1 - bh.t0), th = clamp(u.hollow ? Math.min(0.007, bh.n > 1 ? chord : 0.007) : chord, 0.006, 0.05), cost = th * BONE_K;
+        if (rho + bh.t0 + th + cost > B.pen) { const stopAt = bh.t0 + Math.max(0.002, (B.pen - rho - bh.t0) / 2); segs.push({ a: pos.clone(), d: dir.clone(), len: stopAt, s0: s, rho0: rho }); bones.push({ m: bh.m, part: u.part, s: s + bh.t0, th, p: pos.clone().addScaledVector(dir, bh.t0), stop: true }); s += stopAt; pos.addScaledVector(dir, stopAt); rho = B.pen; stopped = true; break; }
+        const L1 = Math.min(segLen, bh.t0 + th);
+        segs.push({ a: pos.clone(), d: dir.clone(), len: L1, s0: s, rho0: rho }); bones.push({ m: bh.m, part: u.part, s: s + bh.t0, th, p: pos.clone().addScaledVector(dir, bh.t0), stop: false });
+        pos.addScaledVector(dir, L1); s += L1; rho += L1 + cost;
+        rot(dir, rnd(0.2, 1) * (B.rifle ? 8 : 5) * DEG, true);        // déviation après un os (indicatif)
+        if (!yawn && (B.kind === 'yaw' || B.kind === 'frag' || B.kind === 'tumble') && s < B.neck) { yawn = true; B.neck = s; B.dfsp = s + B.dd; if (B.kind !== 'tumble') planYaw(B.dfsp); }
+        continue;
+      }
+      segs.push({ a: pos.clone(), d: dir.clone(), len: segLen, s0: s, rho0: rho }); pos.addScaledVector(dir, segLen); s += segLen; rho += segLen;
+      if (ev && Math.abs(segLen - evLen) < 1e-9) { rot(dir, ev.a); ev.done = true; continue; }
+      if (segLen >= gl - 1e-9 && gl < rem) { through = true; break; }
+      if (segLen >= rem - 1e-9) { stopped = true; break; }
+    }
+    return { segs, bones, through, stopped, end: pos, endDir: dir, L: s, rhoEnd: rho };
+  }
+  /* résumé des positions le long du trajet pour le tracé : N+1 échantillons régulièrement espacés */
+  sample(tr, out) {
+    const N = GS.NS, L = Math.max(tr.L, 1e-4); let si = 0;
+    for (let i = 0; i <= N; i++) {
+      const s = (i / N) * L; while (si < tr.segs.length - 1 && s > tr.segs[si].s0 + tr.segs[si].len + 1e-9) si++;
+      const sg = tr.segs[si], t = clamp(s - sg.s0, 0, sg.len); out.cx[i] = sg.a.x + sg.d.x * t; out.cy[i] = sg.a.y + sg.d.y * t; out.cz[i] = sg.a.z + sg.d.z * t; out.tx[i] = sg.d.x; out.ty[i] = sg.d.y; out.tz[i] = sg.d.z; out.rho[i] = sg.rho0 + t;
+    }
+  }
+  /* ---------- le coup ---------- */
   onHit(hit, b) {
     const w = this.world, depth = b.depth || 0, dist = hit.point.distanceTo(w.player.pos), pan = w.pan(hit.point);
-    const T = b.type || ammoTypes({ ammo: b.ammoKey })[0] || { gel: { pen: 40, exp: 9, tc: 8 } }, g = T.gel, A = AMMO[b.ammoKey] || AMMO['9x19'], cal = A.cal;
-    const vr = clamp(b.speed / (b.v0 || b.speed || 1), 0.2, 1.15), opens = g.exp > cal * 1.2, exp = opens && vr < 0.7 ? lerp(cal, g.exp, 0.55) : g.exp;
-    let pen = (g.pen / 100) * (0.45 + 0.55 * vr) * (opens && exp < g.exp ? 1.3 : 1) * (b.pellet && T.id !== 'slug' ? rnd(0.85, 1.1) : 1);
-    let dir = b.dir.clone().normalize();
-    // épaisseur traversée : on cherche la sortie depuis l'autre côté
-    const far = hit.point.clone().addScaledVector(dir, 1.3); this.ray.set(far, dir.clone().negate()); this.ray.far = 1.3;
-    const backs = this.ray.intersectObject(hit.object, false); const exitP = backs.length && backs[0].point.distanceTo(hit.point) > 0.008 ? backs[0].point : hit.point.clone().addScaledVector(dir, 0.25);
-    const thick = exitP.distanceTo(hit.point);
-    // ce que la balle rencontre dedans : os et organes, dans l'ordre
-    this.ray.set(hit.point, dir); this.ray.far = Math.min(pen, thick); const inner = this.ray.intersectObjects(this.inner, false);
-    let lost = 0, boneHit = false, seen = new Set();
-    for (const h of inner) {
-      if (h.distance > pen - lost) break; const u = h.object.userData; if (seen.has(h.object)) continue; seen.add(h.object);
-      if (u.kind === 'bone') { boneHit = true; lost += u.part === 'skull' ? 0.04 : 0.025; this.bits(h.point, dir.clone().negate(), 14, [0.9, 0.86, 0.76], 0.009, 2.4); dir.add(V3(rnd(-0.12, 0.12), rnd(-0.12, 0.12), rnd(-0.12, 0.12))).normalize(); }
-      else { this.hurt(h.object); this.leak(h.point, dir, true); }
+    const B = gelBallistics(b), cal = B.cal, P = gelProfile(B, this._P);
+    this.body.updateMatrixWorld(true); const M = this.body.matrixWorld, inv = new THREE.Matrix4().copy(M).invert();
+    const p0 = hit.point.clone().applyMatrix4(inv), d0 = b.dir.clone().transformDirection(inv).normalize();
+    // 1. trajet : entrée exactement au point touché, même direction que la balle
+    const tr = B.pen < 0.03 ? this.traceShort(p0, d0, B) : this.trace(p0, d0, B), N = GS.NS;
+    const sm = this.sm || (this.sm = { cx: new Float32Array(N + 1), cy: new Float32Array(N + 1), cz: new Float32Array(N + 1), tx: new Float32Array(N + 1), ty: new Float32Array(N + 1), tz: new Float32Array(N + 1), rho: new Float32Array(N + 1) });
+    this.sample(tr, sm);
+    // 2. énergie déposée : rapport entre le dépôt cumulé à la fin du trajet et l'énergie d'entrée
+    const Fend = profAt(P, P.F, tr.rhoEnd, B.pen), Edep = B.E0 * (tr.through ? Fend : 1), Eout = tr.through ? B.E0 * (1 - Fend) : 0, vOut = tr.through ? Math.sqrt(2 * Eout / B.m) : 0;
+    // 3. cavité temporaire et canal permanent le long du trajet
+    const slot = this.openSlot(), Ls = Math.max(tr.L, 1e-4), cal2 = cal, tcR = B.tc / 2; let maxRt = 0, ta = 0;
+    const clamp0 = (v) => Math.max(0.0008, v);
+    for (let i = 0; i <= N; i++) {
+      const rho = sm.rho[i], s = (i / N) * Ls; let rp, phi = 0;
+      if (B.kind === 'yaw' || B.kind === 'frag' || B.kind === 'tumble') {
+        const a = B.kind === 'tumble' ? 0.06 : B.neck, bb = B.kind === 'tumble' ? 0.3 : B.neck + 2 * B.dd;
+        phi = B.kind === 'tumble' ? (Math.PI * 0.42) * Math.abs(Math.sin((Math.PI * s) / 0.22)) : Math.PI * smooth(a, bb, s);
+        const wd = cal2 * Math.abs(Math.cos(phi)) + B.lb * cal2 * Math.abs(Math.sin(phi)); rp = 0.5 * wd * (B.kind === 'frag' && s > B.dfsp + 0.04 ? 0.8 : 0.9);
+      } else if (B.kind === 'hp') { const k = smooth(B.neck, B.neck + 0.03, s); rp = 0.5 * lerp(cal2 * 1.05, B.expMm / 1000, k) * (1 - 0.15 * smooth(0.7 * Ls, Ls, s)); }
+      else if (B.kind === 'slug') rp = 0.5 * lerp(0.012, B.expMm / 1000, smooth(0.0, 0.1, s)) * 0.85;
+      else rp = cal2 * 0.55;
+      const hn = profAt(P, P.h, rho, B.pen) / P.hmax; let Rt = tcR * Math.sqrt(Math.max(hn, 0)) * (B.kind === 'pellet' ? 0.5 : 1);
+      const cl = gelClear(sm.cx[i], sm.cy[i], sm.cz[i]); const cap = Math.max(0.004, 0.9 * cl); Rt = Math.min(Rt, cap); rp = Math.min(rp, cap * 0.85);
+      slot.rp[i] = clamp0(rp); slot.rt[i] = Math.max(Rt, 0); if (Rt > maxRt) maxRt = Rt;
     }
-    const eff = Math.max(0.02, pen - lost), through = eff > thick, L = Math.min(eff, thick);
-    // trajet dessiné dans le gel (repère local du buste)
-    this.body.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(this.body.matrixWorld).invert(), q = this.body.getWorldQuaternion(new THREE.Quaternion()).invert();
-    this.addChannel(hit.point.clone().applyMatrix4(inv), dir.clone().applyQuaternion(q).normalize(), L, g, exp, cal, through, opens);
-    // entrée : petite gerbe de gel ; sortie : gros arrachement si la balle s'ouvre ou bascule
-    const gelCol = [0.86, 0.64, 0.3], energy = (A.g / 1000) * b.speed * b.speed * 0.5; // énergie (J) à l'impact
-    this.bits(hit.point, dir.clone().negate(), 8, gelCol, 0.014, 1.6);
-    if (through) {
-      const big = (opens || g.yaw) ? 1.8 : 1; this.bits(exitP, dir, Math.round(14 * big), gelCol, 0.02 * big, 2.6); this.leak(exitP, dir, energy > 900);
-      const nb = depth < 3 ? w.fire(exitP.clone().addScaledVector(dir, 0.01), dir.clone(), b.ammoKey, { mv: Math.max(40, b.speed * (1 - thick / pen) * 0.8), pellet: b.pellet, type: b.type }) : null; if (nb) nb.depth = depth + 1;
-    } else this.leak(hit.point, dir.clone().negate(), false);
-    // tête : un projectile très énergique fait éclater la tête de gel et le crâne
-    if (hit.object === this.headGel && this.headGel.visible && energy > 1600) { this.headGel.visible = false; this.skull.forEach((s) => (s.visible = false)); const hp = this.headGel.getWorldPosition(V3()); this.bits(hp, dir, 60, gelCol, 0.03, 3.2); this.bits(hp, dir, 40, [0.9, 0.86, 0.76], 0.012, 3); this.leak(hp, dir, true); SFX.thud(0.8, 90); }
-    // réaction du corps : tremblement du gel, bascule autour du pied, chute si le choc est trop fort
-    const p = (A.g / 1000) * b.speed * (b.pellet ? 1 : 1), lever = clamp(hit.point.y - (this.group.position.y + this.tableTop), 0.05, 0.9);
-    const axis = V3(0, 1, 0).cross(dir).normalize(), dw = (p * lever) / 4.9 * 2.2;
-    this.om.addScaledVector(axis, dw); this.wob = Math.min(1.6, this.wob + 0.35 + energy / 1500);
-    // sons : choc mouillé du gel, craquement d'os
-    SFX.thud(0.55, 120); SFX.impact('dirt', dist, pan); if (boneHit) { SFX.click(0.6, 3400, 0.025, 0.2); setTimeout(() => SFX.click(0.4, 2200, 0.03, 0.2), 25); }
-    if (depth === 0) w.session.hit({ score: 1, label: boneHit ? 'Os touché' : (inner.some((h) => h.object.userData.kind === 'organ') ? 'Organe touché' : 'Mannequin touché'), kind: 'dummy', dist, target: this, fresh: true });
+    // temps d'arrivée de la balle à chaque échantillon (vitesse tirée de l'énergie restante), et temps de la cavité locale (proportionnel au rayon)
+    for (let i = 0; i <= N; i++) {
+      const E = B.E0 * (1 - profAt(P, P.F, sm.rho[i], B.pen)), v = Math.max(40, Math.sqrt(2 * Math.max(E, 0) / B.m)); slot.ta[i] = ta; ta += (Ls / N) / v * 1000; slot.tcv[i] = CAV_TC_9MM * clamp(slot.rt[i] / CAV_R_9MM, 0.35, 3);
+    }
+    const Tc = CAV_TC_9MM * clamp(maxRt / CAV_R_9MM, 0.35, 3); // instant du premier effondrement au point le plus large
+    // repère des anneaux : transport parallèle le long de la polyligne
+    let ux = 0, uy = 0, uz = 0; for (let i = 0; i <= N; i++) {
+      const tx = sm.tx[i], ty = sm.ty[i], tz = sm.tz[i];
+      if (i === 0) { if (Math.abs(ty) < 0.9) { ux = tz; uy = 0; uz = -tx; } else { ux = 0; uy = -tz; uz = ty; } }
+      const dp = ux * tx + uy * ty + uz * tz; ux -= tx * dp; uy -= ty * dp; uz -= tz * dp; const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+      slot.cen[i * 3] = sm.cx[i]; slot.cen[i * 3 + 1] = sm.cy[i]; slot.cen[i * 3 + 2] = sm.cz[i]; slot.uu[i * 3] = ux; slot.uu[i * 3 + 1] = uy; slot.uu[i * 3 + 2] = uz;
+      slot.vv[i * 3] = ty * uz - tz * uy; slot.vv[i * 3 + 1] = tz * ux - tx * uz; slot.vv[i * 3 + 2] = tx * uy - ty * ux;
+    }
+    this.writePerm(slot, tr.through);
+    let ipk = 0; for (let i = 0; i <= N; i++) if (slot.rt[i] > slot.rt[ipk]) ipk = i;
+    slot.t = 0; slot.anim = true; slot.revealed = false; slot.tReveal = slot.ta[ipk] + slot.tcv[ipk]; slot.tEnd = ta + Tc * 2.3; slot.through = tr.through; slot.Tc = Tc; slot.maxRt = maxRt; slot.arrive = ta;
+    // 4. organes et os touchés (trajet réel et cavité)
+    const hitParts = { bones: [], organs: [] }, burst = [];
+    for (const bn of tr.bones) { hitParts.bones.push(bn.part); this.breakBone(bn.m, B, bn); }
+    const organHit = new Set(); tr.segs.forEach((sg) => { if (sg.len < 0.002) return; for (const h of this.rayHits(sg.a, sg.d, sg.len)) { const m = h.object; if (m.userData.kind === 'organ' && !organHit.has(m)) organHit.add(m); } });
+    for (const m of this.organs) {
+      const c = m.position; let dmin = 1e9, sAt = 0;
+      for (const sg of tr.segs) { const rx = c.x - sg.a.x, ry = c.y - sg.a.y, rz = c.z - sg.a.z, t = clamp(rx * sg.d.x + ry * sg.d.y + rz * sg.d.z, 0, sg.len), dd = Math.hypot(rx - sg.d.x * t, ry - sg.d.y * t, rz - sg.d.z * t); if (dd < dmin) { dmin = dd; sAt = sg.s0 + t; } }
+      const Rn = slot.rt[Math.min(N, Math.round((sAt / Ls) * N))] || 0, direct = organHit.has(m), near = dmin - (m.userData.rad || 0.04) < (ORGAN_K[m.userData.part] || 1) * Rn * 0.9;
+      if ((direct || near) && tr.L > 0.004) { burst.push(m); hitParts.organs.push(m.userData.part + (direct ? '' : '~')); }
+    }
+    burst.forEach((m) => this.hurt(m));
+    // 5. fragments : bascule + cannelure (5,56, .308), esquilles d'os, balle restante
+    const fragN = this.makeFragments(tr, B, slot, p0, d0);
+    // 6. trous d'entrée et de sortie, jets, projections
+    const nEnt = hit.normal ? hit.normal.clone().transformDirection(inv).normalize() : d0.clone().negate();
+    const fluid = burst.length > 0, rEnt = 0.5 * cal * (1 + 0.3 * clamp(B.v / 900, 0, 1.2)) * (B.kind === 'hp' || B.kind === 'slug' ? 1.0 : 1.0);
+    this.addHole(p0, nEnt, rEnt, false, fluid, B);
+    let exitP = null, exitD = null, rExit = 0;
+    if (tr.through) {
+      exitP = tr.end.clone(); exitD = tr.endDir.clone(); const g1 = 0.003, nx = gelClear(exitP.x - g1, exitP.y, exitP.z) - gelClear(exitP.x + g1, exitP.y, exitP.z), ny = gelClear(exitP.x, exitP.y - g1, exitP.z) - gelClear(exitP.x, exitP.y + g1, exitP.z), nz = gelClear(exitP.x, exitP.y, exitP.z - g1) - gelClear(exitP.x, exitP.y, exitP.z + g1);
+      const nExit = V3(nx, ny, nz); if (nExit.lengthSq() < 1e-12) nExit.copy(exitD); nExit.normalize();
+      rExit = rEnt * (B.kind === 'hp' || B.kind === 'yaw' || B.kind === 'frag' || B.kind === 'slug' ? 2.6 : 1.6); this.addHole(exitP, nExit, rExit, true, fluid, B);
+    }
+    this.scheduleJets(slot, p0, d0, exitP, exitD, B, Edep, fluid, tr, rEnt, rExit);
+    // 7. tête : l'éclatement hydraulique de la sphère est systématique avec un fusil (Taylor 2022, 10 tirs sur 10), l'éjection du simulant de cerveau (Krönlein) aussi à très courte distance en 7,62x39
+    const skullHit = tr.bones.some((x) => x.part === 'skull');
+    if (skullHit) this.headBurst(tr, B, p0, d0, exitP, exitD, dist);
+    // 8. mouvement : quantité de mouvement réellement transmise (aucun envol)
+    const dp = B.m * (B.v - vOut) * (B.pellet ? 1 : 1), lever = clamp(p0.y, 0.05, 0.7), dh = V3(b.dir.x, 0, b.dir.z); if (dh.lengthSq() < 1e-6) dh.set(0, 0, -1); dh.normalize();
+    const dw = (dp * lever) / ((MAN_MASS * MAN_H * MAN_H) / 3); this.om.x += dh.z * dw; this.om.z += -dh.x * dw;
+    const spine = tr.bones.some((x) => x.part === 'spine');
+    if (!this.fallen && spine && Edep > 1400) { this.fallen = 0.001; this.fallAxis = V3(dh.z, 0, -dh.x).normalize(); SFX.thud(0.5, 140); }       // liaison colonne-tube rompue : seul cas de chute (règle de jeu indicative)
+    // 9. sons
+    SFX.thud(0.5 + 0.1 * clamp(Edep / 1500, 0, 1), 120); SFX.impact('dirt', dist, pan); if (tr.bones.length) { SFX.click(0.6, 3400, 0.025, 0.2); setTimeout(() => SFX.click(0.4, 2200, 0.03, 0.2), 25); }
+    // 10. continuation : la balle ressort avec l'énergie restante
+    if (tr.through && vOut > 60 && depth < 3) { const exW = exitP.clone().applyMatrix4(M), dW = exitD.clone().transformDirection(M), nb = w.fire(exW.addScaledVector(dW, 0.012), dW, b.ammoKey, { mv: Math.max(40, vOut), pellet: b.pellet, type: b.type }); if (nb) nb.depth = depth + 1; }
+    // 11. trace du tir pour les tests, et résumé lisible
+    const rec = this.lastShot = { v: 2, id: ++this.shotCount, entry: hit.point.clone(), dir: b.dir.clone().normalize(), pts: null, L: tr.L, pen: B.pen, through: tr.through, exit: exitP ? exitP.clone().applyMatrix4(M) : null, exitDir: exitD ? exitD.clone().transformDirection(M) : null, kind: B.kind, key: B.key, E0: B.E0, Edep, Eout, vOut, m: B.m, speed: B.v, slot: slot.k, Tc, maxRt, neck: B.neck, dfsp: B.dfsp, dev: B.dev, parts: hitParts, frag: fragN, rEnt, rExit, dp, omegaAdd: dw, tcv0: slot.tcv[0], tcv: Array.from(slot.tcv), rp: Array.from(slot.rp), rt: Array.from(slot.rt), ta: Array.from(slot.ta), segs: tr.segs.map((sg) => ({ a: sg.a.clone(), d: sg.d.clone(), len: sg.len })), p0, d0, depth, bones: tr.bones.map((x) => x.part) };
+    if (this.log.length > 80) this.log.shift(); this.log.push(rec);
+    if (depth === 0) {
+      const pr = ['skull', 'cœur', 'spine', 'poumon', 'foie', 'estomac', 'intestins', 'rib', 'clavicle', 'jaw'], all = tr.bones.map((x) => x.part).concat(burst.map((m) => m.userData.part)), top = pr.find((k) => all.includes(k));
+      const lab = top ? (PART_FR[top] + (burst.some((m) => m.userData.part === top) ? ' percé' : ' touché')) : 'Mannequin touché'; w.session.hit({ score: 1, label: lab.replace('Côte touché', 'Côte brisée').replace('Colonne touché', 'Colonne brisée').replace('Crâne touché', 'Crâne fracturé'), kind: 'dummy', dist, target: this, fresh: true });
+    }
     return true;
   }
-  hurt(m) { if (m.userData.hurt) return; m.userData.hurt = true; const mt = m.material; if (!mt._own) { m.material = mt.clone(); m.material._own = true; } m.material.color.multiplyScalar(0.55); m.material.emissive = C(0x5a0000); m.material.emissiveIntensity = 0.5; this.anim.push({ m, t: 0, organ: true, s0: m.scale.clone() }); }
-  reset() {
-    this.wounds.children.slice().forEach((c) => { this.wounds.remove(c); if (c.geometry) c.geometry.dispose(); });
-    this.inner.forEach((m) => { if (m.userData.hurt) { m.userData.hurt = false; const k = m.userData.part; m.material = k === 'cœur' || k === 'poumon' || k === 'foie' || k === 'estomac' || k === 'intestins' ? m.material : this.boneMat; } });
-    this.body.remove(this.wounds); this.group.remove(this.pivot); this.hitMeshes.forEach((h) => { const i = this.world.colliders.indexOf(h); if (i >= 0) this.world.colliders.splice(i, 1); });
-    this.hitMeshes = []; this.inner = []; this.anim = []; this.leaks = []; this.stains.forEach((s) => this.world.scene.remove(s)); this.stains = [];
-    this.tilt.set(0, 0, 0); this.om.set(0, 0, 0); this.fallen = 0; this.wob = 0;
-    this.buildBody(); this.hitMeshes.forEach((h) => this.world.colliders.push(h));
+  traceShort(p0, d0, B) { // grenaille : quelques millimètres à quelques centimètres, un seul segment
+    const gl = this.gelLen(p0, d0, B.pen + 0.01), L = Math.min(B.pen, gl);
+    return { segs: [{ a: p0.clone(), d: d0.clone(), len: L, s0: 0, rho0: 0 }], bones: [], through: gl < B.pen, stopped: gl >= B.pen, end: p0.clone().addScaledVector(d0, L), endDir: d0.clone(), L, rhoEnd: L };
   }
-  update(dt) {
-    this.t += dt; const P = this.pivot;
-    // bascule amortie autour du pied ; au-delà de ~24° le mannequin tombe de la table
-    if (!this.fallen) {
-      const k = 34, c = 3.2; this.om.x += (-k * this.tilt.x - c * this.om.x) * dt; this.om.z += (-k * this.tilt.z - c * this.om.z) * dt;
-      this.tilt.x += this.om.x * dt; this.tilt.z += this.om.z * dt;
-      if (Math.hypot(this.tilt.x, this.tilt.z) > 0.42) { this.fallen = 0.001; this.fallAxis = V3(this.tilt.x, 0, this.tilt.z).normalize(); SFX.thud(0.5, 140); }
-      P.rotation.set(this.tilt.x, 0, this.tilt.z);
-    } else if (this.fallen < 1) {
-      this.fallen = Math.min(1, this.fallen + dt * 1.4); const u = Ease.in(this.fallen), ang = lerp(0.42, 1.5, u);
-      P.rotation.set(this.fallAxis.x * ang, 0, this.fallAxis.z * ang); P.position.y = lerp(this.tableTop, 0.16, u); P.position.x = -this.fallAxis.z * 0.35 * u; P.position.z = this.fallAxis.x * 0.35 * u;
-      if (this.fallen >= 1) { SFX.thud(0.9, 80); SFX.impact('dirt', 6, 0); this.stains.forEach((s) => (s.position.y = 0.012)); }
+  openSlot() { // réserve circulaire : le plus ancien canal est remplacé quand il n'y a plus de place
+    const sl = this.slots[this.slotIdx]; this.slotIdx = (this.slotIdx + 1) % GS.SLOTS; this.clearSlot(sl); sl.on = true; return sl;
+  }
+  clearSlot(sl) {
+    const zero = (geo, off, n) => { geo.attributes.position.array.fill(0, off * 3, (off + n) * 3); geo.attributes.position.needsUpdate = true; };
+    zero(this.permGeo, sl.k * (GS.NS + 1) * GS.NRP, (GS.NS + 1) * GS.NRP); zero(this.cavGeo, sl.k * (GS.NS + 1) * GS.NRT, (GS.NS + 1) * GS.NRT); zero(this.crackGeo, sl.k * 108, 108); sl.on = false; sl.anim = false; sl.nCrack = 0; sl.nBub = 0;
+  }
+  writePerm(sl, through) {
+    const N = GS.NS, NR = GS.NRP, arr = this.permGeo.attributes.position.array, base = sl.k * (N + 1) * NR * 3;
+    for (let i = 0; i <= N; i++) {
+      let r = sl.rp[i]; if (i === N && !through) r *= 0.05;
+      for (let j = 0; j < NR; j++) { const o = base + (i * NR + j) * 3, c = this.cs8[j] * r, s = this.sn8[j] * r; arr[o] = sl.cen[i * 3] + sl.uu[i * 3] * c + sl.vv[i * 3] * s; arr[o + 1] = sl.cen[i * 3 + 1] + sl.uu[i * 3 + 1] * c + sl.vv[i * 3 + 1] * s; arr[o + 2] = sl.cen[i * 3 + 2] + sl.uu[i * 3 + 2] * c + sl.vv[i * 3 + 2] * s; }
     }
-    // le gel tremble après chaque impact
-    if (this.wob > 0.001) { this.wob *= Math.exp(-dt * 5.5); const s = Math.sin(this.t * 46) * 0.035 * this.wob; this.body.scale.set(1 + s, 1 - s * 0.7, 1 + s * 0.6); } else this.body.scale.set(1, 1, 1);
-    // cavités qui s'ouvrent puis se referment, organes qui se contractent
-    for (let i = this.anim.length - 1; i >= 0; i--) { const a = this.anim[i]; a.t += dt; if (a.organ) { const k = 1 + Math.sin(a.t * 30) * 0.08 * Math.exp(-a.t * 4); a.m.scale.copy(a.s0).multiplyScalar(k); if (a.t > 1.2) { a.m.scale.copy(a.s0); this.anim.splice(i, 1); } continue; } const u = a.t / 0.22, kk = u < 0.45 ? Ease.out(u / 0.45) * 1.3 : lerp(1.3, 1, Ease.io((u - 0.45) / 0.55)); a.m.scale.set(kk, 1, kk); if (u >= 1) { a.m.scale.set(1, 1, 1); this.anim.splice(i, 1); } }
-    // poches de liquide : gouttes qui coulent le long du gel et flaque qui s'étale
-    const w = this.world;
+    this.permGeo.attributes.position.needsUpdate = true;
+  }
+  /* un tube coloré dans la réserve des fragments : points a->b, rayon croissant vers b (goutte) ou constant */
+  addFragTrack(ax, ay, az, bx, by, bz, r0, r1, col) {
+    const k = this.fragIdx; this.fragIdx = (this.fragIdx + 1) % GS.FR; const NRF = GS.NRF, NFR = GS.NFR, pa = this.fragGeo.attributes.position.array, ca = this.fragGeo.attributes.color.array, base = k * NFR * NRF;
+    const dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz) || 1e-4, tx = dx / L, ty = dy / L, tz = dz / L;
+    let ux, uy, uz; if (Math.abs(ty) < 0.9) { ux = tz; uy = 0; uz = -tx; } else { ux = 0; uy = -tz; uz = ty; } const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul; const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
+    for (let i = 0; i < NFR; i++) { const f = i / (NFR - 1), r = lerp(r0, r1, f) * (i === NFR - 1 ? 0.2 : 1), cx = ax + dx * f, cy = ay + dy * f, cz = az + dz * f;
+      for (let j = 0; j < NRF; j++) { const a = (j / NRF) * TAU, c = Math.cos(a) * r, s = Math.sin(a) * r, o = (base + i * NRF + j) * 3; pa[o] = cx + ux * c + vx * s; pa[o + 1] = cy + uy * c + vy * s; pa[o + 2] = cz + uz * c + vz * s; ca[o] = col[0]; ca[o + 1] = col[1]; ca[o + 2] = col[2]; } }
+    this.fragGeo.attributes.position.needsUpdate = true; this.fragGeo.attributes.color.needsUpdate = true; return k;
+  }
+  /* éclats le long de trajectoires secondaires : balle qui se brise (bascule + cannelure), esquilles d'os, balle restante dans le gel */
+  makeFragments(tr, B, slot, p0, d0) {
+    let n = 0; const at = (s) => { let i = 0; while (i < tr.segs.length - 1 && s > tr.segs[i].s0 + tr.segs[i].len) i++; const sg = tr.segs[i], t = clamp(s - sg.s0, 0, sg.len); return { p: sg.a.clone().addScaledVector(sg.d, t), d: sg.d.clone() }; };
+    const spread = (d, half) => { const a = V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).cross(d).normalize(), v = d.clone().applyAxisAngle(a, rnd(0, half)); return v.normalize(); };
+    const track = (p, dv, ln, r, col) => { let L = 0; const st = 0.005; while (L < ln && gelClear(p.x + dv.x * (L + st), p.y + dv.y * (L + st), p.z + dv.z * (L + st)) > 0.003) L += st; if (L < 0.006) return; this.addFragTrack(p.x, p.y, p.z, p.x + dv.x * L, p.y + dv.y * L, p.z + dv.z * L, r * 0.25, r, col); n++; };
+    if (B.nfrag && tr.L > B.dfsp + 0.01) {
+      const { p, d } = at(B.dfsp), cnt = Math.round(rnd(B.nfrag[0], B.nfrag[1]) * clamp(B.vr, 0.5, 1));    // nombre et cône des éclats : [à confirmer], indicatifs
+      for (let i = 0; i < cnt; i++) track(p, spread(d, rnd(8, 30) * DEG), rnd(0.03, 0.12), rnd(0.0011, 0.002), [0.4, 0.4, 0.44]);
+      for (let i = 0; i < (B.deep || 0); i++) track(p, spread(d, 6 * DEG), rnd(0.12, 0.22), 0.0021, [0.5, 0.5, 0.54]); // M855 : pointe d'acier séparée, deux canaux profonds
+    }
+    for (const bn of tr.bones) { if (!bn.p || bn.stop) continue; const cnt = Math.round(rnd(2, 4) * clamp(B.E0 / 800, 0.4, 1.6)); const sd = at(bn.s).d; for (let i = 0; i < cnt; i++) track(bn.p, spread(sd, rnd(10, 40) * DEG), rnd(0.02, 0.07), rnd(0.0012, 0.0021), [0.95, 0.92, 0.82]); }
+    if (!tr.through) { const e = tr.end, d = tr.endDir, c = B.cal, hp = B.kind === 'hp' || B.kind === 'slug'; const ln = c * (hp ? 1.1 : 2.4), r = hp ? B.expMm / 2000 : c * 0.5; this.addFragTrack(e.x - d.x * ln, e.y - d.y * ln, e.z - d.z * ln, e.x, e.y, e.z, r * 0.7, r, hp ? [0.78, 0.5, 0.3] : [0.7, 0.48, 0.28]); n++; }
+    return n;
+  }
+  addHole(p, n, r, isExit, fluid, B) { // disque sombre + bord de gel retourné ; la sortie est plus grande et dentelée
+    const k = this.holeIdx; this.holeIdx = (this.holeIdx + 1) % GS.HOLES; const NRH = GS.NRH, pa = this.holeGeo.attributes.position.array, ca = this.holeGeo.attributes.color.array, base = k * (1 + 2 * NRH);
+    let ux, uy, uz; if (Math.abs(n.y) < 0.9) { ux = n.z; uy = 0; uz = -n.x; } else { ux = 0; uy = -n.z; uz = n.y; } const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul; const vx = n.y * uz - n.z * uy, vy = n.z * ux - n.x * uz, vz = n.x * uy - n.y * ux;
+    const put = (idx, x, y, z, c) => { const o = (base + idx) * 3; pa[o] = x; pa[o + 1] = y; pa[o + 2] = z; ca[o] = c[0]; ca[o + 1] = c[1]; ca[o + 2] = c[2]; };
+    const lift = 0.0009; put(0, p.x + n.x * lift, p.y + n.y * lift, p.z + n.z * lift, [0.07, 0.02, 0.015]);
+    const dark = [0.1, 0.03, 0.02], rim = isExit ? (fluid ? [0.82, 0.38, 0.34] : [0.84, 0.92, 0.96]) : [0.88, 0.95, 0.99], rimR = isExit ? 1.9 : 1.45;
+    for (let j = 0; j < NRH; j++) { const a = (j / NRH) * TAU + (isExit ? rnd(-0.12, 0.12) : 0), jag = isExit ? (j % 2 ? rnd(0.7, 1.0) : rnd(1.1, 1.6)) : 1, c = Math.cos(a), s = Math.sin(a), rr = r * jag, ro = r * rimR * jag * (isExit ? rnd(1, 1.3) : 1);
+      put(1 + j, p.x + (ux * c + vx * s) * rr + n.x * lift, p.y + (uy * c + vy * s) * rr + n.y * lift, p.z + (uz * c + vz * s) * rr + n.z * lift, dark);
+      put(1 + NRH + j, p.x + (ux * c + vx * s) * ro + n.x * lift * 2.2, p.y + (uy * c + vy * s) * ro + n.y * lift * 2.2, p.z + (uz * c + vz * s) * ro + n.z * lift * 2.2, rim); }
+    this.holeGeo.attributes.position.needsUpdate = true; this.holeGeo.attributes.color.needsUpdate = true;
+  }
+  /* jets : par l'entrée dans un cône autour de l'axe inverse (+-13 degrés, extrêmes 45), de 6 à 45 m/s, 60 à 100 ms, départ au premier effondrement ;
+     couronne et petite éclaboussure à l'entrée pendant 0,2 ms ; à la sortie : projection de gel et de liquide le long de la balle (cône à confirmer : on reprend +-13 degrés, plus large) */
+  scheduleJets(slot, p0, d0, exitP, exitD, B, Edep, fluid, tr, rEnt, rExit) {
+    const pellet = B.pellet, nj = pellet ? 1 : clamp(3 + Math.round(Edep / 160), 3, 11), dur = rnd(60, 100), t0 = slot.tReveal;
+    const gelC = [0.8, 0.9, 0.95], red = [0.42, 0.02, 0.014];
+    const add = (p, d, t0, t1, rate, sp, cone, col, size) => { const e = this.emit.find((x) => !x.on); if (!e) return; e.on = true; e.t = 0; e.t0 = t0; e.t1 = t1; e.next = t0; e.rate = rate; e.p.copy(p); e.d.copy(d); e.sp = sp; e.cone = cone; e.r = col[0]; e.g = col[1]; e.b = col[2]; e.size = size; };
+    add(p0, d0.clone().negate(), 0, 0.2, 14, rnd(3, 8), 60 * DEG, gelC, 0.008);                            // couronne : éversion de gel pendant 0,2 ms
+    const dn = d0.clone().negate();
+    for (let i = 0; i < nj; i++) { const ang = clamp(gaussN() * 13, -45, 45) * DEG, perp = V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).cross(dn).normalize(), dj = dn.clone().applyAxisAngle(perp, ang); add(p0, dj, t0, t0 + dur, fluid ? 0.16 : 0.05, Math.max(6, rnd(6, 45) * clamp(0.35 + Edep / 700, 0.35, 1)), 3 * DEG, fluid ? red : gelC, fluid ? 0.012 : 0.007); }
+    if (exitP) { add(exitP, exitD, tr.L > 0 ? slot.arrive : 0, slot.arrive + 1.2, 18, rnd(10, 40), 28 * DEG, fluid ? red : gelC, 0.013); add(exitP, exitD, t0, t0 + dur * 0.7, fluid ? 0.1 : 0.04, rnd(6, 35), 22 * DEG, fluid ? red : gelC, 0.011); }
+    if (fluid) { this.leak(p0, true); if (exitP) this.leak(exitP, false); }
+  }
+  runEmitters(dms) {
+    const w = this.world, M = this.body.matrixWorld, W = this._v[2], D = this._v[3];
+    for (let ei = 0; ei < this.emit.length; ei++) {
+      const e = this.emit[ei]; if (!e.on) continue; e.t += dms; if (e.t > e.t1 + 0.01) { e.on = false; continue; }
+      let guard = 0; while (e.next <= e.t && e.next < e.t1 && guard++ < 8) {
+        e.next += 1 / Math.max(e.rate, 0.01);
+        W.copy(e.p).applyMatrix4(M); D.copy(e.d);
+        // direction : axe + écart aléatoire dans le cône (vecteurs réutilisés, aucune allocation)
+        const a = this._v[0].set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).cross(D).normalize(), v = this._v[1].copy(D).applyAxisAngle(a, rnd(0, e.cone)).transformDirection(M), sp = e.sp * rnd(0.55, 1.1) / GEL_SLOW;
+        // vitesse décroissante (traînée : 19,8 m/s à 7,1 m/s en 12 ms, soit tau = 11,7 ms), gravité réelle rapportée au temps ralenti
+        w.fxN.spawn(W.x, W.y, W.z, v.x * sp, v.y * sp, v.z * sp, 0.06 * GEL_SLOW * rnd(0.6, 1.1), e.size * rnd(0.7, 1.3), e.size * 0.5, 0.9, e.r, e.g, e.b, (1 / 0.0117) / GEL_SLOW, 9.81 / (GEL_SLOW * GEL_SLOW));
+      }
+    }
+  }
+  breakBone(m, B, bn) {
+    const u = m.userData; if (u.hurt) return; u.hurt = true; if (!u.mat0) u.mat0 = m.material; if (u.part !== 'skull') { m.material = m.material.clone(); m.material.color.set(0xf4ecd8); m.material.emissive = C(0x3a3020); m.material.emissiveIntensity = 0.35; }
+  }
+  hurt(m) {
+    const u = m.userData; if (u.hurt) return; u.hurt = true; const mt = m.material; if (!u.col0) { u.col0 = mt.color.clone(); u.em0 = mt.emissive.clone(); u.ei0 = mt.emissiveIntensity; u.s0 = m.scale.clone(); }
+    m.material.color.multiplyScalar(0.55); m.material.emissive = C(0x5a0000); m.material.emissiveIntensity = 0.5; this.anim.push({ m, t: 0, s0: m.scale.clone() });
+  }
+  headBurst(tr, B, p0, d0, exitP, exitD, dist) {
+    const u = this.headGel; if (!u.visible) return; const M = this.body.matrixWorld;
+    // fractures rayonnantes sur le crâne depuis l'entrée (Taylor 2022 : dans les dix sphères), plus longues avec un fusil
+    const k = this.lineN; this.lineN = (this.lineN + 1) % GS.LINES; const pa = this.lineGeo.attributes.position.array, base = k * 56 * 3, nR = 7, nS = 4, long = B.rifle || B.kind === 'slug' ? 1 : 0.55;
+    const ent = tr.bones.find((x) => x.part === 'skull' && x.p); if (!ent) return; const cen = V3(HEAD_C[0], 0.8, 0.004), p = ent.p.clone(); let o = base;
+    const dirN = p.clone().sub(cen).normalize(); const ref = Math.abs(dirN.y) < 0.9 ? V3(0, 1, 0) : V3(1, 0, 0), t1 = ref.clone().cross(dirN).normalize(), t2 = dirN.clone().cross(t1);
+    for (let r = 0; r < nR; r++) { const az = (r / nR) * TAU + rnd(-0.2, 0.2), dr = t1.clone().multiplyScalar(Math.cos(az)).addScaledVector(t2, Math.sin(az)), len = rnd(0.03, 0.09) * long; let prev = p.clone();
+      for (let sgi = 1; sgi <= nS; sgi++) { const ang = (len * sgi / nS) / 0.085, q = dirN.clone().multiplyScalar(Math.cos(ang)).addScaledVector(dr, Math.sin(ang)); q.set(q.x * 0.0705, q.y * 0.082, q.z * 0.0845).add(cen).add(V3(rnd(-0.002, 0.002), rnd(-0.002, 0.002), rnd(-0.002, 0.002)));
+        pa[o++] = prev.x; pa[o++] = prev.y; pa[o++] = prev.z; pa[o++] = q.x; pa[o++] = q.y; pa[o++] = q.z; prev = q; } }
+    this.lineGeo.attributes.position.needsUpdate = true;
+    if (B.rifle || B.kind === 'slug') { // éclatement hydraulique : projection large par la sortie
+      const sp = exitP || p, dv = exitD || d0; this.addEmit(sp, dv, 0.4, 3.2, 26, rnd(8, 22), 30 * DEG, [0.85, 0.62, 0.6], 0.016);
+      if (B.key === '7.62x39:fmj' && dist < 1.5) { this.brain.visible = false; this.headGel.visible = false; this.addEmit(sp, dv, 0.3, 4, 40, rnd(10, 25), 35 * DEG, [0.85, 0.55, 0.55], 0.02); }  // Krönlein : simulant de cerveau éjecté
+    }
+  }
+  addEmit(p, d, t0, t1, rate, sp, cone, col, size) { const e = this.emit.find((x) => !x.on); if (!e) return; e.on = true; e.t = 0; e.t0 = t0; e.t1 = t1; e.next = t0; e.rate = rate; e.p.copy(p); e.d.copy(d); e.sp = sp; e.cone = cone; e.r = col[0]; e.g = col[1]; e.b = col[2]; e.size = size; }
+  leak(p, strong) { // poche vidée : gouttes qui coulent par l'orifice et flaque qui s'étale (temps réel)
+    if (this.leaks.length >= GS.LEAKS) this.leaks.shift(); this.leaks.push({ p: p.clone(), t: 0, dur: strong ? rnd(3, 5) : rnd(1.5, 3), rate: strong ? 14 : 8, acc: 0, stain: false });
+  }
+  stain(x, z, r) { // flaque sur la table ou au sol : 8 au plus, réutilisées
+    let m; const y = this.fallen ? 0.012 : this.tableTop + 0.002;
+    if (this.stains.length < GS.STAINS) { m = new THREE.Mesh(new THREE.CircleGeometry(1, 20), DM.fluid); m.rotation.x = -Math.PI / 2; this.world.scene.add(m); this.stains.push(m); } else { m = this.stains[this.stainIdx = ((this.stainIdx || 0) + 1) % GS.STAINS]; }
+    m.visible = true; m.position.set(x, y, z); m.scale.setScalar(0.01); m.userData.r = r;
+  }
+  reset() {
+    for (const sl of this.slots) this.clearSlot(sl);
+    this.fragGeo.attributes.position.array.fill(0); this.fragGeo.attributes.position.needsUpdate = true; this.holeGeo.attributes.position.array.fill(0); this.holeGeo.attributes.position.needsUpdate = true;
+    this.bubGeo.attributes.position.array.fill(0); this.bubGeo.attributes.position.needsUpdate = true; this.lineGeo.attributes.position.array.fill(0); this.lineGeo.attributes.position.needsUpdate = true;
+    this.slotIdx = 0; this.fragIdx = 0; this.holeIdx = 0; this.bubN = 0; this.bubCount = 0; this.bubGeo.setDrawRange(0, 0); this.lineN = 0; for (let i = 0; i < this.emit.length; i++) this.emit[i].on = false;
+    this.inner.forEach((m) => { const u = m.userData; if (u.hurt) { u.hurt = false; if (u.col0) { m.material.color.copy(u.col0); m.material.emissive.copy(u.em0); m.material.emissiveIntensity = u.ei0; m.scale.copy(u.s0); } if (u.mat0) { m.material.dispose(); m.material = u.mat0; u.mat0 = null; } } });
+    this.headGel.visible = true; this.brain.visible = true; this.anim = []; this.leaks = []; this.stains.forEach((s) => { s.visible = false; s.scale.setScalar(0.01); });
+    this.tilt.set(0, 0, 0); this.om.set(0, 0, 0); this.fallen = 0; this.pivot.position.set(0, this.tableTop, 0); this.pivot.rotation.set(0, 0, 0); this.body.scale.set(1, 1, 1); this.lastShot = null; this.log = []; this.shotCount = 0; this.stainIdx = 0;
+  }
+  /* mesure de test : rayon courant de l'anneau i du canal `slot`, lu dans le maillage de la cavité (m) */
+  cavRadius(slotK, i) { const a = this.cavGeo.attributes.position.array, sl = this.slots[slotK], o = (slotK * (GS.NS + 1) * GS.NRT + i * GS.NRT) * 3; return Math.hypot(a[o] - sl.cen[i * 3], a[o + 1] - sl.cen[i * 3 + 1], a[o + 2] - sl.cen[i * 3 + 2]); }
+  stats() { let n = 0; this.group.traverse(() => n++); return { objects: n, wounds: this.wounds.children.length, leaks: this.leaks.length, stains: this.stains.length, emitters: this.emit.filter((e) => e.on).length, anim: this.anim.length, activeSlots: this.slots.filter((s) => s.anim).length }; }
+  update(dt) {
+    this.t += dt; const P = this.pivot, dms = (dt * 1000) / GEL_SLOW;
+    // oscillation amortie sur le support (rien ne vole) ; chute seulement si la liaison colonne-tube est rompue
+    if (!this.fallen) {
+      const k = 34, c = 3.2; this.om.x += (-k * this.tilt.x - c * this.om.x) * dt; this.om.z += (-k * this.tilt.z - c * this.om.z) * dt; this.tilt.x += this.om.x * dt; this.tilt.z += this.om.z * dt; P.rotation.set(this.tilt.x, 0, this.tilt.z);
+    } else if (this.fallen < 1) {
+      this.fallen = Math.min(1, this.fallen + dt * 1.4); const u = Ease.in(this.fallen), ang = lerp(0.1, 1.5, u), fa = this.fallAxis || V3(-1, 0, 0);
+      P.rotation.set(fa.x * ang, 0, fa.z * ang); P.position.y = lerp(this.tableTop, 0.16, u); P.position.x = -fa.z * 0.35 * u; P.position.z = fa.x * 0.35 * u;
+      if (this.fallen >= 1) { SFX.thud(0.9, 80); SFX.impact('dirt', 6, 0); for (let i = 0; i < this.stains.length; i++) this.stains[i].position.y = 0.012; }
+    }
+    // cavités : gonflement, effondrement, rebond puis canal permanent fin ; fissures et bulles au premier effondrement
+    let any = false; const cv = this.cavGeo.attributes.position.array, NS1 = GS.NS + 1, NR = GS.NRT;
+    for (let si = 0; si < this.slots.length; si++) {
+      const sl = this.slots[si]; if (!sl.anim) continue; any = true; sl.t += dms; const base = sl.k * NS1 * NR * 3; let live = false;
+      for (let i = 0; i < NS1; i++) {
+        const tau = sl.t - sl.ta[i], u = tau / sl.tcv[i]; let R = 0; if (u > 0 && u < 2.3) { R = Math.max(sl.rp[i] * 1.1, sl.rt[i] * cavF(u)); live = true; if (R <= sl.rp[i] * 1.12 && u > 1.9) R = 0; }
+        if (i === NS1 - 1 && !sl.through) R *= 0.2;
+        const cx = sl.cen[i * 3], cy = sl.cen[i * 3 + 1], cz = sl.cen[i * 3 + 2], ux = sl.uu[i * 3], uy = sl.uu[i * 3 + 1], uz = sl.uu[i * 3 + 2], vx = sl.vv[i * 3], vy = sl.vv[i * 3 + 1], vz = sl.vv[i * 3 + 2];
+        for (let j = 0; j < NR; j++) { const o = base + (i * NR + j) * 3, c = this.cs[j] * R, s = this.sn[j] * R; cv[o] = cx + ux * c + vx * s; cv[o + 1] = cy + uy * c + vy * s; cv[o + 2] = cz + uz * c + vz * s; }
+      }
+      if (!sl.revealed && sl.t >= sl.tReveal) { sl.revealed = true; this.revealCracks(sl); }
+      if (!live && sl.t > sl.tEnd) { sl.anim = false; cv.fill(0, base, base + NS1 * NR * 3); }
+    }
+    if (any) this.cavGeo.attributes.position.needsUpdate = true;
+    this.runEmitters(dms);
+    // organes qui se contractent
+    for (let i = this.anim.length - 1; i >= 0; i--) { const a = this.anim[i]; a.t += dt; const k = 1 + Math.sin(a.t * 30) * 0.08 * Math.exp(-a.t * 4); a.m.scale.copy(a.s0).multiplyScalar(k); if (a.t > 1.2) { a.m.scale.copy(a.s0); this.anim.splice(i, 1); } }
+    // poches de liquide : gouttes qui coulent le long du gel et flaque qui s'étale (temps réel)
+    const w = this.world, M = this.body.matrixWorld;
     for (let i = this.leaks.length - 1; i >= 0; i--) {
-      const L = this.leaks[i]; L.t += dt; L.acc += dt * L.rate * (1 - L.t / L.dur);
-      while (L.acc > 1) { L.acc -= 1; w.fxN.spawn(L.p.x + rnd(-0.01, 0.01), L.p.y, L.p.z + rnd(-0.01, 0.01), rnd(-0.05, 0.05), rnd(-0.3, -0.05), rnd(-0.05, 0.05), rnd(0.6, 1.1), 0.009, 0.006, 1, 0.42, 0.02, 0.015, 2.5, 6); }
-      if (L.t > 0.4 && !L.stain) { L.stain = true; this.stain(L.p.x + rnd(-0.03, 0.03), L.p.z + rnd(-0.03, 0.03), rnd(0.06, 0.13)); }
+      const L = this.leaks[i]; L.t += dt; L.acc += dt * L.rate * (1 - L.t / L.dur); const W3 = this._v[2].copy(L.p).applyMatrix4(M);
+      while (L.acc > 1) { L.acc -= 1; w.fxN.spawn(W3.x + rnd(-0.004, 0.004), W3.y, W3.z + rnd(-0.004, 0.004), rnd(-0.03, 0.03), rnd(-0.25, -0.05), rnd(-0.03, 0.03), rnd(0.6, 1.1), 0.008, 0.005, 1, 0.42, 0.02, 0.015, 2.5, 6); }
+      if (L.t > 0.4 && !L.stain) { L.stain = true; this.stain(W3.x + rnd(-0.03, 0.03), W3.z + rnd(-0.03, 0.03), rnd(0.05, 0.11)); }
       if (L.t > L.dur) this.leaks.splice(i, 1);
     }
-    this.stains.forEach((s) => { if (s.scale.x < s.userData.r) s.scale.setScalar(Math.min(s.userData.r, s.scale.x + dt * 0.05)); });
+    for (let i = 0; i < this.stains.length; i++) { const s = this.stains[i]; if (s.visible && s.scale.x < s.userData.r) s.scale.setScalar(Math.min(s.userData.r, s.scale.x + dt * 0.05)); }
+  }
+  /* fissures radiales fines (coups rapides surtout) et bulles piégées, au premier effondrement de la cavité */
+  revealCracks(sl) {
+    const N = GS.NS; let ip = 0, mx = 0; for (let i = 0; i <= N; i++) if (sl.rt[i] > mx) { mx = sl.rt[i]; ip = i; }
+    const nC = Math.round(clamp((mx * 100 - 2) * 1.4, 0, 12)), ca = this.crackGeo.attributes.position.array, base = sl.k * 108, i0 = Math.max(0, ip - 5), i1 = Math.min(N, ip + 5);
+    for (let c = 0; c < nC; c++) {
+      const a0 = rnd(0, TAU), iA = Math.round(rnd(i0, ip)), iB = Math.round(rnd(ip, i1)), rr = Math.max(0.004, mx * rnd(0.55, 1.05)), o = base + c * 9;
+      const pt = (i, rf, f) => { const cs = Math.cos(a0) * rf, sn = Math.sin(a0) * rf, q = i * 3; return [sl.cen[q] + sl.uu[q] * cs + sl.vv[q] * sn, sl.cen[q + 1] + sl.uu[q + 1] * cs + sl.vv[q + 1] * sn, sl.cen[q + 2] + sl.uu[q + 2] * cs + sl.vv[q + 2] * sn]; };
+      const A = pt(iA, 0), Bp = pt(iB, 0), Cp = pt(Math.round((iA + iB) / 2), rr), arr = [A, Bp, Cp]; arr.forEach((p, k) => { ca[o + k * 3] = p[0]; ca[o + k * 3 + 1] = p[1]; ca[o + k * 3 + 2] = p[2]; });
+    }
+    this.crackGeo.attributes.position.needsUpdate = true;
+    const nB = Math.round(clamp(mx * 100 * 1.5, 0, 22)), ba = this.bubGeo.attributes.position.array;
+    for (let b = 0; b < nB; b++) { const i = Math.round(rnd(i0, i1)), q = i * 3, r = Math.max(0.002, mx * rnd(0.1, 0.7)), a = rnd(0, TAU), k = this.bubN; this.bubN = (this.bubN + 1) % GS.BUB; ba[k * 3] = sl.cen[q] + (sl.uu[q] * Math.cos(a) + sl.vv[q] * Math.sin(a)) * r; ba[k * 3 + 1] = sl.cen[q + 1] + (sl.uu[q + 1] * Math.cos(a) + sl.vv[q + 1] * Math.sin(a)) * r; ba[k * 3 + 2] = sl.cen[q + 2] + (sl.uu[q + 2] * Math.cos(a) + sl.vv[q + 2] * Math.sin(a)) * r; this.bubCount = Math.min(GS.BUB, this.bubCount + 1); }
+    this.bubGeo.setDrawRange(0, this.bubCount);
+    this.bubGeo.attributes.position.needsUpdate = true;
   }
 }
+GelDummy.v2 = true; GelDummy.cavF = cavF; GelDummy.GB = GB;
 MODES.dummy = {
   id: 'dummy', name: 'Mannequin balistique', icon: '◍', maps: ['indoor', 'outdoor'],
-  hint: 'Buste en gel avec squelette et organes de synthèse : chaque balle laisse son trajet dans le gel, perce les organes, fait éclater les os et vider les poches de liquide. Le mannequin tremble, bascule ou tombe selon l’arme. Va voir de près avec CIBLES, change de munition avec BALLES.',
+  hint: 'Buste de gel transparent avec squelette, organes et crâne remplis de liquide. Chaque balle suit sa vraie trajectoire : canal fin puis bascule pour une balle de fusil, champignon pour une pointe creuse, neuf petits canaux pour la chevrotine. La cavité temporaire gonfle, s’effondre et rebondit, rejouée au ralenti (x30, comme une caméra rapide). Le mannequin oscille sur son support, il ne vole jamais. Va voir de près avec CIBLES, change de munition avec BALLES.',
   setup(G, W) {
     const S = G.modeState;
     if (W.kind === 'indoor') { W.lanes[2].dist = 25; if (W.lanes[2].cmd) W.lanes[2].cmd('stop'); S.dummies = [new GelDummy(W, { x: 0, z: -5 }), new GelDummy(W, { x: 1.6, z: -9 })]; }
     else S.dummies = [new GelDummy(W, { x: 0, z: -7 }), new GelDummy(W, { x: 2.4, z: -15 })];
   },
-  tick(G) { const a = ammoTypeOf(G.weapon); HUD.objective('Mannequin balistique · munition : ' + (a ? a.name : 'standard') + ' · REMETTRE pour des mannequins neufs'); },
+  tick(G) { const a = ammoTypeOf(G.weapon); HUD.objective('Mannequin balistique · munition : ' + (a ? a.name : 'standard') + ' · cavité au ralenti x30 · REMETTRE pour des mannequins neufs'); },
   reset(G) { (G.modeState.dummies || []).forEach((d) => d.reset()); G.world.session.reset(); G.toast('Mannequins neufs en place'); },
 };
 /* plus de musique de fond : ni au menu, ni en boucle d'ambiance au stand (réglable dans Réglages) */
@@ -11272,6 +11631,77 @@ const LaserFx = {
     }
     return r;
   };
+})();
+
+/* ============================================================
+   V22 : réglages pour iPhone (Safari et écran d'accueil)
+   - résolution adaptative : si l'image saccade, la résolution baisse par paliers de 0,25 (jusqu'à 0,75) ; elle remonte quand
+     tout est fluide ; le dernier réglage est mémorisé. Inactive dans Chrome de test.
+   - 60 images par seconde au plus sur les iPhone à 120 Hz (moins de chaleur, moins de batterie)
+   - perte du contexte graphique (iOS la coupe sous pression mémoire) : message puis rechargement propre
+   - pas de zoom au pincement ni à l'appui double ; écran qui reste allumé pendant le tir (Wake Lock)
+   - hauteurs en dvh (barre d'adresse de Safari), indice « Sur l'écran d'accueil » une seule fois
+   ============================================================ */
+const IPhone = {
+  ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
+  headless: /HeadlessChrome/.test(navigator.userAgent),
+  standalone: !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches)),
+  pr: 0, ema: 16.7, lastT: 0, lastFrame: 0, n: 0, slowChecks: 0, lastChange: 0, lastRaise: -1e9, blockUp: 0, wake: null, ctxLost: false,
+  capFor() { return Math.min(window.devicePixelRatio || 1, [1, 1.5, 2][settings.quality] || 1.5); },
+  setPR(v) {
+    v = clamp(Math.round(v * 100) / 100, 0.75, this.capFor()); if (!App.R || Math.abs(v - this.pr) < 0.01) return;
+    this.pr = v; App.R.setPixelRatio(v); App.resize();
+    try { store.set('prAuto', v); } catch (e) { /* stockage indisponible */ }
+  },
+  // appelé à chaque image : renvoie false pour sauter l'image (limite à 60 images par seconde)
+  tick(t) {
+    const dt = t - this.lastT; this.lastT = t;
+    if (this.ios && App.mode === 'range' && t - this.lastFrame < 14.2) return false;
+    this.lastFrame = t;
+    if (this.headless || App.mode !== 'range' || App.paused || dt <= 0 || dt > 250) return true;
+    this.ema = this.ema * 0.94 + dt * 0.06;
+    if (++this.n % 45) return true;
+    if (!this.pr) this.pr = App.R ? App.R.getPixelRatio() : 1;
+    const now = t, slow = this.ema > 25;
+    if (slow) { this.slowChecks++; if (this.slowChecks >= 2 && now - this.lastChange > 3500) { if (now - this.lastRaise < 8000) this.blockUp = now + 60000; this.setPR(this.pr - 0.25); this.lastChange = now; this.slowChecks = 0; } }
+    else { this.slowChecks = 0; if (this.ema < 19 && this.pr < this.capFor() - 0.01 && now - this.lastChange > 20000 && now > this.blockUp) { this.setPR(this.pr + 0.25); this.lastChange = now; this.lastRaise = now; } }
+    return true;
+  },
+  attach() {
+    const cv = App.R && App.R.domElement; if (!cv) return;
+    // résolution de départ : celle mémorisée, sinon celle du réglage de qualité
+    try { const s = store.get('prAuto', 0); if (s && !this.headless) this.setPR(Math.min(s, this.capFor())); } catch (e) { /* stockage indisponible */ }
+    cv.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault(); this.ctxLost = true;
+      let o = document.getElementById('ctxLost'); if (!o) { o = document.createElement('div'); o.id = 'ctxLost'; o.style.cssText = 'position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;background:rgba(6,8,10,.94);color:#fff;font:600 16px/1.4 system-ui,sans-serif;text-align:center;padding:24px'; o.innerHTML = '<div>L’iPhone a repris la mémoire graphique du jeu.<br>Touche l’écran pour relancer.</div>'; document.body.appendChild(o); o.addEventListener('pointerdown', () => location.reload()); }
+    });
+    cv.addEventListener('webglcontextrestored', () => location.reload());
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.wake === 'wanted') this.lock(); });
+    if (window.CSS && CSS.supports && CSS.supports('height', '100dvh')) {
+      const st = document.createElement('style');
+      st.textContent = '.pbox{max-height:92dvh}#scopeCv{width:min(100dvh,100vw);height:min(100dvh,100vw)}#lanePanel{max-height:calc(100dvh - 24px);overflow:auto}';
+      document.head.appendChild(st);
+    }
+  },
+  async lock() { try { if (navigator.wakeLock) { this.wakeSent = await navigator.wakeLock.request('screen'); this.wakeSent.addEventListener('release', () => { this.wakeSent = null; }); } } catch (e) { /* refusé : l'écran peut s'éteindre */ } },
+  unlock() { this.wake = null; try { if (this.wakeSent) this.wakeSent.release(); } catch (e) { /* déjà libéré */ } this.wakeSent = null; },
+  hint() {
+    if (!this.ios || this.standalone) return; let seen = false; try { seen = store.get('hintA2HS', false); } catch (e) { /* stockage indisponible */ } if (seen) return;
+    const m = document.querySelector('#screens .menu'); if (!m || m.querySelector('.a2hs')) return;
+    const d = document.createElement('div'); d.className = 'a2hs';
+    d.style.cssText = 'position:absolute;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:min(560px,92vw);background:rgba(12,14,16,.94);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:8px 38px 8px 12px;font:500 13px/1.35 system-ui,sans-serif;color:#e8ecf0;z-index:5';
+    d.innerHTML = 'Pour jouer en plein écran sans la barre du haut : touche Partager, puis « Sur l’écran d’accueil ».<button style="position:absolute;right:2px;top:2px;width:34px;height:34px;background:none;border:0;color:#9aa4ad;font-size:18px">✕</button>';
+    d.querySelector('button').addEventListener('pointerdown', (e) => { e.stopPropagation(); d.remove(); try { store.set('hintA2HS', true); } catch (er) { /* stockage indisponible */ } });
+    m.appendChild(d);
+  },
+};
+(() => {
+  const i0 = App.init; App.init = function () { const r = i0.apply(this, arguments); try { IPhone.attach(); } catch (e) { console.warn('iphone', e); } return r; };
+  const l0 = App.loop; App.loop = function (t) { let go = true; try { go = IPhone.tick(t); } catch (e) { go = true; } if (go === false) { requestAnimationFrame((tt) => this.loop(tt)); return; } return l0.call(this, t); };
+  const g0 = App.go; App.go = function (screen) { const r = g0.apply(this, arguments); if (screen === 'menu') { try { IPhone.hint(); } catch (e) { /* indice facultatif */ } } return r; };
+  const s0 = Game.start; Game.start = function () { const r = s0.apply(this, arguments); IPhone.wake = 'wanted'; IPhone.lock(); return r; };
+  const p0 = Game.stop; Game.stop = function () { IPhone.unlock(); return p0.apply(this, arguments); };
 })();
 
 /* ============================================================
