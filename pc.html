@@ -11955,17 +11955,18 @@ const SON = (() => {
        158,6 à 162,4 dB à 1 m du tireur (Murphy & Tubbs 2007) ; 12 à pompe 155,2 à 159,7 dB (Meinke 2014). L'énergie d'un
        tir place le .357 environ 3 dB au-dessus d'une carabine de chasse (Meinke 2014). 7,62×39 et .50 AE : aucune mesure
        fiable [à confirmer], placés par analogie (fusil d'assaut, magnum de poing).
+     Écoute (05/12) : William trouve les autres armes moins réalistes que le Glock. Fusils et fusil à pompe remontés (+2 à +5,5 dB, réglage d'écoute, pas une mesure : la pression à l'oreille est proche entre calibres, mais la masse sonore d'un fusil ou d'un 12 est bien plus grande qu'un 9 mm) ; le Glock ne bouge pas.
      crack : part supersonique de la balle (1 = franchement supersonique ; 9 mm 124 gr « à peine » ; .45 ACP subsonique).
      kick : fréquence du grave (Hz, réglage repris de SFX.blast) ; punch : son niveau. */
   const CAL = {
     '9x19':    { loud: -3,   crack: 0.3, kick: 92,  punch: 0.5 },
     '.45':     { loud: -3,   crack: 0,   kick: 78,  punch: 0.6 },
-    '.357':    { loud: 3,    crack: 1,   kick: 86,  punch: 0.7 },
-    '.50':     { loud: 3.5,  crack: 1,   kick: 72,  punch: 0.8 },
-    '5.56':    { loud: -1,   crack: 1,   kick: 105, punch: 0.55 },
-    '7.62x39': { loud: -0.5, crack: 1,   kick: 92,  punch: 0.7 },
-    '.308':    { loud: 0,    crack: 1,   kick: 78,  punch: 0.8 },
-    '12ga':    { loud: -4,   crack: 1,   kick: 66,  punch: 0.75 },
+    '.357':    { loud: 5,    crack: 1,   kick: 86,  punch: 0.8 },
+    '.50':     { loud: 5.5,  crack: 1,   kick: 72,  punch: 0.9 },
+    '5.56':    { loud: 1,    crack: 1,   kick: 105, punch: 0.6 },
+    '7.62x39': { loud: 1.5,  crack: 1,   kick: 92,  punch: 0.8 },
+    '.308':    { loud: 1.5,  crack: 1,   kick: 78,  punch: 0.9 },
+    '12ga':    { loud: 1.5,  crack: 1,   kick: 66,  punch: 1.0 },
   };
   // charge légère de 12 : 155,2 contre 159,7 dB (Meinke 2014), resserré ; chevrotine et balle slug = charges lourdes
   const AMMO_DB = { bird: -3 };
