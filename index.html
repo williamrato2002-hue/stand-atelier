@@ -11925,6 +11925,1089 @@ Object.assign(ATT, { akOptic: AKOPT, akMuzzle: AKMZ, akUnder: AKUN, akBipod: AKB
   };
 })();
 
+/* ============================================================
+   V22 : son des armes façon jeux vidéo réalistes (couches, distances, réflexions du décor, queues selon le lieu,
+   mixage). Enveloppes autour du moteur SFX existant. Inclus seulement avec BUILD_WITH=son tant qu'il n'est pas validé.
+   ============================================================
+   Ce que fait ce module (tout est remplacé ou enveloppé d'ici, aucun autre fichier n'est modifié) :
+   - un coup de feu = des couches calées dans le temps : mécanique (percuteur, culasse qui part et revient à l'image près),
+     départ proche (vrai enregistrement du bon calibre), grave « punch » rendu audible sur un haut-parleur de téléphone
+     par ses harmoniques, réflexions précoces calculées sur la vraie géométrie du stand (sources images), queue du lieu ;
+     variantes tirées sans répétition immédiate, hauteur ±3 %, volume ±1 dB ;
+   - physique du tireur : pas de claquement de balle pour lui (il part vers l'avant), silencieux qui retire 17 à 26 dB
+     surtout sous 2 kHz et laisse le claquement d'une balle supersonique, munition subsonique sans claquement,
+     ordre des calibres .357 > .308 ≥ 5,56 > 9 mm ≈ .45 ≈ 12, resserré pour l'écoute ;
+   - protection auditive (Réglages) : aucune, casque passif (par défaut, obligatoire sur un vrai stand), casque électronique ;
+   - sortie pour petit haut-parleur : coupe des infra-graves, compresseur réservé aux rafales, écrêteur doux suréchantillonné
+     4x en dernier, crêtes à -2 dBFS (crête vraie sous -1 dBFS), baisse brève des autres sons juste après un tir (façon HDR), voix limitées ;
+   - bruitages mécaniques (chargeur, culasse, levier d'armement, pompe, verrou, barillet, douilles) déclenchés sur l'image
+     où la pièce arrive en butée.
+   Sources : notes « Réalisme sonore des jeux vidéo » (son_armes_jeux, impacts_acoustique_jeux, web_audio_ressources) et rapport
+   « Son et physique des tirs réalistes ». Les valeurs marquées « réglage » se règlent à l'oreille ; ce ne sont pas des mesures. */
+const SON = (() => {
+  const S = { version: 22, journal: [], core: {} };
+  const dbl = (d) => Math.pow(10, d / 20);
+
+  /* ---------- 1. Données ----------
+     loud : niveau du calibre dans le mix, en dB par rapport au .308 (réglage tiré des mesures, écart resserré ×0,55).
+       Mesures à l'oreille : .357 168,8 dB (Meinke 2014) ; .308 161 dB, .223 160 dB (Murphy 2018) ; 9 mm et .45 ACP
+       158,6 à 162,4 dB à 1 m du tireur (Murphy & Tubbs 2007) ; 12 à pompe 155,2 à 159,7 dB (Meinke 2014). L'énergie d'un
+       tir place le .357 environ 3 dB au-dessus d'une carabine de chasse (Meinke 2014). 7,62×39 et .50 AE : aucune mesure
+       fiable [à confirmer], placés par analogie (fusil d'assaut, magnum de poing).
+     crack : part supersonique de la balle (1 = franchement supersonique ; 9 mm 124 gr « à peine » ; .45 ACP subsonique).
+     kick : fréquence du grave (Hz, réglage repris de SFX.blast) ; punch : son niveau. */
+  const CAL = {
+    '9x19':    { loud: -3,   crack: 0.3, kick: 92,  punch: 0.5 },
+    '.45':     { loud: -3,   crack: 0,   kick: 78,  punch: 0.6 },
+    '.357':    { loud: 3,    crack: 1,   kick: 86,  punch: 0.7 },
+    '.50':     { loud: 3.5,  crack: 1,   kick: 72,  punch: 0.8 },
+    '5.56':    { loud: -1,   crack: 1,   kick: 105, punch: 0.55 },
+    '7.62x39': { loud: -0.5, crack: 1,   kick: 92,  punch: 0.7 },
+    '.308':    { loud: 0,    crack: 1,   kick: 78,  punch: 0.8 },
+    '12ga':    { loud: -4,   crack: 1,   kick: 66,  punch: 0.75 },
+  };
+  // charge légère de 12 : 155,2 contre 159,7 dB (Meinke 2014), resserré ; chevrotine et balle slug = charges lourdes
+  const AMMO_DB = { bird: -3 };
+  // silencieux : souffle -17 à -26 dB (Murphy 2018 : .223 -26, .308 -24) ; « court » : bas de la fourchette (réglage)
+  const SUPP = { supp: -24, suppS: -19 };
+  const SUPP_CRACK = 2; // part des aigus gardée par le claquement d'une balle supersonique avec silencieux (dB, réglage)
+  const SQZ = 1; // silencieux : valeurs mesurées telles quelles (« un rapport réaliste entre sons silencieux et forts », Arma 3)
+  // frein de bouche et compensateur renvoient le souffle vers le tireur (Meinke 2017) : réglage
+  const DEVICE = { brake: 3, comp: 1.5 };
+  // départ proche : enregistrement réel du calibre de l'arme (FFSL CC0 ; .357 : Freesound CC0). Les planches de certaines armes
+  // portaient un autre calibre (MAC-10 : PPSh 7,62×25 ; RPK : Mosin 7,62×54R ; M14 : SKS 7,62×39 ; AK polymère : Arisaka).
+  const VOICE = {
+    g17: 'g17', g34: 'g17', tec9: 'tec9', m1911: 'm1911', mac10: 'm1911', mp5: 'mp5', uzi: 'mp5',
+    m4a1: 'm4a1', hk416: 'm4a1', ak47: 'ak47', ak47poly: 'ak47', rpk: 'ak47', rem700: 'rem700', m14: 'rem700', m14dmr: 'rem700',
+    rem870: 'rem870', dbshotgun: 'rem870', saiga12: 'saiga12', rev357: 'son357', deagle: 'son357',
+  };
+  const BY_CAL = { '9x19': 'g17', '.45': 'm1911', '.357': 'son357', '.50': 'son357', '5.56': 'm4a1', '7.62x39': 'ak47', '.308': 'rem700', '12ga': 'rem870' };
+  const VOICE_RATE = { deagle: 0.9 }; // .50 AE : aucun enregistrement libre [à confirmer] ; le .357 joué plus grave
+  // protection auditive : réglages de jeu, pas des mesures d'atténuation (un vrai casque retire bien plus ; le mix garde le casque
+  // passif ~4 dB sous « aucune » en sonie, surtout par les aigus, pour rester dans la cible de -18 à -16 LUFS du rapport)
+  const EARS = {
+    aucune: { label: 'Aucune' },
+    passif: { label: 'Casque passif', gain: -0.5 },
+    electronique: { label: 'Casque électronique', gain: -0.5 },
+  };
+  /* casque (passif ou électronique) : le filtre étouffe surtout les aigus, si bien qu'un enregistrement plus brillant perd plus
+     qu'un sourd et l'ordre des calibres se brouillait. Correction par prise, mesurée (sonie momentanée, prise 0, dehors et en salle) :
+     l'écart entre « aucune » et le casque est ramené vers 2,3 dB pour chaque enregistrement. [plein air, salle] en dB. */
+  const EAR_TRIM = { g17: [0.9, 0.5], tec9: [0.8, 0.8], m1911: [-1.2, -1.4], mp5: [-0.5, -1.1], son357: [0, 0.7], m4a1: [0.3, -0.3], ak47: [1.3, 2.1], rem700: [-0.4, -0.4], rem870: [-1, -1.4], saiga12: [-0.2, -0.6] };
+  S.EARS = EARS; S.CAL = CAL; S.VOICE = VOICE; S.EAR_TRIM = EAR_TRIM;
+  const GUN = dbl(-1.5);   // niveau de référence d'un départ (énergie des 10 premières ms) : réglage de mix
+  const PUNCH = 0.45, MECH = dbl(-36), TAILK = 0.62, KAPPA = 0.6;
+  if (DEFAULTS.ears === undefined) DEFAULTS.ears = 'passif';
+  if (!EARS[settings.ears]) settings.ears = 'passif';
+
+  /* ---------- 2. Banque : extraits décodés, avec leur vraie crête ----------
+     On récupère les tampons que le moteur décode déjà (planches des armes, sons isolés) : rien n'est décodé deux fois.
+     Pour chaque extrait : st (début du son), pk (crête : la frappe), on (attaque), end, e (énergie des 10 ms après l'attaque). */
+  const bank = {};
+  S.bank = bank;
+  const scan = (b, off, dur) => {
+    const d = b.getChannelData(0), sr = b.sampleRate;
+    const i0 = Math.max(0, Math.round((off - 0.03) * sr)), i1 = Math.min(d.length, Math.round((off + dur + 0.03) * sr));
+    let pk = 0, pi = i0;
+    for (let i = i0; i < i1; i++) { const v = Math.abs(d[i]); if (v > pk) { pk = v; pi = i; } }
+    if (pk <= 0) return null;
+    let st = pi, on = pi, en = pi;
+    for (let i = i0; i < pi; i++) if (Math.abs(d[i]) > pk * 0.01) { st = i; break; }
+    for (let i = st; i <= pi; i++) if (Math.abs(d[i]) >= pk * 0.18) { on = i; break; }
+    for (let i = i1 - 1; i > pi; i--) if (Math.abs(d[i]) > pk * 0.003) { en = i; break; }
+    // énergie audible des 10 ms après l'attaque (au-dessus de 300 Hz : ce que joue un haut-parleur de téléphone)
+    let e = 0, x1 = 0, y1 = 0; const n = Math.round(0.01 * sr), aH = Math.exp(-2 * Math.PI * 300 / sr);
+    for (let i = Math.max(0, on - n); i < Math.min(d.length, on + n); i++) { y1 = aH * (y1 + d[i] - x1); x1 = d[i]; if (i >= on) e += y1 * y1; }
+    return { b, st: st / sr, pk: pi / sr, on: on / sr, end: Math.min(b.duration, en / sr + 0.004), peak: pk, e: Math.sqrt(e / n) };
+  };
+  S.store = (name, b, clips) => {
+    if (clips) Object.keys(clips).forEach((k) => { bank[name + ':' + k] = clips[k].map(([off, dur]) => scan(b, off, dur)).filter(Boolean); });
+    else { const e = scan(b, 0, b.duration); if (e) (bank[name] = bank[name] || []).push(e); }
+  };
+  // capter le tampon décodé par le moteur, une seule fois par appel
+  const capture = (name, clips, call) => {
+    const ctx = SFX.tools().ctx;
+    if (!ctx) return call();
+    const own = Object.prototype.hasOwnProperty.call(ctx, 'decodeAudioData');
+    if (!own) {
+      const proto = Object.getPrototypeOf(ctx);
+      ctx.decodeAudioData = function (data, ok, err) {
+        delete ctx.decodeAudioData;
+        return proto.decodeAudioData.call(ctx, data, (b) => { try { S.store(name, b, clips); } catch (e) { /* extrait illisible : le moteur le joue quand même */ } if (ok) ok(b); }, err);
+      };
+    }
+    try { return call(); } finally { if (!own && Object.prototype.hasOwnProperty.call(ctx, 'decodeAudioData')) delete ctx.decodeAudioData; }
+  };
+  const addSprite0 = SFX.addSprite, addSample0 = SFX.addSample;
+  SFX.addSprite = (name, ab, clips) => capture(name, clips, () => addSprite0(name, ab, clips));
+  SFX.addSample = (name, ab) => capture(name, null, () => addSample0(name, ab));
+  // sons propres au module (assets/audio/son/index.json)
+  S.index = null;
+  S.loadAssets = () => {
+    if (S.assetsP) return S.assetsP;
+    const ctx = SFX.tools().ctx; if (!ctx) return Promise.resolve(false);
+    return (S.assetsP = (async () => {
+      try {
+        const r = await fetch(Assets.base + 'audio/son/index.json', { cache: 'no-cache' }); if (!r.ok) return false;
+        S.index = await r.json();
+        await Promise.all(Object.entries(S.index.files || {}).map(async ([name, f]) => {
+          const rr = await fetch(Assets.base + f.file); if (!rr.ok) return;
+          const ab = await rr.arrayBuffer();
+          const b = await new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej));
+          S.store(name, b, f.clips);
+        }));
+        return true;
+      } catch (e) { return false; }
+    })());
+  };
+
+  /* ---------- 3. Graphe de sortie ----------
+     monde (moteur SFX, déjà réglé, son compresseur retarde de 6 ms) → baisse brève après un tir ─────────┐
+     arme : couches sèches, queue enregistrée, réponse du lieu → compresseur de rafales (6 ms) ────────────┴→
+     coupe des infra-graves → protection auditive → assourdissement (sans protection) → écrêteur doux 4x (4 ms) → -2 dBFS */
+  const SOFT = (() => { // écrêteur : linéaire jusqu'à -6 dBFS, puis genou doux ; couvre ±2 (entrée divisée par 2)
+    let c = null;
+    return () => {
+      if (c) return c;
+      const n = 4096, f = (x) => { const a = Math.abs(x); return Math.sign(x) * (a <= 0.5 ? a : 0.5 + 0.5 * Math.tanh((a - 0.5) / 0.5)); }, k = f(2);
+      c = new Float32Array(n); for (let i = 0; i < n; i++) { const u = (i / (n - 1)) * 2 - 1; c[i] = f(2 * u) / k; }
+      return c;
+    };
+  })();
+  // gain propre (« makeup ») qu'ajoute un DynamicsCompressorNode sans genou : (1 / gain à 0 dBFS)^0,6 (spécification Web Audio)
+  const makeupDb = (thr, ratio) => -0.6 * thr * (1 - 1 / ratio);
+  const VOICES = 16, PRIO = { casing: 0, foley: 1, tail: 2, mech: 3, gun: 4 };
+  const GLUE = { thr: -4, ratio: 3, attack: 0.01, release: 0.25 };
+  const ELE = { amp: 12, thr: -22, ratio: 20, out: 3 };
+  class Engine {
+    constructor(ctx, dest, live) {
+      const c = this.ctx = ctx; this.live = !!live; this.voices = [];
+      const G = (v = 1) => { const g = c.createGain(); g.gain.value = v; return g; };
+      const F = (type, f, q) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q != null) b.Q.value = q; return b; };
+      this.G = G; this.F = F;
+      this.mix = G(1);
+      this.worldIn = G(1); this.duck = G(1); this.worldIn.connect(this.duck); this.duck.connect(this.mix);
+      // compresseur de rafales sur les seuls bus de l'arme : il retarde de 6 ms, comme celui du moteur sur le chemin du monde,
+      // si bien que l'arme et le monde restent calés (10 ms en tout avec l'écrêteur suréchantillonné, mesuré)
+      this.glue = c.createDynamicsCompressor();
+      const gl = this.glue; gl.threshold.value = GLUE.thr; gl.knee.value = 0; gl.ratio.value = GLUE.ratio; gl.attack.value = GLUE.attack; gl.release.value = GLUE.release;
+      this.vol = G(settings.vol ?? 0.85); this.vol.connect(gl); this.glueMk = G(dbl(-makeupDb(GLUE.thr, GLUE.ratio))); gl.connect(this.glueMk); this.glueMk.connect(this.mix);
+      this.gun = G(1); this.gun.connect(this.vol);
+      this.tail = G(1); this.tail.connect(this.vol);
+      this.envSend = G(1); this.envOut = G(1); this.envOut.connect(this.vol); this.convs = [];
+      this.ui = G(1);
+      // protection auditive
+      const hp = F('highpass', 40, 0.6); this.mix.connect(hp);
+      this.prot = G(1);
+      this.byp = G(1); hp.connect(this.byp); this.byp.connect(this.prot);
+      // passif : aigus étouffés et niveau plus bas (réglage)
+      const p1 = F('highshelf', 1800), p2 = F('peaking', 3500, 0.9); p1.gain.value = -8; p2.gain.value = -3;
+      this.pasDelay = c.createDelay(0.05); this.pas = G(0);
+      hp.connect(p1); p1.connect(p2); p2.connect(this.pasDelay); this.pasDelay.connect(this.pas); this.pas.connect(this.prot);
+      // électronique : micros bande 180-6500 Hz, sons faibles amplifiés, sons forts coupés (limiteur + coupure calée sur nos tirs)
+      const e1 = F('highpass', 180, 0.7), e2 = F('lowpass', 6500, 0.7);
+      this.eleAmp = G(dbl(ELE.amp)); this.eleComp = c.createDynamicsCompressor();
+      const k = this.eleComp; k.threshold.value = ELE.thr; k.knee.value = 0; k.ratio.value = ELE.ratio; k.attack.value = 0.0005; k.release.value = 0.15;
+      this.eleMk = G(dbl(-makeupDb(ELE.thr, ELE.ratio) + ELE.out)); this.eleDuck = G(1); this.ele = G(0);
+      hp.connect(e1); e1.connect(e2); e2.connect(this.eleAmp); this.eleAmp.connect(k); k.connect(this.eleMk); this.eleMk.connect(this.eleDuck); this.eleDuck.connect(this.ele); this.ele.connect(this.prot);
+      // assourdissement et sifflement après un tir sans protection
+      this.hear = F('lowpass', 20000, 0.5); this.hearG = G(1); this.prot.connect(this.hear); this.hear.connect(this.hearG);
+      this.pre = G(0.5);
+      this.hearG.connect(this.pre); this.ui.connect(this.pre);
+      this.ringG = G(1); this.ringG.connect(this.pre); this.ring = null; // sifflement : oscillateur créé seulement le temps d'un assourdissement
+      this.clip = c.createWaveShaper(); this.clip.curve = SOFT(); this.clip.oversample = '4x';
+      this.out = G(dbl(-2)); // la crête vraie (entre échantillons) reste sous -1 dBFS même en rafale
+      this.pre.connect(this.clip); this.clip.connect(this.out); this.out.connect(dest);
+      this.setEars(settings.ears);
+    }
+    setVol(v) { this.vol.gain.value = v; }
+    setEars(mode) {
+      const m = EARS[mode] ? mode : 'passif', t = this.ctx.currentTime;
+      const set = (g, v) => { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(v, t, 0.015); };
+      this.ears = m;
+      set(this.byp, m === 'aucune' ? 1 : 0);
+      set(this.pas, m === 'aucune' ? 0 : dbl(EARS[m].gain));
+      set(this.ele, m === 'electronique' ? 1 : 0);
+      // le limiteur a une anticipation fixe (~6 ms) : le chemin passif attend d'autant
+      this.pasDelay.delayTime.value = m === 'electronique' ? 0.006 : 0;
+    }
+    // baisse brève des sons du monde après un tir (HDR simplifié : seule l'attaque pousse la fenêtre)
+    duckWorld(t, db, hold = 0.06, rel = 0.12) {
+      const g = this.duck.gain; g.cancelScheduledValues(t); g.setTargetAtTime(dbl(db), t, 0.003); g.setTargetAtTime(1, t + hold, rel);
+    }
+    // casque électronique : coupure des micros dès l'attaque d'un tir connu, puis retour progressif
+    muffAt(t, db = -30, hold = 0.05, rel = 0.09) {
+      const g = this.eleDuck.gain; g.cancelScheduledValues(t - 0.002); g.setTargetAtTime(dbl(db), t - 0.002, 0.0008); g.setTargetAtTime(1, t + hold, rel);
+    }
+    // oreilles saturées sans protection : aigus coupés puis retour en ~2,5 s, sifflement faible (réglages, aucune source chiffrée).
+    // L'effet suit la détonation (départ 30 ms après) et baisse peu le niveau : sans protection, un tir reste nettement plus fort
+    // qu'avec un casque, y compris en salle.
+    deafen(t, k) {
+      const f = this.hear.frequency; f.cancelScheduledValues(t); f.setTargetAtTime(20000 * Math.pow(0.08, k), t + 0.03, 0.03); f.setTargetAtTime(20000, t + 0.35, 0.9);
+      const g = this.hearG.gain; g.cancelScheduledValues(t); g.setTargetAtTime(dbl(-1.5 * k), t + 0.06, 0.04); g.setTargetAtTime(1, t + 0.3, 0.7);
+      // un oscillateur par assourdissement (créé ici, arrêté quand le sifflement est éteint) ; le précédent s'efface en 20 ms
+      const c = this.ctx, end = t + 0.6 + 0.8 * 7; // -60 dB après 7 constantes de temps
+      if (this.ring) { const p = this.ring; p.g.gain.cancelScheduledValues(t); p.g.gain.setTargetAtTime(0, t, 0.005); try { p.o.stop(t + 0.04); } catch (e) { /* déjà arrêté */ } }
+      const o = c.createOscillator(), rg = c.createGain(); o.type = 'sine'; o.frequency.value = 3800 + Math.random() * 500;
+      rg.gain.setValueAtTime(0, t); rg.gain.setTargetAtTime(dbl(-34) * k, t + 0.1, 0.12); rg.gain.setTargetAtTime(0, t + 0.6, 0.8);
+      o.connect(rg); rg.connect(this.ringG); o.start(t); o.stop(end);
+      const ring = this.ring = { o, g: rg };
+      o.onended = () => { try { rg.disconnect(); } catch (e) { /* déjà libéré */ } if (this.ring === ring) this.ring = null; };
+    }
+    // réponse du lieu : un convolueur partagé par tous les tirs. Au changement, le nouveau prend les tirs suivants ; l'ancien ne
+    // reçoit plus rien et se débranche dès que la queue du dernier tir qu'il a reçu est finie (tout de suite s'il n'en a reçu
+    // aucun). Jamais plus de deux anciens à la fois : au-delà, le plus vieux s'éteint en 30 ms.
+    setIR(buf) {
+      const c = this.ctx, now = c.currentTime, conv = c.createConvolver(); conv.normalize = false; conv.buffer = buf;
+      const send = this.G(1), og = this.G(1); this.envSend.connect(send); send.connect(conv); conv.connect(og); og.connect(this.envOut);
+      const free = (o) => { if (o.freed) return; o.freed = true; clearTimeout(o.timer); try { o.send.disconnect(); o.conv.disconnect(); o.og.disconnect(); } catch (e) { /* déjà libéré */ } this.retired = this.retired.filter((x) => x !== o); };
+      this.retired = this.retired || [];
+      this.convs.forEach((o) => {
+        o.send.gain.setTargetAtTime(0, now, 0.005);
+        const end = Math.max(0.03, (o.lastIn || -9) + o.dur + 0.05 - now);
+        this.retired.push(o);
+        if (this.live) o.timer = setTimeout(() => free(o), end * 1000);
+      });
+      while (this.retired.length > 2) { const o = this.retired[0]; o.og.gain.setTargetAtTime(0, now, 0.008); o.timer && clearTimeout(o.timer); this.retired.shift(); if (this.live) setTimeout(() => free(o), 60); }
+      this.convs = [{ conv, send, og, dur: buf.duration, lastIn: -9 }];
+      this.irBuf = buf; this.irN = (this.irN || 0) + 1;
+    }
+    // un tir vient d'entrer dans la réponse du lieu (pour savoir quand l'ancien convolueur a fini de sonner)
+    fedIR(t) { const o = this.convs[0]; if (o) o.lastIn = Math.max(o.lastIn, t); }
+    // voix : au-delà du plafond, la plus ancienne qui joue encore au départ de la nouvelle s'éteint en ~6 ms (pas de clic)
+    // plafond global de VOICES : on éteint d'abord la plus ancienne de la catégorie la moins importante (douilles, bruitages,
+    // queues, mécanique, puis départs)
+    voice(cat, v, cap) {
+      const now = this.ctx.currentTime, t = Math.max(now, v.when);
+      const kill = (old) => {
+        const g = old.g.gain; g.cancelScheduledValues(t); g.setTargetAtTime(0, t, 0.002);
+        try { old.src.stop(t + 0.012); } catch (e) { /* déjà arrêtée */ }
+        old.tEnd = t + 0.012;
+      };
+      this.voices = this.voices.filter((x) => x.tEnd > now);
+      const same = this.voices.filter((x) => x.cat === cat && x.when <= t && x.tEnd > t);
+      if (same.length >= cap) kill(same[0]);
+      const alive = this.voices.filter((x) => x.when <= t && x.tEnd > t);
+      if (alive.length >= VOICES) {
+        const rank = (x) => PRIO[x.cat] ?? 1;
+        let pick = null; alive.forEach((x) => { if (!pick || rank(x) < rank(pick)) pick = x; });
+        if (pick && rank(pick) <= (PRIO[cat] ?? 1)) kill(pick);
+      }
+      v.cat = cat; this.voices.push(v);
+      this.maxVoices = Math.max(this.maxVoices || 0, this.voices.filter((x) => x.when <= t && x.tEnd > t).length);
+    }
+  }
+  S.Engine = Engine;
+  S.live = null;
+  // prise en main du moteur SFX à son démarrage : sa sortie passe désormais par notre chaîne
+  const init0 = SFX.init;
+  SFX.init = function () {
+    if (SFX.ready()) return init0.apply(this, arguments);
+    const conn = AudioNode.prototype.connect, seen = [];
+    AudioNode.prototype.connect = function (dst) {
+      if (typeof AudioDestinationNode !== 'undefined' && dst instanceof AudioDestinationNode) { seen.push({ node: this, out: true }); return dst; }
+      seen.push({ node: this, dst });
+      return conn.apply(this, arguments);
+    };
+    let r;
+    try { r = init0.apply(this, arguments); } finally { AudioNode.prototype.connect = conn; }
+    const ctx = SFX.tools().ctx; if (!ctx) return r;
+    try {
+      S.live = new Engine(ctx, ctx.destination, true);
+      seen.filter((x) => x.out).forEach((x) => x.node.connect(S.live.worldIn));
+      // nœuds du moteur : « dry » est le gain relié au maître avec le convolueur ; « wet » alimente le convolueur
+      const toConv = seen.find((x) => x.dst && typeof ConvolverNode !== 'undefined' && x.dst instanceof ConvolverNode);
+      const master = seen.find((x) => x.dst && typeof DynamicsCompressorNode !== 'undefined' && x.dst instanceof DynamicsCompressorNode);
+      S.core.wet = toConv ? toConv.node : null;
+      S.core.master = master ? master.node : null;
+      const dry = seen.find((x) => master && x.dst === master.node && !(typeof ConvolverNode !== 'undefined' && x.node instanceof ConvolverNode));
+      S.core.dry = dry ? dry.node : null;
+      S.loadAssets();
+    } catch (e) { console.warn('son : chaîne de sortie', e); }
+    return r;
+  };
+  const setVol0 = SFX.setVol;
+  SFX.setVol = (v) => { setVol0(v); if (S.live) S.live.setVol(v); };
+  S.setEars = (mode) => { settings.ears = EARS[mode] ? mode : 'passif'; saveSettings(); if (S.live) S.live.setEars(settings.ears); };
+
+  /* ---------- 4. Lecture d'un extrait ----------
+     at : 'hit' (la crête tombe à hitAt), 'on' (l'attaque) ou début ; pre : marge avant la crête (s). */
+  const rrLast = {};
+  const pickIdx = (key, n) => { if (n <= 1) return 0; const last = rrLast[key]; let i = (Math.random() * (n - 1)) | 0; if (last != null && i >= last) i++; rrLast[key] = i; return i; };
+  S.has = (key) => !!(bank[key] && bank[key].length);
+  S.play = (eng, key, o = {}) => {
+    const list = bank[key]; if (!eng || !list || !list.length) return null;
+    const vi = o.vi != null ? o.vi % list.length : pickIdx(key, list.length), e = list[vi];
+    const c = eng.ctx, rate = o.rate || 1, pre = o.pre ?? 0.002;
+    let from = o.from != null ? e.st + o.from : o.at === 'hit' ? e.pk - pre : o.at === 'on' ? e.on - pre : e.st - 0.001;
+    let until = o.until != null ? e.st + o.until : e.end;
+    from = Math.max(0, from);
+    if (o.len != null) until = Math.min(until, from + o.len * rate);
+    let when = o.when ?? c.currentTime;
+    if (o.hitAt != null) when = o.hitAt - ((o.at === 'on' ? e.on : e.pk) - from) / rate;
+    if (when < c.currentTime) { from += (c.currentTime - when) * rate; when = c.currentTime; }
+    if (until - from < 0.002) return null;
+    const src = c.createBufferSource(); src.buffer = e.b; src.playbackRate.value = rate;
+    let node = src;
+    for (const f of o.filters || []) { const b = c.createBiquadFilter(); b.type = f[0]; b.frequency.value = f[1]; if (f[2] != null) b.Q.value = f[2]; if (f[3] != null) b.gain.value = f[3]; node.connect(b); node = b; }
+    const g = c.createGain(), gv = o.gain ?? 1, len = (until - from) / rate, fi = Math.min(o.fadeIn ?? 0.0008, len / 3), fo = Math.min(o.fadeOut ?? 0.004, len / 3);
+    g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gv, when + fi);
+    g.gain.setValueAtTime(gv, when + len - fo); g.gain.linearRampToValueAtTime(0, when + len);
+    node.connect(g); let out = g;
+    if (o.pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = clamp(o.pan, -1, 1); g.connect(p); out = p; }
+    out.connect(o.bus || eng.gun);
+    if (o.send) { const s = c.createGain(); s.gain.value = o.send; out.connect(s); s.connect(eng.envSend); }
+    if (o.wet && S.core.wet && eng.live) { const s = c.createGain(); s.gain.value = o.wet; out.connect(s); s.connect(S.core.wet); }
+    src.start(when, from, until - from);
+    const v = { src, g, when, tEnd: when + len, e, vi, key };
+    eng.voice(o.cat || 'gun', v, o.cap || 24);
+    return v;
+  };
+  // SFX.sample avec l'option « son » passe par ce lecteur (variante choisie, crête calée, bus de l'arme) ; sinon, moteur d'origine
+  const sample0 = SFX.sample;
+  SFX.sample = (name, o = {}) => {
+    // queues « walls » et « small » des planches : faites avec des réponses CC BY-SA 3.0, interdites ; jamais jouées
+    if (/:(walls|small)$/.test(name)) return false;
+    if (o && o.son) {
+      const eng = o.son.eng || S.live;
+      if (S.has(name)) return !!S.play(eng, name, o.son);
+      if (eng && eng.live) { const p = Object.assign({}, o); delete p.son; return sample0(name, p); }
+      return false;
+    }
+    return sample0(name, o);
+  };
+
+  /* ---------- 5. Grave « punch » : sinus qui glisse vers le bas (Arma 3 : « bass sine-wave kicks ») + ses harmoniques
+     ramenées entre 300 et 1600 Hz, là où un haut-parleur de téléphone joue encore (résonance 750-900 Hz, fiche Knowles).
+     Trois variantes précalculées par calibre (aucune synthèse au moment du tir). */
+  const punchCache = {};
+  const makePunch = (ctx, f0) => {
+    const sr = ctx.sampleRate, n = Math.round(0.26 * sr), b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
+    const aH = Math.exp(-2 * Math.PI * 300 / sr), aL = 1 - Math.exp(-2 * Math.PI * 1600 / sr);
+    let ph = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0, l1 = 0, l2 = 0, pk = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, f = f0 * (0.45 + 1.45 * Math.exp(-t / 0.035));
+      ph += 2 * Math.PI * f / sr;
+      const s = Math.sin(ph), env = (1 - Math.exp(-t / 0.0015)) * Math.exp(-t / 0.055) * (t > 0.22 ? Math.max(0, 1 - (t - 0.22) / 0.04) : 1);
+      const h = Math.tanh(2.6 * s) / Math.tanh(2.6) - s; // ce que la saturation ajoute : harmoniques impaires seules
+      y1 = aH * (y1 + h - x1); x1 = h; y2 = aH * (y2 + y1 - x2); x2 = y1;   // passe-haut 300 Hz (deux pôles)
+      l1 += aL * (y2 - l1); l2 += aL * (l1 - l2);                          // passe-bas 1600 Hz (deux pôles)
+      const y = env * (0.25 * s + 2.6 * l2); // fondamentale discrète : le petit haut-parleur ne la joue pas, ses harmoniques oui
+      d[i] = y; pk = Math.max(pk, Math.abs(y));
+    }
+    for (let i = 0; i < n; i++) d[i] /= pk || 1;
+    return b;
+  };
+  const punchFor = (ctx, cal) => {
+    const key = cal + '@' + ctx.sampleRate;
+    if (!punchCache[key]) { const f0 = (CAL[cal] || CAL['9x19']).kick; punchCache[key] = [0.96, 1, 1.04].map((k) => makePunch(ctx, f0 * k)); }
+    return punchCache[key];
+  };
+  const playBuf = (eng, buf, o) => {
+    const c = eng.ctx, src = c.createBufferSource(); src.buffer = buf; src.playbackRate.value = o.rate || 1;
+    const g = c.createGain(), when = Math.max(c.currentTime, o.when ?? c.currentTime), len = buf.duration / (o.rate || 1);
+    g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(o.gain ?? 1, when + 0.001); g.gain.setValueAtTime(o.gain ?? 1, when + len - 0.005); g.gain.linearRampToValueAtTime(0, when + len);
+    let node = src; for (const f of o.filters || []) { const b = c.createBiquadFilter(); b.type = f[0]; b.frequency.value = f[1]; if (f[2] != null) b.Q.value = f[2]; if (f[3] != null) b.gain.value = f[3]; node.connect(b); node = b; }
+    node.connect(g); g.connect(o.bus || eng.gun); src.start(when);
+    eng.voice(o.cat || 'gun', { src, g, when, tEnd: when + len }, o.cap || 24);
+  };
+
+  /* ---------- 6. Acoustique du stand : sources images sur la vraie géométrie ----------
+     Chaque surface du décor (sol, dalle, banc, toit de l'abri, murs, cloisons des postes, déflecteurs, bastions, buttes)
+     renvoie une copie du départ : retard = (trajet réfléchi - trajet direct) / 343 m/s, niveau en 1/distance × réflexion
+     de la matière × directivité du souffle (il part vers l'avant ; -10 dB vers l'arrière pour une arme d'épaule, -12 dB pour
+     une arme de poing : réglage d'après les portées mesurées devant et sur le côté, Pääkkönen 2008 cité par Murphy 2018),
+     aigus perdus avec la distance (8 kHz à 25 m, 3,5 kHz à 100 m, 2 kHz à 300 m : réglage du rapport). Réflexions précoces au
+     niveau physique ; échos distincts et queue resserrés (exposant 0,6, HDR) : un téléphone ne rend pas 130 dB de dynamique.
+     Un trajet coupé par une autre surface est retiré. Arbres : petits diffuseurs.
+     En salle, la queue suit une durée de réverbération d'Eyring calculée sur le volume du stand ; absorptions supposées
+     (plafond traité, aucune mesure de stand publiée) et queue bornée sous 2 s (le NIOSH espaçait ses tirs de 2 s). */
+  const MAT = { concrete: [0.95, 14000, 0.03], metal: [0.95, 16000, 0.05], steel: [0.95, 16000, 0.05], wood: [0.85, 6000, 0.1], rubber: [0.55, 2200, 0.6], dirt: [0.6, 3500, 0.4], grass: [0.45, 2500, 0.5], gravel: [0.55, 3500, 0.4], sand: [0.5, 3000, 0.4], glass: [0.9, 12000, 0.04], hard: [0.85, 9000, 0.08] };
+  const C_AIR = 343;
+  const SOLID = new Set(['concrete', 'metal', 'wood', 'rubber', 'dirt', 'grass', 'gravel', 'sand', 'hard']); // cibles (papier, acier, gel), vitres : trop petites ou trop légères pour renvoyer le souffle
+  const airFc = (r) => Math.min(18000, 8000 * Math.pow(Math.max(1, r) / 25, -0.6));
+  const V = () => new THREE.Vector3();
+  S.geo = (world) => {
+    if (!world) return null;
+    if (world._sonGeo) return world._sonGeo;
+    const faces = [], scat = [], mounds = [];
+    world.scene.updateMatrixWorld(true);
+    const q = new THREE.Quaternion(), sc = V(), pos = V();
+    world.scene.traverse((o) => {
+      // sapins (sprites du décor, extra.js) : petits diffuseurs
+      if (o.isSprite && o.visible !== false && o.material && o.material.alphaTest > 0.3) { o.getWorldPosition(pos); if (pos.length() < 450) scat.push({ c: pos.clone(), r: Math.abs(o.scale.x) / 2 }); return; }
+      if (!o.isMesh || !o.geometry || o.visible === false || (o.material && o.material.visible === false)) return;
+      const gt = o.geometry.type, prm = o.geometry.parameters || {}, surf = o.userData && o.userData.surface;
+      o.matrixWorld.decompose(pos, q, sc);
+      if (gt === 'PlaneGeometry') {
+        const w = (prm.width || 1) * Math.abs(sc.x), h = (prm.height || 1) * Math.abs(sc.y);
+        if ((!surf && w * h < 20) || pos.length() > 450 || (surf && !SOLID.has(surf))) return;
+        faces.push({ c: pos.clone(), n: V().set(0, 0, 1).applyQuaternion(q), u: V().set(1, 0, 0).applyQuaternion(q), v: V().set(0, 1, 0).applyQuaternion(q), hu: w / 2, hv: h / 2, mat: surf || 'dirt' });
+      } else if (gt === 'BoxGeometry') {
+        if (pos.length() > 450 || (!surf && pos.length() > 40) || (surf && !SOLID.has(surf))) return;
+        const dims = [(prm.width || 1) * Math.abs(sc.x), (prm.height || 1) * Math.abs(sc.y), (prm.depth || 1) * Math.abs(sc.z)];
+        const ax = [V().set(1, 0, 0).applyQuaternion(q), V().set(0, 1, 0).applyQuaternion(q), V().set(0, 0, 1).applyQuaternion(q)];
+        for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
+          const b1 = (a + 1) % 3, b2 = (a + 2) % 3, area = dims[b1] * dims[b2];
+          if (area < (surf ? 1.0 : 1.2)) continue; // poteaux, pieds, panneaux : trop petits pour une réflexion nette
+          faces.push({ c: pos.clone().addScaledVector(ax[a], s * dims[a] / 2), n: ax[a].clone().multiplyScalar(s), u: ax[b1].clone(), v: ax[b2].clone(), hu: dims[b1] / 2, hv: dims[b2] / 2, mat: surf || 'hard' });
+        }
+      } else if (gt === 'SphereGeometry' && surf && (prm.radius || 1) * Math.max(sc.x, sc.z) > 3 && pos.length() < 1200) {
+        mounds.push({ c: pos.clone(), r: V().set(sc.x, sc.y, sc.z).multiplyScalar(prm.radius || 1), mat: surf });
+      } else if (gt === 'ConeGeometry' && !surf && (prm.radius || 1) < 8 && (prm.height || 1) > 3 && pos.length() < 450) {
+        scat.push({ c: pos.clone(), r: prm.radius || 2.5 });
+      }
+    });
+    // volume et absorption de la salle (stand couvert) : boîte des grands murs
+    let room = null;
+    if (world.kind === 'indoor') {
+      const big = faces.filter((f) => f.hu * f.hv * 4 > 30);
+      const box = new THREE.Box3(); big.forEach((f) => box.expandByPoint(f.c));
+      const d = box.getSize(V());
+      if (d.x > 2 && d.y > 2 && d.z > 2) {
+        const vol = d.x * d.y * d.z;
+        let A = 0, Sa = 0;
+        big.forEach((f) => { const ar = f.hu * f.hv * 4, al = f.n.y < -0.9 ? 0.45 : (MAT[f.mat] || MAT.hard)[2]; A += al * ar; Sa += ar; });
+        const am = A / Math.max(1, Sa), rt = clamp(0.161 * vol / (-Sa * Math.log(1 - am)), 0.4, 1.9);
+        room = { vol, S: Sa, alpha: am, rt };
+      }
+    }
+    return (world._sonGeo = { faces, scat, mounds, room, kind: world.kind });
+  };
+  // directivité du souffle (dB) selon le cosinus de l'angle avec l'axe du canon
+  const dirDb = (cosT, back) => -back * (1 - cosT) / 2;
+  const inFace = (f, P, m = 0) => { const d = P.clone().sub(f.c); return Math.abs(d.dot(f.u)) <= f.hu + m && Math.abs(d.dot(f.v)) <= f.hv + m; };
+  const clampFace = (f, P) => { const d = P.clone().sub(f.c); const a = clamp(d.dot(f.u), -f.hu, f.hu), b = clamp(d.dot(f.v), -f.hv, f.hv); return f.c.clone().addScaledVector(f.u, a).addScaledVector(f.v, b); };
+  const img = (p, f) => p.clone().addScaledVector(f.n, -2 * p.clone().sub(f.c).dot(f.n));
+  const cross = (A, B, f) => { const d = B.clone().sub(A), den = d.dot(f.n); if (Math.abs(den) < 1e-9) return null; const t = f.c.clone().sub(A).dot(f.n) / den; return t > 0 && t < 1 ? A.clone().addScaledVector(d, t) : null; };
+  /* réflexions pour une bouche (src) et une oreille (ear) ; aim = axe du canon, right = droite de l'auditeur, back = dB vers l'arrière */
+  S.taps = (geo, src, ear, aim, right, back = 10) => {
+    const taps = [], rd = Math.max(0.2, src.distanceTo(ear));
+    const dD = dirDb(aim.dot(ear.clone().sub(src).normalize()), back);
+    // Pout : premier point touché (directivité au départ) ; Pin : dernier point (direction d'arrivée)
+    // premières réflexions (une seule surface) et échos distincts au-delà de 80 ms : écart resserré (HDR) ; réflexions multiples
+    // précoces au niveau physique (sinon des dizaines de petites réflexions gonfleraient la crête). Avec ce resserrement, l'écho du
+    // sol revient 5 à 7 dB sous le départ (rapport : 3 à 6 dB plus bas, réglage).
+    const add = (Pout, Pin, r, beta, fc, kind) => {
+      const a = beta * (rd / r) * dbl(dirDb(aim.dot(Pout.clone().sub(src).normalize()), back) - dD);
+      if (!(a > 1e-7)) return;
+      const t = (r - rd) / C_AIR, k = kind.startsWith('r1') ? KAPPA : 1 - (1 - KAPPA) * clamp((t - 0.04) / 0.04, 0, 1);
+      taps.push({ t, a: Math.pow(a, k), fc: Math.min(fc, airFc(r)), pan: clamp(Pin.clone().sub(ear).normalize().dot(right), -1, 1) * 0.9, kind, r });
+    };
+    // un trajet réfléchi coupé par une autre surface (cloison, banc voisin, bastion) ne compte pas
+    const walls = geo.faces.filter((f) => f.hu * f.hv * 4 >= 2);
+    const blocked = (A, B, f0, f1) => walls.some((f) => f !== f0 && f !== f1 && (() => { const P = cross(A, B, f); return P && inFace(f, P, -0.02) && P.distanceTo(A) > 0.02 && P.distanceTo(B) > 0.02; })());
+    const faces = geo.faces.filter((f) => src.clone().sub(f.c).dot(f.n) > 0.01 && ear.clone().sub(f.c).dot(f.n) > 0.01);
+    const first = [];
+    for (const f of faces) {
+      const P = cross(img(src, f), ear, f); if (!P) continue;
+      let extra = 1, Q = P;
+      if (!inFace(f, P, 0.05)) { const P2 = clampFace(f, P); if (P2.distanceTo(P) > 0.5) continue; Q = P2; extra = 0.25; } // bord : diffraction (réglage)
+      if (blocked(src, Q, f) || blocked(Q, ear, f)) continue;
+      first.push({ f, P: Q, extra, r: Q.distanceTo(src) + Q.distanceTo(ear) });
+    }
+    // un sol plus haut (dalle, banc) cache le sol en dessous ; un plafond plus bas cache celui du dessus
+    const hidden = (x) => {
+      const up = x.f.n.y > 0.9, down = x.f.n.y < -0.9; if (!up && !down) return false;
+      return first.some((y) => y !== x && y.extra === 1 && (up ? y.f.n.y > 0.9 && y.f.c.y > x.f.c.y + 0.02 : y.f.n.y < -0.9 && y.f.c.y < x.f.c.y - 0.02) && inFace(y.f, V().set(x.P.x, y.f.c.y, x.P.z)));
+    };
+    const ok = first.filter((x) => !hidden(x));
+    ok.forEach((x) => { const m = MAT[x.f.mat] || MAT.hard; add(x.P, x.P, x.r, m[0] * x.extra, m[1], 'r1:' + x.f.mat); });
+    // second ordre (coins, sol-plafond, mur-mur) entre surfaces proches
+    const near = ok.filter((x) => x.r < 40 && x.extra === 1).map((x) => x.f);
+    for (const f1 of near) for (const f2 of near) {
+      if (f1 === f2) continue;
+      const I1 = img(src, f1), I2 = img(I1, f2), P2 = cross(I2, ear, f2); if (!P2 || !inFace(f2, P2, 0.05)) continue;
+      const P1 = cross(I1, P2, f1); if (!P1 || !inFace(f1, P1, 0.05)) continue;
+      const r = I2.distanceTo(ear); if (r > 70) continue;
+      if (blocked(src, P1, f1) || blocked(P1, P2, f1, f2) || blocked(P2, ear, f2)) continue;
+      const m1 = MAT[f1.mat] || MAT.hard, m2 = MAT[f2.mat] || MAT.hard;
+      add(P1, P2, r, m1[0] * m2[0], Math.min(m1[1], m2[1]), 'r2');
+    }
+    // écho flottant entre deux plans parallèles proches (ordres 3 à 8) : cloisons des postes, murs, sol et plafond
+    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+      const f1 = near[i], f2 = near[j]; if (f1.n.dot(f2.n) > -0.97) continue;
+      const w = Math.abs(f2.c.clone().sub(f1.c).dot(f1.n)); if (w > 14) continue;
+      const loss = w < 3 ? 0.8 : 0.92; // plans finis : une part s'échappe par les bords à chaque aller-retour (réglage)
+      for (const pair of [[f1, f2], [f2, f1]]) {
+        let p = src.clone(), beta = 1, firstP = null;
+        for (let k = 0; k < 8; k++) {
+          const f = pair[k % 2], m = MAT[f.mat] || MAT.hard; p = img(p, f); beta *= m[0] * loss;
+          if (k === 0) firstP = cross(p, ear, f) || p;
+          if (k < 2) continue;
+          const r = p.distanceTo(ear); if (r > 90) break;
+          add(firstP, ear.clone().add(p.clone().sub(ear).normalize()), r, beta, m[1], 'flottant');
+        }
+      }
+    }
+    // buttes (demi-ellipsoïdes) : point de réflexion = chemin le plus court sur la surface (recherche sur une grille), convexe (-6 dB, réglage)
+    for (const m of geo.mounds) {
+      let best = null, br = Infinity;
+      for (let i = 0; i <= 24; i++) for (let k = 0; k <= 8; k++) {
+        const az = (i / 24) * Math.PI * 2, el = (k / 8) * Math.PI / 2;
+        const P = V().set(m.c.x + Math.cos(el) * Math.cos(az) * m.r.x, m.c.y + Math.sin(el) * m.r.y, m.c.z + Math.cos(el) * Math.sin(az) * m.r.z);
+        const r = P.distanceTo(src) + P.distanceTo(ear); if (r < br) { br = r; best = P; }
+      }
+      if (!best || br > 700) continue;
+      const mm = MAT[m.mat] || MAT.dirt; add(best, best, br, mm[0] * 0.5, mm[1], 'butte');
+    }
+    // arbres : petits diffuseurs, amplitude ≈ 0,27 × rayon de la couronne / (d1 × d2) (section π r², albédo 0,3 : réglage)
+    for (const tr of geo.scat) {
+      const d1 = tr.c.distanceTo(src), d2 = tr.c.distanceTo(ear), r = d1 + d2; if (r > 480) continue;
+      add(tr.c, tr.c, r, Math.min(1, 0.27 * tr.r * r / Math.max(1, d1 * d2)), 3000, 'arbre');
+    }
+    taps.sort((a, b) => a.t - b.t);
+    return { taps, rd, dD };
+  };
+  /* réponse impulsionnelle stéréo : réflexions (petits noyaux passe-bas) + queue diffuse en trois bandes, énergie fixée.
+     La queue ne dépend pas de la place du tireur : elle est calculée une fois par lieu et par type d'arme, puis recopiée. */
+  const tailCache = {};
+  const diffuse = (sr, n, E, rt, t0, len) => {
+    const key = [sr, n, E.toFixed(6), rt.toFixed(3), t0].join('|');
+    if (tailCache[key]) return tailCache[key];
+    let seed = 12345; const rnd1 = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 * 2 - 1; };
+    const L = new Float32Array(n), R = new Float32Array(n), tl = new Float32Array(n), tr = new Float32Array(n);
+    const bands = [[rt * 1.25, 0, 300, 0.3], [rt, 300, 3000, 0.45], [rt * 0.6, 3000, 20000, 0.25]]; // part d'énergie : grave 30 %, médium 45 %, aigu 25 %
+    for (const [T, f1, f2, share] of bands) {
+      const k = Math.exp(-6.91 / T / sr), a2 = 1 - Math.exp(-2 * Math.PI * f2 / sr), a1 = f1 ? 1 - Math.exp(-2 * Math.PI * f1 / sr) : 0;
+      let hl = 0, hr = 0, ll = 0, lr = 0, env = 1, el = 0;
+      const i0 = Math.round(t0 * sr), fade = Math.round(0.025 * sr), endF = Math.round(0.08 * sr);
+      for (let i = i0; i < n; i++) {
+        const xl = rnd1(), xr = rnd1();
+        hl += a2 * (xl - hl); hr += a2 * (xr - hr); ll += a1 * (xl - ll); lr += a1 * (xr - lr);
+        const g = env * Math.min(1, (i - i0) / fade) * Math.min(1, (n - i) / endF);
+        tl[i] = g * (hl - ll); tr[i] = g * (hr - lr); env *= k;
+        el += tl[i] * tl[i] + tr[i] * tr[i];
+      }
+      const sc = Math.sqrt(E * share * 2 / Math.max(1e-12, el)); // énergie de la bande (somme des deux voies = 2 × mono)
+      for (let i = i0; i < n; i++) { L[i] += tl[i] * sc; R[i] += tr[i] * sc; }
+    }
+    const keys = Object.keys(tailCache); if (keys.length > 8) delete tailCache[keys[0]];
+    return (tailCache[key] = { L, R });
+  };
+  S.buildIR = (ctx, geo, tp, o = {}) => {
+    const sr = ctx.sampleRate, room = o.room || geo.room, indoor = !!room;
+    const len = indoor ? Math.min(2.0, room.rt * 1.4 + 0.1) : 1.35;
+    const n = Math.round(len * sr);
+    // queue diffuse. En salle : énergie = (distance directe / distance critique)² × gain de directivité (le souffle part vers l'avant,
+    // l'oreille est derrière la bouche), resserrée (HDR). En plein air : faible lit de diffusion du terrain et des arbres (réglage).
+    let E, rt, t0;
+    if (indoor) {
+      rt = room.rt; const rc = 0.057 * Math.sqrt(room.vol / rt);
+      E = Math.pow(Math.pow(tp.rd / rc, 2) * Math.pow(10, -tp.dD / 10) * (o.avgDir ?? 0.39), KAPPA) * (o.tailK ?? 1);
+      t0 = 0.012;
+    } else { rt = 0.9; E = 0.03 * (o.tailK ?? 1); t0 = 0.045; }
+    const tail = diffuse(sr, n, E, rt, t0, len), L = Float32Array.from(tail.L), R = Float32Array.from(tail.R);
+    for (const k of tp.taps) {
+      const i0 = Math.round(k.t * sr); if (i0 < 1 || i0 >= n - 8) continue;
+      const p = Math.exp(-2 * Math.PI * k.fc / sr), gl = Math.cos((k.pan + 1) * Math.PI / 4) * Math.SQRT2, gr = Math.sin((k.pan + 1) * Math.PI / 4) * Math.SQRT2;
+      let y = (1 - p) * k.a;
+      for (let i = i0; i < n && Math.abs(y) > 1e-7; i++) { L[i] += y * gl; R[i] += y * gr; y *= p; }
+    }
+    const b = ctx.createBuffer(2, n, sr); b.getChannelData(0).set(L); b.getChannelData(1).set(R);
+    return b;
+  };
+  // où sont l'oreille et la bouche : oreille = caméra ; bouche devant, un peu plus bas (longueur selon le type d'arme)
+  const reach = (spec) => !spec ? 0.6 : (spec.cat === 'Pistolet' || spec.cat === 'Revolver') ? 0.55 : spec.cat === 'Pistolet-mitrailleur' ? 0.7 : spec.ammo === '12ga' ? 0.95 : 0.85;
+  const backOf = (spec) => spec && (spec.cat === 'Pistolet' || spec.cat === 'Revolver') ? 12 : 10;
+  S.place = (G, spec) => {
+    const cam = G.cam, ear = cam.position.clone(), fwd = V().set(0, 0, -1).applyQuaternion(cam.quaternion), right = V().set(1, 0, 0).applyQuaternion(cam.quaternion);
+    const flat = V().set(fwd.x, 0, fwd.z); if (flat.lengthSq() < 1e-6) flat.set(0, 0, -1); flat.normalize();
+    const src = ear.clone().addScaledVector(flat, reach(spec)).add(V().set(0, -0.08, 0));
+    const rf = V().set(right.x, 0, right.z); if (rf.lengthSq() < 1e-6) rf.set(1, 0, 0);
+    return { ear, src, aim: fwd, right: rf.normalize(), flat };
+  };
+  /* réponse du lieu pour la position actuelle. Recalculée tout de suite au changement de stand ou de type d'arme ; sinon avec
+     hystérésis (le tireur s'est éloigné de plus de 1,5 m, a monté ou baissé de plus de 0,3 m, ou tourné de plus de 50° depuis le
+     dernier calcul) et au plus une fois par seconde : viser une cible sur le côté ou regarder autour ne la relance pas sans cesse. */
+  const ENV = { move: 1.5, up: 0.3, turn: 50 * Math.PI / 180, every: 1000 };
+  const yawOf = (P) => Math.atan2(P.flat.x, -P.flat.z);
+  const envHard = (world, spec) => [world.kind, backOf(spec), reach(spec)].join(',');
+  S.envDue = (eng, world, P, spec) => {
+    const b = eng._envAt;
+    if (!eng.irBuf || !b || eng._envW !== world || b.hard !== envHard(world, spec)) return 'now';
+    const dx = P.ear.x - b.ear.x, dz = P.ear.z - b.ear.z, dy = Math.abs(P.ear.y - b.ear.y);
+    let dyaw = Math.abs(yawOf(P) - b.yaw) % (2 * Math.PI); if (dyaw > Math.PI) dyaw = 2 * Math.PI - dyaw;
+    if (Math.hypot(dx, dz) <= ENV.move && dy <= ENV.up && dyaw <= ENV.turn) return null;
+    return eng.live && performance.now() - (eng._envT || 0) < ENV.every ? null : 'moved';
+  };
+  S.ENV = ENV;
+  S.envFor = (eng, world, P, spec) => {
+    const geo = S.geo(world); if (!geo) return null;
+    if (!S.envDue(eng, world, P, spec)) return eng.irInfo;
+    const back = backOf(spec), tp = S.taps(geo, P.src, P.ear, P.flat, P.right, back);
+    const buf = S.buildIR(eng.ctx, geo, tp, { avgDir: (1 - Math.pow(10, -back / 10)) / (back / 10 * Math.LN10) }); // moyenne de la directivité sur la sphère
+    const hard = envHard(world, spec);
+    eng.setIR(buf); eng._envW = world; eng._envT = performance.now(); eng._envAt = { ear: P.ear.clone(), yaw: yawOf(P), hard };
+    eng._envKey = hard + '#' + eng.irN; eng.irInfo = { tp, geo, key: eng._envKey, room: geo.room };
+    return eng.irInfo;
+  };
+  // préparée hors du tir (début de partie, tireur qui s'est déplacé) pour ne pas ralentir l'image du coup de feu
+  S.prepEnv = () => {
+    const eng = S.live, G = typeof Game !== 'undefined' ? Game : null;
+    if (!eng || !G || !G.active || !G.world || !G.cam || !G.weapon) return;
+    const spec = G.weapon.spec, P = S.place(G, spec);
+    if (S.envDue(eng, G.world, P, spec)) S.envFor(eng, G.world, P, spec);
+  };
+  // atelier : petite pièce supposée de 6 × 5 × 3 m (réglage)
+  S.workshopIR = (eng) => {
+    if (eng._envKey === 'atelier' && eng.irBuf) return;
+    eng._envW = null; eng._envAt = null;
+    const geo = { kind: 'indoor', room: { vol: 90, rt: 0.45 }, faces: [], scat: [], mounds: [] };
+    const taps = [{ t: 0.0068, a: 0.55, fc: 9000, pan: 0 }, { t: 0.0105, a: 0.42, fc: 7000, pan: -0.6 }, { t: 0.0142, a: 0.4, fc: 7000, pan: 0.6 }, { t: 0.0185, a: 0.33, fc: 6000, pan: 0 }];
+    eng.setIR(S.buildIR(eng.ctx, geo, { taps, rd: 0.6, dD: -9.7 }, { room: geo.room, avgDir: 0.39, tailK: 0.6 })); eng._envKey = 'atelier'; eng._envW = null; eng._envAt = null;
+  };
+
+  /* ---------- 7. Le coup de feu ---------- */
+  // inverses des courbes d'animation de core.js (Ease) : à quelle fraction du mouvement une pièce atteint une position
+  const invOut = (v) => 1 - Math.cbrt(1 - v), invIn = (v) => Math.cbrt(v), invIo = (v) => (v <= 0.5 ? Math.cbrt(v / 4) : 1 - Math.cbrt(2 - 2 * v) / 2);
+  const FRONT = 0.08, REAR = 0.95; // pièce « en butée » : à moins de 8 % de sa course de l'avant, à plus de 95 % vers l'arrière
+  // cycle d'une arme semi-automatique après un tir (play.js, applyPose) : T = 60 / cadence × 0,8 borné à 50-100 ms ;
+  // la culasse touche l'arrière à 0,25 T et revient en batterie à 0,84 T
+  const CYC = { rear: 0.4 * invOut(REAR), front: 0.4 + 0.6 * invIo(1 - FRONT) };
+  S.CYC = CYC;
+  // ce qu'on sait de l'arme qui tire : id, fiche, bouche, munition
+  S.winfo = (w) => {
+    if (!w) {
+      if (typeof Shop !== 'undefined' && Shop.active && Shop.spec) return { id: Shop.spec.id, spec: Shop.spec, muzzle: Shop.gun && Shop.gun.L && Shop.gun.L.muzzle, slideLock: false, ads: 0 };
+      return { id: SFX.wid, spec: SFX.wid ? WEAPONS[SFX.wid] : null, muzzle: null, slideLock: false, ads: 0 };
+    }
+    const at = typeof ammoTypeOf === 'function' ? ammoTypeOf(w) : null;
+    return { id: w.spec.id, spec: w.spec, muzzle: w.L && w.L.muzzle, slideLock: w.slideLock, ammo: at, ads: (typeof Game !== 'undefined' && Game.adsA) || 0, w };
+  };
+  const foleyId = (W) => { const sp = W.spec || {}; if (W.id && bank[W.id + ':dry']) return W.id; if (sp.sprite && bank[sp.sprite + ':dry']) return sp.sprite; return W.id; };
+  S.voiceOf = (W, kind) => {
+    let v = VOICE[W.id] || (W.spec && VOICE[W.spec.sprite]) || BY_CAL[kind] || W.id;
+    if (!S.has(v + ':snap')) { const alt = BY_CAL[kind]; if (alt && S.has(alt + ':snap')) v = alt; else if (W.id && S.has(W.id + ':snap')) v = W.id; }
+    return v;
+  };
+  /* eng : moteur (direct ou hors ligne) ; kind : calibre ; o : { suppressed, sub, at (instant), vol, env } ; W : arme (S.winfo) */
+  S.shot = (eng, kind, o = {}, W = S.winfo(typeof Game !== 'undefined' && Game.active ? Game.weapon : null)) => {
+    if (!eng) return null;
+    const c = eng.ctx, t = o.at ?? c.currentTime + 0.004;
+    const calK = CAL[kind] ? kind : '9x19', cal = CAL[calK], spec = W.spec || {};
+    const voice = S.voiceOf(W, calK), snapKey = voice + ':snap';
+    const supp = !!o.suppressed, dev = supp ? (SUPP[W.muzzle] != null ? W.muzzle : 'supp') : W.muzzle;
+    const sub = !!(o.sub || (W.ammo && W.ammo.sub)) || calK === '.45';
+    const crack = sub ? 0 : cal.crack;
+    const base = cal.loud + (DEVICE[dev] || 0) + (W.ammo && AMMO_DB[W.ammo.id] || 0);
+    const indoor = o.env ? o.env === 'indoor' : (typeof Game !== 'undefined' && Game.active && Game.world ? Game.world.kind === 'indoor' : true);
+    const ears = eng.ears, trim = ears !== 'aucune' && EAR_TRIM[voice] ? EAR_TRIM[voice][indoor ? 1 : 0] : 0;
+    const loud = base + trim + (o.fixed ? 0 : Math.random() * 2 - 1); // ±1 dB d'un tir à l'autre
+    const rate = (VOICE_RATE[W.id] || 1) * (spec.shotRate || 1) * (1 + (o.fixed ? 0 : (Math.random() * 2 - 1) * 0.03));
+    // silencieux : le souffle baisse sur toute la bande (low sous 2 kHz, hi au-dessus). Les aigus d'un départ enregistré sont
+    // surtout du souffle : ils baissent presque autant (NIOSH, à l'oreille du tireur : .223 160 → 134 dB, .308 161 → 137 dB) ;
+    // une balle supersonique en garde un peu plus (claquement de l'onde de choc, +2 dB au-dessus de 2 kHz : réglage)
+    let low = 0, hi = 0, frp = false;
+    if (!supp && sub && cal.crack > 0) hi = -4 * cal.crack; // subsonique sans silencieux : plus de claquement, aigus un peu plus bas (réglage)
+    if (supp) {
+      low = SUPP[dev] * SQZ; hi = low + SUPP_CRACK * crack;
+      const ls = eng._lastSupp || (eng._lastSupp = {}), last = ls[W.id] ?? -9;
+      frp = t - last > 4; ls[W.id] = t;
+      if (frp) { low += 1; hi += 1; } // « first round pop » : premier tir un peu plus fort (non chiffré, gardé discret)
+    }
+    const suppF = low !== hi ? [['lowshelf', 2000, null, low - hi]] : [];
+    // timbre du départ : les prises FFSL préparées gardent 80 à 98 % de leur énergie sous 250 Hz (égalisation « jeu » du dépôt
+    // d'origine) ; un vrai souffle culmine entre 500 et 800 Hz, le .357 vers 2 kHz (Murphy & Tubbs 2007) : on retire le gros du
+    // sub et on remonte la bande mesurée (réglage de la quantité)
+    const mag = calK === '.357' || calK === '.50';
+    const eqF = [['lowshelf', 180, null, -12], ['peaking', mag ? 2000 : 650, 0.8, 3]].concat(suppF);
+    const list = bank[snapKey];
+    const vi = list && list.length ? (o.vi != null ? o.vi % list.length : pickIdx(snapKey, list.length)) : 0, e = list && list[vi];
+    const norm = e ? GUN / Math.max(1e-4, e.e) : GUN / 0.15;
+    const vol = o.vol ?? 1, gSnap = norm * dbl(loud + hi) * vol;
+    // 1. départ proche (vrai enregistrement), envoyé aussi dans la réponse du lieu
+    const okSnap = SFX.sample(snapKey, { son: { eng, vi, at: 'on', hitAt: t, pre: 0.0006, rate, gain: gSnap, filters: eqF, send: 1, cat: 'gun', cap: 10 }, vol: 0.9 * vol, rate, rev: 0.05 });
+    const fallback = !e && !okSnap;
+    eng.fedIR(t + 0.1);
+    if (fallback && eng.live && SFX.baseShot) SFX.baseShot(kind, o);
+    // 2. grave et ses harmoniques (sec, pas dans la réponse du lieu ; quasi absent avec un silencieux)
+    const pb = punchFor(c, calK);
+    playBuf(eng, pb[o.fixed ? (o.vi || 0) % pb.length : (Math.random() * pb.length) | 0], { when: t + 0.0015, gain: GUN / 0.15 * PUNCH * cal.punch * dbl(loud + (supp ? low : 0)) * vol, rate: 1 + (o.fixed ? 0 : (Math.random() * 2 - 1) * 0.02), cap: 8 });
+    // 3. queue enregistrée en plein air (FFSL : écho du terrain + forêt, OpenAIR CC BY 4.0) sans son début (déjà donné par le départ)
+    if (!indoor && S.has(voice + ':open')) {
+      S.play(eng, voice + ':open', { from: 0.06, when: t + 0.06 / rate, rate, gain: norm * dbl(loud + hi) * TAILK * vol, fadeIn: 0.03, fadeOut: 0.25, filters: [['lowshelf', 180, null, -9]].concat(suppF), bus: eng.tail, cat: 'tail', cap: 3 });
+    }
+    // 4. mécanique : percuteur ou chien, culasse qui touche l'arrière puis revient en batterie à l'image près
+    const fid = foleyId(W), act = spec.action || 'semi', ads = W.ads > 0.6 && spec.cat !== 'Pistolet' && spec.cat !== 'Revolver' ? dbl(2) : 1;
+    const mg = MECH * GUN / 0.03 * vol * ads; // à l'épaule en visée, l'oreille est plus près du boîtier (+2 dB, réglage)
+    if (act === 'semi' || act === 'auto') {
+      const T = clamp(60 / (spec.rpm || 600) * 0.8, 0.05, 0.1), rel = fid + ':bolt_release';
+      if (S.has(rel)) {
+        S.play(eng, rel, { at: 'hit', hitAt: t + CYC.rear * T, rate: 0.82, gain: mg * 0.5, pan: 0.12, send: 0.3, cat: 'mech', cap: 6 });
+        if (!W.slideLock) S.play(eng, rel, { at: 'hit', hitAt: t + CYC.front * T, gain: mg, pan: 0.12, send: 0.3, cat: 'mech', cap: 6 });
+      }
+      // gaz qui sortent par la fenêtre d'éjection : oreille droite seulement -10 à -18 dB (Lobarinas 2016, cité par Murphy 2018)
+      if (supp && e) {
+        const port = spec.cat === 'Pistolet' ? -18 : -12; // arme d'épaule : la réduction à l'oreille droite reste dans 10-18 dB
+        S.play(eng, snapKey, { vi, at: 'on', hitAt: t + 0.0008, rate, gain: norm * dbl(loud + port * SQZ) * vol, filters: [['bandpass', 2300, 0.8]], pan: 0.65, len: 0.03, send: 0.4, cat: 'mech', cap: 6 });
+      }
+    } else {
+      const dry = S.has(fid + ':dry') ? fid + ':dry' : S.has('dry_fire') ? 'dry_fire' : null;
+      if (dry) S.play(eng, dry, { at: 'hit', hitAt: t - 0.003, gain: mg * (act === 'revolver' ? 0.6 : 0.4), pan: 0.08, cat: 'mech', cap: 6 });
+    }
+    // 5. mixage : autres sons baissés un instant, casque électronique qui coupe, oreilles qui sifflent sans protection
+    const lk = clamp((loud + 9) / 9, 0.5, 1.2); // 9 mm : 0,67 ; .308 : 1 ; .357 : 1,2 (profondeur : réglage, aucune source chiffrée)
+    if (!fallback) {
+      eng.duckWorld(t, supp ? -1.5 : (ears === 'aucune' ? -6 : ears === 'passif' ? -4 : -2) * lk);
+      // un vrai casque électronique reste fermé tant que la queue du tir dépasse son seuil (la salle résonne plus longtemps)
+      if (ears === 'electronique') eng.muffAt(t, supp ? -14 : -32, supp ? 0.05 : indoor ? 0.8 : 0.3, 0.12);
+      if (ears === 'aucune' && !supp && (indoor || base >= 0)) eng.deafen(t, clamp((indoor ? 0.75 : 0.4) + 0.05 * base, 0.3, 0.95)); // en salle 9 mm : aigus coupés vers 4,4 kHz
+    }
+    const rec = { t, kind: calK, id: W.id, voice, vi, loud: +loud.toFixed(2), supp, sub, crack, low: +low.toFixed(1), hi: +hi.toFixed(1), indoor, ears, frp };
+    S.journal.push(rec); if (S.journal.length > 300) S.journal.shift();
+    return rec;
+  };
+  SFX.shot = (kind, o = {}) => {
+    const eng = S.live; if (!eng || !SFX.running()) return;
+    const G = typeof Game !== 'undefined' ? Game : null, W = S.winfo(G && G.active ? G.weapon : null);
+    // la réponse du lieu suit le tireur (préparée à l'avance, voir S.prepEnv) ; à l'atelier, petite pièce
+    try {
+      if (G && G.active && G.world && G.cam) S.envFor(eng, G.world, S.place(G, W.spec), W.spec);
+      else S.workshopIR(eng);
+    } catch (e) { console.warn('son : acoustique', e); }
+    const r = S.shot(eng, kind, o, W);
+    if (r && !S.has(r.voice + ':snap') && r.voice !== 'son357' && (Assets.manifest.sprites || {})[r.voice]) Assets.loadSprite(r.voice); // atelier : planche chargée pour le tir suivant
+    if (G && G.weapon) G.weapon.lastReport = eng.ctx.currentTime;
+    return r;
+  };
+
+  /* ---------- 8. Bruitages calés sur l'image ----------
+     Chaque bruit mécanique a une frappe (la crête de l'enregistrement). Elle part sur l'image où la pièce visible arrive en
+     butée (glissière en batterie, chargeur enfoncé, verrou rabattu, barillet fermé) : S.watch lit les pièces après la pose de
+     chaque image. Le frottement qui la précède démarre avec le mouvement et finit à l'instant prévu de la butée (courbes de
+     play.js et realism.js, inversées ci-dessous ; t_son.js vérifie l'accord image par image). */
+  const CONTACT = {
+    rack: { rear: 0.28 + 0.15 * invIo(REAR), front: 0.48 + 0.05 * invIn(1 - FRONT) },                 // realism.js, startRack
+    bolt: { up: 0.12 * invOut(1.05 / 1.15), rear: 0.12 + 0.28 * invIo(REAR), front: 0.7 + 0.3 * invIo(1 - FRONT), down: 0.82 + 0.18 * invOut(1 - 0.1 / 1.15) },
+    pump: { rear: 0.1 + 0.32 * invIo(REAR), front: 0.62 + 0.38 * invIo(1 - FRONT) },
+    tube: { rear: 0.1 * invOut(REAR), front: 0.9 + 0.1 * invOut(1 - FRONT) },
+    mag: { front: 0.88 + 0.09 * invOut(1 - FRONT), seat: (invOut(1 - 0.003 / 0.07) - 0.001) * 0.1 },     // seat : secondes après l'apparition du chargeur
+    rev: { open: Math.log(10) / 9, close: Math.log(1 / 0.06) / 9 },                                         // barillet : secondes (approche exponentielle, 9 /s)
+  };
+  S.CONTACT = CONTACT;
+  const kindOf = (a, w) => {
+    if (!a) return null;
+    if (a.type === 'rack') return 'rack';
+    if (a.type === 'cycle') return w.spec.action === 'bolt' ? 'bolt' : w.spec.action === 'pump' ? 'pump' : null;
+    if (a.type === 'reload') return a.kind === 'mag' ? 'mag' : a.kind === 'tube' ? (w.spec.action === 'bolt' ? 'tubeB' : 'tubeP') : a.kind === 'rev' ? 'rev' : a.kind === 'break' && w._brk ? 'break' : null;
+    return null;
+  };
+  // ce que joue chaque butée : [extrait, butée visée par l'approche, gain]
+  const CUE = {
+    rack: { leaveFront: ['charge', 'front'], front: ['charge'] },
+    bolt: { liftStart: ['bolt_up', 'up'], up: ['bolt_up'], leaveFront: ['bolt_back', 'rear'], rear: ['bolt_back'], leaveRear: ['bolt_forward', 'front'], front: ['bolt_forward'], lowerStart: ['bolt_down', 'down'], down: ['bolt_down'] },
+    pump: { leaveFront: ['pump_back', 'rear'], rear: ['pump_back'], leaveRear: ['pump_forward', 'front'], front: ['pump_forward'] },
+    tubeP: { leaveFront: ['pump_back', 'rear'], rear: ['pump_back'], leaveRear: ['pump_forward', 'front'], front: ['pump_forward'] },
+    tubeB: { up: ['bolt_up'], leaveFront: ['bolt_back', 'rear'], rear: ['bolt_back'], leaveRear: ['bolt_forward', 'front'], front: ['bolt_forward'], down: ['bolt_down'] },
+    mag: { magStart: ['mag_in', 'seat'], seat: ['mag_in'], leaveRear: ['bolt_release', 'front'], front: ['bolt_release'] },
+    rev: { cylOpen: ['cyl_open', null, 0.35], cylClose: ['cyl_close'] },
+  };
+  // fusil à canons basculants (armes_new.js) : sons de synthèse du moteur, joués sur l'image où les canons arrivent en butée
+  const BREAK = {
+    brkOpen: () => { SFX.clack(0.8); SFX.scrape(0.12, 0.3); },
+    brkClose: () => SFX.clack(1),
+  };
+  const clipKey = (w, clip) => {
+    const ids = [SFX.wid, w.spec.id, w.spec.sprite].filter(Boolean);
+    for (const id of ids) if (S.has(id + ':' + clip)) return id + ':' + clip;
+    const gen = { charge: 'rack_' + SFX.cls, bolt_release: 'bolt_fwd_' + SFX.cls, mag_in: 'mag_in', cyl_open: 'cyl_open', cyl_close: 'cyl_close', bolt_up: 'bolt_back_bolt', bolt_back: 'bolt_back_bolt', bolt_forward: 'bolt_fwd_bolt', bolt_down: 'bolt_fwd_bolt', pump_back: 'pump', pump_forward: 'pump', shell_in: 'shell_in', mag_out: 'mag_out', dry: 'dry_fire' }[clip];
+    return gen && S.has(gen) ? gen : null;
+  };
+  const FOLEY_GAIN = 0.5; // ces extraits passaient à 1 dans le chemin du moteur ; un peu en retrait (réglage)
+  const foleyBus = (eng) => (eng.live && S.core.dry) || eng.worldIn;
+  // frappe maintenant (sur cette image)
+  S.hit = (w, clip, g = 1, vi, log = {}) => {
+    const eng = S.live, key = clipKey(w, clip); if (!eng || !key) return null;
+    const v = S.play(eng, key, { vi, at: 'hit', hitAt: eng.ctx.currentTime + 0.002, pre: 0.003, gain: FOLEY_GAIN * g, bus: foleyBus(eng), wet: 0.12, pan: 0.1, cat: 'foley', cap: 6 });
+    S.journal.push(Object.assign({ foley: clip, key, at: 'hit', u: w.act ? w.act.t / w.act.dur : null, t: w.act ? w.act.t : null, ok: !!v }, log));
+    if (S.journal.length > 300) S.journal.shift();
+    return v;
+  };
+  // approche : la partie de l'extrait qui précède la frappe, jouée pour finir à l'instant prévu de la butée
+  S.approach = (w, clip, dur, vi) => {
+    const eng = S.live, key = clipKey(w, clip); if (!eng || !key) return null;
+    const list = bank[key], i = vi != null ? vi : pickIdx(key, list.length), e = list[i];
+    const head = e.pk - 0.004 - e.st; if (head <= 0.004 || dur <= 0.004) return { vi: i };
+    const len = Math.min(head, dur), v = S.play(eng, key, { vi: i, from: head - len, until: head, when: eng.ctx.currentTime + Math.max(0, dur - len), gain: FOLEY_GAIN, bus: foleyBus(eng), wet: 0.12, pan: 0.1, fadeIn: 0.004, fadeOut: 0.003, cat: 'foley', cap: 6 });
+    return { vi: i, v };
+  };
+  const stopV = (v) => { if (!v || !S.live) return; const t = S.live.ctx.currentTime, g = v.g.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 0.003); try { v.src.stop(t + 0.005); } catch (e) { /* finie */ } };
+  const KV = ['vz', 'vrx', 'vry', 'vrz', 'vy'];
+  const addKick = (d) => { const K = typeof Game !== 'undefined' && Game.kick; if (K) KV.forEach((k) => { K[k] += d[k] || 0; }); if (d.vib && settings.vibrate && navigator.vibrate) try { navigator.vibrate(d.vib); } catch (e) { /* refusé */ } };
+  // une position vue à l'image : approche (début de mouvement) ou frappe (butée)
+  S.cue = (w, name) => {
+    const s = w._son;
+    if (s.kind === 'break') {
+      if (!BREAK[name] || s.done[name]) return;
+      s.done[name] = true; if (s.due) delete s.due[name];
+      BREAK[name]();
+      S.journal.push({ foley: name, cue: name, kind: 'break', at: 'hit', u: w.act ? w.act.t / w.act.dur : null, t: w.act ? w.act.t : null, ok: true });
+      if (S.journal.length > 300) S.journal.shift();
+      return;
+    }
+    const table = CUE[s.kind], cue = table && table[name]; if (!cue) return;
+    const [clip, target, g] = cue, a = w.act;
+    if (s.kind === 'mag' && (name === 'leaveRear' || name === 'front') && !a.empty) return;
+    if (target) {
+      const K = CONTACT[s.kind === 'tubeP' || s.kind === 'tubeB' ? 'tube' : s.kind] || {};
+      const dur = name === 'magStart' ? CONTACT.mag.seat : K[target] != null ? (K[target] - a.t / a.dur) * a.dur : 0;
+      s.pend[target] = S.approach(w, clip, dur) || {};
+      return;
+    }
+    const p = s.pend[name] || {}; if (p.v) stopV(p.v);
+    if (name === 'seat') s.seatDue = 0; if (name === 'front') s.frontDue = 0;
+    S.hit(w, clip, g || 1, p.vi, { cue: name, kind: s.kind });
+    delete s.pend[name];
+    if (name === 'seat' && s.kickSeat) { addKick(s.kickSeat); s.kickSeat = null; }
+    if (name === 'front' && s.kind === 'mag' && s.kickRel) { addKick(s.kickRel); s.kickRel = null; }
+  };
+  // lecture des pièces visibles après la pose de l'image
+  S.watch = (w) => {
+    const s = w._son || (w._son = { pend: {} }), a = w.act;
+    const m = w.moverG && w.travel && w.travel.lengthSq() > 1e-9 ? w.moverG.position.dot(w.travel) / w.travel.lengthSq() : null;
+    const rot = w.boltG ? w.boltG.rotation.z : null, cyl = w.cylInner ? w.cylSwing : null, magY = w.magG ? w.magG.position.y : null;
+    const B = w.spec && w.spec.breakOpen, brk = B && w._brk && w._brk.inner.length && B.ang ? w._brk.inner[0].rotation.x / B.ang : null;
+    if (a !== s.act) { Object.values(s.pend).forEach((p) => p && p.v && stopV(p.v)); s.pend = {}; s.act = a; s.kind = kindOf(a, w); s.done = {}; s.due = {}; if (s.kind === 'break') S.wrapBreak(w, a); }
+    if (a && s.kind) {
+      const cue = (n) => S.cue(w, n);
+      // filet de sécurité : si une autre animation ne montre jamais la butée, le son part quand même 0,25 s après l'événement
+      const now = performance.now();
+      if (s.seatDue && now > s.seatDue) { s.seatDue = 0; cue('seat'); }
+      if (s.frontDue && now > s.frontDue) { s.frontDue = 0; cue('front'); }
+      if (s.due) Object.keys(s.due).forEach((n) => { if (now > s.due[n]) { delete s.due[n]; cue(n); } });
+      if (brk != null && s.brk != null) { if (s.brk < 0.95 && brk >= 0.95) cue('brkOpen'); if (s.brk > 0.08 && brk <= 0.08) cue('brkClose'); }
+      if (rot != null && s.rot != null) {
+        if (s.rot < 0.05 && rot >= 0.05) cue('liftStart');
+        if (s.rot < 1.05 && rot >= 1.05) cue('up');
+        if (s.rot > 1.1 && rot <= 1.1) cue('lowerStart');
+        if (s.rot > 0.1 && rot <= 0.1) cue('down');
+      }
+      if (m != null && s.m != null) {
+        if (s.m < 0.02 && m >= 0.02) cue('leaveFront');
+        if (s.m < REAR && m >= REAR) cue('rear');
+        if (s.m > 0.98 && m <= 0.98) cue('leaveRear');
+        if (s.m > FRONT && m <= FRONT) cue('front');
+      }
+      if (cyl != null && s.cyl != null) { if (s.cyl < 0.9 && cyl >= 0.9) cue('cylOpen'); if (s.cyl > 0.06 && cyl <= 0.06) cue('cylClose'); }
+      if (magY != null && s.magY != null) { if (s.magY > -0.001 && magY < -0.05) cue('magStart'); if (s.magY < -0.003 && magY >= -0.003) cue('seat'); }
+    }
+    s.m = m; s.rot = rot; s.cyl = cyl; s.magY = magY; s.brk = brk;
+  };
+  // canons basculants : les sons des événements 0,16 (ouverture) et 0,86 (fermeture) sont retenus et joués à la butée
+  S.wrapBreak = (w, a) => {
+    if (a._sonBreak) return; a._sonBreak = true;
+    const s = w._son;
+    [[0.16, 'brkOpen', ['clack', 'scrape']], [0.86, 'brkClose', ['clack']]].forEach(([u, name, names]) => {
+      const ev = a.ev.find((x) => !x.son && Math.abs(x.u - u) < 1e-3); if (!ev || ev.done) return;
+      ev.f = quiet(names, ev.f, () => { if (!s.done[name]) s.due[name] = performance.now() + 250; });
+    });
+  };
+  // pendant un événement d'action, on fait taire les sons qu'il déclenche (ils sont joués à la butée)
+  let hush = null;
+  const quiet = (names, f, after) => function () {
+    const prev = hush; hush = new Set(names);
+    try { return f.apply(this, arguments); } finally { hush = prev; if (after) after(); }
+  };
+  ['magIn', 'magOut', 'boltBack', 'boltFwd', 'pump', 'pumpBack', 'pumpFwd', 'cylinder', 'click', 'shellIn', 'clack', 'scrape', 'rack', 'empty'].forEach((n) => {
+    const f0 = SFX[n]; if (typeof f0 !== 'function') return;
+    SFX[n] = function () { if (hush && hush.has(n)) return; return f0.apply(this, arguments); };
+  });
+  // secousse (et vibration) d'un événement, retenue puis rendue sur l'image de la butée
+  const holdKick = (G, f) => {
+    const K = G.kick, before = {}; KV.forEach((k) => { before[k] = K[k]; });
+    let vib = 0, swapped = false;
+    try { navigator.vibrate = (ms) => { vib = typeof ms === 'number' ? ms : 12; return true; }; swapped = true; } catch (e) { /* lecture seule */ }
+    try { f(); } finally { if (swapped) try { delete navigator.vibrate; } catch (e) { /* lecture seule */ } }
+    const d = { vib }; KV.forEach((k) => { d[k] = K[k] - before[k]; K[k] = before[k]; });
+    return d;
+  };
+  const pouchAt = (a, u) => { // le bruit de la poche tombe quand la main y arrive
+    const key = 'fol:pouch'; if (!S.has(key)) return;
+    const vi = pickIdx(key, bank[key].length), e = bank[key][vi], lead = (e.pk - e.st) / a.dur;
+    a.ev.push({ u: Math.max(0, u - lead), done: false, son: true, f: () => { const eng = S.live; if (eng) S.play(eng, key, { vi, gain: 0.42, bus: foleyBus(eng), cat: 'foley', cap: 6 }); } });
+    a._sonPouch = true;
+  };
+  const findEv = (a, u) => a.ev.find((x) => !x.son && Math.abs(x.u - u) < 1e-3);
+  (() => {
+    const sr0 = Weapon.prototype.startReload;
+    Weapon.prototype.startReload = function (G) {
+      const before = this.act; sr0.apply(this, arguments);
+      const a = this.act; if (!a || a === before || a.type !== 'reload') return;
+      const w = this;
+      if (a.kind === 'mag') {
+        const e1 = findEv(a, 0.16), e3 = findEv(a, 0.78), e4 = findEv(a, 0.9);
+        if (e1) e1.f = quiet(['magOut'], e1.f, () => S.hit(w, 'mag_out', 1, undefined, { cue: 'magOut' }));
+        if (e3 && w.magG) { const f = e3.f; e3.f = () => { const s = w._son || (w._son = { pend: {} }); s.kickSeat = holdKick(G, quiet(['magIn'], f)); s.seatDue = performance.now() + 250; }; }
+        if (e4 && w.moverG) { const f = e4.f; e4.f = () => { const s = w._son || (w._son = { pend: {} }); s.kickRel = holdKick(G, quiet(['boltFwd'], f)); s.frontDue = performance.now() + 250; }; }
+        pouchAt(a, 0.5);
+      } else if (a.kind === 'tube' && w.moverG) {
+        const per = 0.62, dur0 = 0.5 + (a.shells || 0) * per + 0.4, orig = a.ev.slice(), last = orig[orig.length - 1];
+        orig.forEach((x) => {
+          if (x.u === 0) x.f = quiet(['pump', 'boltBack'], x.f);
+          else if (x === last) x.f = quiet(['boltFwd'], x.f);
+          else { // cartouche : le glissement part quand la main atteint la fenêtre, le déclic quand elle disparaît
+            const k = (x.u * dur0 - 1.02) / per; if (Math.abs(k - Math.round(k)) > 1e-3 || k < -1e-3) return;
+            x.f = quiet(['shellIn'], x.f, () => S.hit(w, 'shell_in', 1, x._vi, { cue: 'shell' }));
+            const lead = (0.52 - 0.7 * per) / dur0; // la main atteint la fenêtre à 70 % du geste
+            a.ev.push({ u: x.u - lead, done: false, son: true, f: () => { const r = S.approach(w, 'shell_in', (x.u - a.t / a.dur) * a.dur); if (r) x._vi = r.vi; } });
+          }
+        });
+        pouchAt(a, (0.5 + 0.35 * per) / dur0);
+      } else if (a.kind === 'rev' && w.cylInner) {
+        const e055 = findEv(a, 0.55), e074 = findEv(a, 0.74), e086 = findEv(a, 0.86);
+        // la main atteint le chargeur rapide à 0,6 (play.js, chemin de la main gauche) : le déclic de prise y est déplacé
+        if (e055) { e055.f = quiet(['click'], e055.f); a.ev.push({ u: 0.6, done: false, son: true, f: () => SFX.click(0.4, 1300, 0.03) }); }
+        if (e074) e074.f = quiet(['magIn'], e074.f, () => { // cartouches qui glissent dans les chambres
+          const eng = S.live, k = S.has('brass:casing') ? 'brass:casing' : null; if (!eng || !k) return;
+          [0, 0.016, 0.034].forEach((dt, i) => S.play(eng, k, { at: 'on', hitAt: eng.ctx.currentTime + 0.002 + dt, rate: 1.35 + i * 0.08, gain: 0.035, bus: foleyBus(eng), cat: 'foley', cap: 8 }));
+          S.journal.push({ foley: 'rounds', at: 'hit', u: a.t / a.dur, t: a.t });
+        });
+        if (e086) e086.f = quiet(['cylinder'], e086.f);
+        pouchAt(a, 0.6);
+      }
+      a._sonStart = performance.now();
+    };
+    const sc0 = Weapon.prototype.startCycle;
+    Weapon.prototype.startCycle = function (G) {
+      const before = this.act; sc0.apply(this, arguments);
+      const a = this.act; if (!a || a === before || a.type !== 'cycle' || !this.moverG || (this.spec.action === 'bolt' && !this.boltG)) return; // pièce absente : sons d'origine
+      a.ev.forEach((x) => { x.f = quiet(['boltBack', 'boltFwd', 'pumpBack', 'pumpFwd'], x.f); });
+    };
+    const rk0 = Weapon.prototype.startRack;
+    if (rk0) Weapon.prototype.startRack = function (G) {
+      rk0.apply(this, arguments);
+      const a = this.act; if (!a || a.type !== 'rack' || !this.moverG) return;
+      a.ev.forEach((x) => { x.f = quiet(['boltBack', 'boltFwd'], x.f); });
+    };
+    let envT = 0;
+    const st0 = Weapon.prototype.step;
+    Weapon.prototype.step = function (dt, G) {
+      st0.apply(this, arguments);
+      try { S.watch(this); } catch (e) { console.warn('son : bruitages', e); }
+      envT += dt; if (envT > 0.4) { envT = 0; setTimeout(() => { try { S.prepEnv(); } catch (e) { /* stand en cours de changement */ } }, 0); }
+    };
+  })();
+  // la minuterie de play.js (poche à 380 ms) est remplacée par le bruit calé sur la main
+  const fol0 = SFX.fol;
+  if (fol0) SFX.fol = (name, vol) => {
+    const w = typeof Game !== 'undefined' && Game.weapon, a = w && w.act;
+    if (name === 'pouch' && a && a._sonPouch && a._sonStart && performance.now() - a._sonStart < 700) return;
+    return fol0(name, vol);
+  };
+  // détente à vide : le déclic tombe à l'appui
+  const empty0 = SFX.empty;
+  SFX.empty = () => { const w = typeof Game !== 'undefined' && Game.active && Game.weapon; if (w && S.hit(w, 'dry', 1, undefined, { cue: 'dry' })) return; return empty0(); };
+  // douilles : mêmes règles et niveaux qu'immersion.js, mais le tintement part de son attaque (les extraits commençaient
+  // 18 à 36 ms avant le contact)
+  const SOFT_G = new Set(['grass', 'gravel', 'dirt', 'sand', 'berm']);
+  const casing0 = SFX.casing;
+  SFX.casing = (shell = false, pan = 0, o = {}) => {
+    const eng = S.live;
+    if (!eng) return casing0(shell, pan, o);
+    if (!o.surface && typeof Game !== 'undefined' && Game.world && Game.world.kind === 'outdoor') return;
+    const surface = o.surface || 'concrete'; if (SOFT_G.has(surface)) return;
+    const v = (shell ? 0.035 : 0.024) * (surface === 'wood' ? 0.4 : 1) * clamp((o.speed || 2) / 3, 0.15, 1) / (1 + (o.dist || 1) * 0.2) * Math.pow(0.6, o.bounce || 0);
+    const key = shell ? 'shell_drop' : S.has('brass:casing') ? 'brass:casing' : 'casing';
+    if (SFX.sample(key, { son: { eng, at: 'on', hitAt: eng.ctx.currentTime + 0.002, pre: 0.001, gain: v, rate: 0.92 + Math.random() * 0.18, filters: [['lowpass', surface === 'wood' ? 2300 : 6500]], pan, bus: foleyBus(eng), wet: 0.1, cat: 'casing', cap: 6 }, vol: v, pan, lp: surface === 'wood' ? 2300 : 6500, rev: 0.1 })) return;
+    return casing0(shell, pan, o);
+  };
+  // sons d'interface : hors protection auditive et hors baisse après un tir
+  // niveau : 0,3 rend le même niveau qu'avant ce module (l'ancien chemin passait par le compresseur maître du moteur et son
+  // gain propre ×1,3 ; mesuré à la sortie : 0,07 donnait 12,6 dB de moins)
+  const UI_GAIN = 0.3;
+  S.uiBlip = (eng, f = 1000, t = eng.ctx.currentTime) => {
+    const c = eng.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(UI_GAIN * (settings.vol ?? 0.85), t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.074);
+    o.connect(g); g.connect(eng.ui); o.start(t); o.stop(t + 0.12);
+    o.onended = () => { try { g.disconnect(); } catch (e) { /* déjà libéré */ } };
+  };
+  const ui0 = SFX.ui;
+  SFX.ui = (f = 1000) => { const eng = S.live; if (!eng) return ui0(f); S.uiBlip(eng, f); };
+  // tireurs voisins : sur un vrai stand, leurs tirs font aussi couper un casque électronique
+  if (typeof Ambience !== 'undefined' && Ambience.tick) {
+    const tk0 = Ambience.tick;
+    Ambience.tick = function () {
+      const eng = S.live; if (!eng || eng.ears !== 'electronique') return tk0.apply(this, arguments);
+      const sm = SFX.sample;
+      SFX.sample = (n, o = {}) => { if (/^shot_/.test(n)) eng.muffAt(eng.ctx.currentTime + 0.004 + (o.delay || 0), -18, 0.04, 0.08); return sm(n, o); };
+      try { return tk0.apply(this, arguments); } finally { SFX.sample = sm; }
+    };
+  }
+
+  /* ---------- 9. Partie de jeu : armes, stands ---------- */
+  (() => {
+    const sw = Game.setWeapon;
+    Game.setWeapon = function (id) {
+      const r = sw.apply(this, arguments);
+      try { // planche du bon calibre pour le départ (ex. M14 : Tikka .30-06), en plus de celle de l'arme
+        const spec = WEAPONS[id], v = VOICE[id] || (spec && spec.sprite);
+        if (S.live && spec) setTimeout(() => { try { punchFor(S.live.ctx, CAL[spec.ammo] ? spec.ammo : '9x19'); } catch (e) { /* calculé au tir */ } }, 0); // grave précalculé hors de l'image du tir
+        if (v && v !== 'son357' && (Assets.manifest.sprites || {})[v]) Assets.loadSprite(v);
+        if (spec && spec.sprite && (Assets.manifest.sprites || {})[spec.sprite]) Assets.loadSprite(spec.sprite);
+      } catch (e) { /* planche absente : départ par calibre */ }
+      return r;
+    };
+    const gs = Game.start;
+    Game.start = function () {
+      const r = gs.apply(this, arguments);
+      S.loadAssets();
+      if (S.live && this.weapon && this.weapon.spec) { const am = this.weapon.spec.ammo; setTimeout(() => { try { punchFor(S.live.ctx, CAL[am] ? am : '9x19'); } catch (e) { /* calculé au tir */ } }, 0); }
+      if (S.live) { S.live._envKey = null; S.live._envW = null; S.live._envAt = null; S.live.setEars(settings.ears); }
+      setTimeout(() => { try { S.prepEnv(); } catch (e) { console.warn('son : acoustique', e); } }, 30);
+      return r;
+    };
+  })();
+
+  /* ---------- 10. Réglages : protection auditive ---------- */
+  S.uiInto = (el) => {
+    if (!el || el.querySelector('#earSeg')) return;
+    const col = el.querySelector('.sGrid > div'); if (!col) return;
+    const cur = EARS[settings.ears] ? settings.ears : 'passif';
+    const div = document.createElement('div'); div.className = 'rg';
+    div.innerHTML = `Protection auditive <div class="seg" id="earSeg">${Object.entries(EARS).map(([k, v]) => `<button data-ears="${k}" class="${cur === k ? 'on' : ''}">${v.label}</button>`).join('')}</div><div class="mini" id="earHint"></div>`;
+    const vol = col.querySelector('[data-k="vol"]'), lab = vol && vol.closest('label');
+    if (lab && lab.nextSibling) col.insertBefore(div, lab.nextSibling); else col.appendChild(div);
+    const hint = div.querySelector('#earHint');
+    const say = (k) => { hint.textContent = { aucune: 'Sans protection : détonations brutes ; en salle, les oreilles sifflent un instant.', passif: 'Obligatoire sur un vrai stand : aigus étouffés, détonations moins fortes.', electronique: 'Coupe les détonations et amplifie les sons faibles (douilles, pas, stand).' }[k]; };
+    say(cur);
+    div.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-ears]'); if (!b) return;
+      S.setEars(b.dataset.ears); div.querySelectorAll('[data-ears]').forEach((x) => x.classList.toggle('on', x === b)); say(settings.ears);
+      if (SFX.ui) SFX.ui(900);
+    });
+  };
+  setTimeout(() => { // ui.js est chargé après ce fichier
+    if (typeof App === 'undefined' || !App.settingsInto) return;
+    const si = App.settingsInto;
+    App.settingsInto = function (el) { const r = si.apply(this, arguments); try { S.uiInto(el); } catch (e) { console.warn('son : réglages', e); } return r; };
+  }, 0);
+
+  /* ---------- 11. Rendu hors ligne (vérifications) ----------
+     S.render({ id, kind, env: 'indoor'|'outdoor', world, P (place), ears, suppressed, sub, muzzle, shots: [secondes], len, world sounds })
+     rend le même graphe que le jeu dans un OfflineAudioContext et renvoie l'AudioBuffer. */
+  S.render = async (o) => {
+    const O = window.OfflineAudioContext || window.webkitOfflineAudioContext, sr = o.sr || 48000;
+    const ctx = new O(2, Math.round((o.len || 2.5) * sr), sr), eng = new Engine(ctx, ctx.destination, false);
+    eng.setEars(o.ears || 'passif'); eng.byp.gain.value = eng.ears === 'aucune' ? 1 : 0; eng.pas.gain.value = eng.ears === 'aucune' ? 0 : dbl(EARS[eng.ears].gain); eng.ele.gain.value = eng.ears === 'electronique' ? 1 : 0;
+    const spec = WEAPONS[o.id] || null;
+    if (o.world && o.P) S.envFor(eng, o.world, o.P, spec); else if (o.ir) eng.setIR(o.ir);
+    const W = { id: o.id, spec, muzzle: o.muzzle || null, slideLock: false, ammo: o.ammo || null, ads: 0 };
+    if (o.mute) [eng.gun, eng.tail, eng.envOut].forEach((g) => { g.gain.value = 0; }); // ne garder que le monde (mesure de la baisse)
+    if (o.deafen === false) eng.deafen = () => {};
+    if (o.nodyn) { eng.glue.ratio.value = 1; eng.glue.threshold.value = 0; eng.glueMk.gain.value = 1; o.noclip = true; } // mesure : sans compresseur ni écrêteur
+    if (o.noclip) { const n = 4096, cv = new Float32Array(n); for (let i = 0; i < n; i++) cv[i] = ((i / (n - 1)) * 2 - 1) * 8; eng.clip.curve = cv; eng.pre.gain.value = 0.125; } // mesure : écrêteur neutre (±8)
+    (o.shots || [0.1]).forEach((t, i) => S.shot(eng, o.kind || (spec && spec.ammo), { at: t, suppressed: !!o.suppressed, sub: !!o.sub, env: o.env, fixed: o.fixed, vi: o.vi != null ? o.vi + i : undefined }, W));
+    (o.ui || []).forEach((t) => S.uiBlip(eng, o.uiF || 900, t)); // son d'interface (mesure de son niveau)
+    if (o.world_tone) { // son faible du monde (pour mesurer la baisse et le casque électronique)
+      const osc = ctx.createOscillator(), g = ctx.createGain(); osc.frequency.value = o.world_tone.f || 1000; g.gain.value = o.world_tone.g || 0.01; osc.connect(g); g.connect(eng.worldIn); osc.start(0);
+    }
+    const r = ctx.startRendering(); const buf = r && r.then ? await r : await new Promise((res) => { ctx.oncomplete = (e) => res(e.renderedBuffer); });
+    return { buf, eng };
+  };
+  return S;
+})();
+
 'use strict';
 /* Musique d'accueil : élément <audio> (audible même téléphone en mode silencieux),
    joue dans les menus, se coupe en douceur au stand et à l'atelier. */
