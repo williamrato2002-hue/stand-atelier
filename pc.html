@@ -16347,7 +16347,7 @@ const CAR_MODELS = {
   /* repli : même modèle sans aucune texture (couleurs de base seulement), si une image ne se charge pas ou si la mémoire manque */
   const stripTextures = (buf) => {
     const j = JSON.parse(new TextDecoder().decode(buf)); delete j.images; delete j.textures; delete j.samplers; delete j.extensionsRequired;
-    (j.materials || []).forEach((m) => { delete m.normalTexture; delete m.occlusionTexture; delete m.emissiveTexture; delete m.extensions; const p = m.pbrMetallicRoughness; if (p) { delete p.baseColorTexture; delete p.metallicRoughnessTexture; } });
+    (j.materials || []).forEach((m) => { delete m.normalTexture; delete m.occlusionTexture; delete m.emissiveTexture; delete m.extensions; const p = m.pbrMetallicRoughness || (m.pbrMetallicRoughness = {}); delete p.baseColorTexture; delete p.metallicRoughnessTexture; if (!p.baseColorFactor || p.baseColorFactor.slice(0, 3).every((v) => v > 0.95)) p.baseColorFactor = /kuzov|body|paint|karoser|carbody|cuerpo|shell/i.test(m.name || '') ? [0.6, 0.62, 0.66, 1] : [0.22, 0.23, 0.25, 1]; if (p.metallicFactor === undefined) p.metallicFactor = 0.35; if (p.roughnessFactor === undefined) p.roughnessFactor = 0.55; }); // repli sans textures : jamais une voiture toute blanche (couleur de carrosserie grise, dessous sombre)
     return new TextEncoder().encode(JSON.stringify(j)).buffer;
   };
   CarAsset.load = function () {
