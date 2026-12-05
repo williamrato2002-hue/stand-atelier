@@ -10,6 +10,7 @@
 :root{
   --bg:#0a0c0f; --panel:rgba(16,19,23,.88); --panel2:rgba(28,33,39,.92); --line:rgba(255,255,255,.14); --fg:#eceff2; --mut:#9aa5b0;
   --acc:#ff8a1f; --acc2:#35c8ff; --ok:#5fd37a; --bad:#ff5a4d; --brass:#d8b25a;
+  --sa-l:env(safe-area-inset-left,0px); --sa-r:env(safe-area-inset-right,0px); --sa-t:env(safe-area-inset-top,0px); --sa-b:env(safe-area-inset-bottom,0px);
   --font:"Avenir Next Condensed","Barlow Condensed","Arial Narrow","Roboto Condensed",system-ui,-apple-system,"Segoe UI",sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -19177,6 +19178,31 @@ const BTNS = [
 let LAYOUT = Object.assign({}, LAYOUT_DEFAULT, store.get('layout', {}));
 Object.keys(LAYOUT_DEFAULT).forEach((k) => { LAYOUT[k] = Object.assign({}, LAYOUT_DEFAULT[k], LAYOUT[k] || {}); if (k !== 'pause' && LAYOUT[k].x < 24 && LAYOUT[k].y < 34 && !(LAYOUT_DEFAULT[k].x < 24 && LAYOUT_DEFAULT[k].y < 34)) LAYOUT[k] = Object.assign({}, LAYOUT_DEFAULT[k]); });
 
+/* v31 : zone de sécurité de l'écran (encoche, coins arrondis, barre d'accueil). Les valeurs viennent des variables CSS
+   --sa-l/r/t/b (env(safe-area-inset-*) par défaut ; un test peut les forcer pour simuler un iPhone dans Chrome). */
+const SafeArea = {
+  read() {
+    let p = document.getElementById('saProbe');
+    if (!p) { p = document.createElement('div'); p.id = 'saProbe'; p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:var(--sa-t,0px) var(--sa-r,0px) var(--sa-b,0px) var(--sa-l,0px)'; document.body.appendChild(p); }
+    const c = getComputedStyle(p); return { l: parseFloat(c.paddingLeft) || 0, r: parseFloat(c.paddingRight) || 0, t: parseFloat(c.paddingTop) || 0, b: parseFloat(c.paddingBottom) || 0 };
+  },
+  // place un bouton (x, y en % de l'écran) à l'intérieur de la zone sûre, sans qu'il déborde : renvoie left/top en px
+  // zone sûre vue depuis un conteneur (l'écran entier, ou la scène de l'éditeur de boutons)
+  inner(root) {
+    const sa = this.read(); if (!root) return { l: sa.l, r: sa.r, t: sa.t, b: sa.b, W: innerWidth, H: innerHeight };
+    const rc = root.getBoundingClientRect();
+    return { l: Math.max(0, sa.l - rc.left), r: Math.max(0, sa.r - (innerWidth - rc.right)), t: Math.max(0, sa.t - rc.top), b: Math.max(0, sa.b - (innerHeight - rc.bottom)), W: rc.width, H: rc.height };
+  },
+  // inverse de place : position du doigt (px dans le conteneur) vers x, y en %
+  toPct(px, py, root) { const z = this.inner(root); return { x: (px - z.l) / Math.max(80, z.W - z.l - z.r) * 100, y: (py - z.t) / Math.max(80, z.H - z.t - z.b) * 100 }; },
+  place(x, y, px, root) {
+    const sa = this.inner(root), W = sa.W, H = sa.H, m = 4;
+    const iw = Math.max(80, W - sa.l - sa.r), ih = Math.max(80, H - sa.t - sa.b);
+    const cx = clamp(sa.l + iw * x / 100, sa.l + px / 2 + m, W - sa.r - px / 2 - m), cy = clamp(sa.t + ih * y / 100, sa.t + px / 2 + m, H - sa.b - px / 2 - m);
+    return { left: cx, top: cy };
+  },
+};
+const HUD_MIN = 44; // taille minimale d'un bouton tactile (px CSS), même si la taille des boutons est réglée plus petite
 const HUD = {
   built: false, vis: {},
   build() {
@@ -19205,8 +19231,9 @@ const HUD = {
     const sc = settings.hudScale, flip = settings.leftHanded;
     $$('[data-b], #joy', root).forEach((el) => {
       const id = el.dataset.b || 'joy'; const L = LAYOUT[id]; if (!L) return;
-      const base = id === 'fire' ? 78 : id === 'joy' ? 120 : id === 'pause' ? 44 : 58; const px = base * L.s * sc;
-      el.style.width = el.style.height = px + 'px'; el.style.left = (flip && id !== 'pause' ? 100 - L.x : L.x) + '%'; el.style.top = L.y + '%'; el.style.fontSize = (px * 0.17) + 'px';
+      const base = id === 'fire' ? 78 : id === 'joy' ? 120 : id === 'pause' ? 48 : 58; const px = Math.max(HUD_MIN, base * L.s * sc);
+      const pos = SafeArea.place(flip && id !== 'pause' ? 100 - L.x : L.x, L.y, px, editing ? root : null);
+      el.style.width = el.style.height = px + 'px'; el.style.left = pos.left + 'px'; el.style.top = pos.top + 'px'; el.style.fontSize = Math.max(11, px * 0.2) + 'px';
     });
   },
   bind() {
@@ -19350,7 +19377,7 @@ const App = {
     if (screen !== 'shop') { if (Shop.gun && Shop.active && !Shop.preview) { } }
     const S = $('#screens'); S.innerHTML = ''; S.className = 's-' + screen;
     document.body.dataset.screen = screen;
-    if (screen === 'menu') { this.previewGun(this.ctx.last || 'ak47'); this.menu(S); }
+    if (screen === 'menu') { const pv = store.get('lastWeapon', null); this.previewGun(WEAPONS[pv] ? pv : (this.ctx.last || 'ak47')); this.menu(S); }
     else if (screen === 'arsenal') this.arsenal(S, p);
     else if (screen === 'rangeSelect') this.rangeSelect(S, p);
     else if (screen === 'settings') this.settingsScreen(S);
@@ -19374,9 +19401,9 @@ const App = {
   soundBadge() {
     const b = $('#sndBadge'); if (!b) return;
     const on = SFX.running();
-    b.className = 'sndBadge ' + (on ? 'on' : 'off');
-    b.innerHTML = on ? '<i></i>Son activé' + (Music.playing() ? ' · musique' : '') : '<i></i>Touche l’écran pour activer le son';
-    const st = $('#assetStatus'); if (st) st.textContent = Assets.statusText();
+    const cls = 'sndBadge ' + (on ? 'on' : 'off'); if (b.className !== cls) b.className = cls;
+    const html = on ? '<i></i>Son activé' + (Music.playing() ? ' · musique' : '') : '<i></i>Touche l’écran pour activer le son'; if (b.innerHTML !== html) b.innerHTML = html; // v31 : pas de réécriture inutile pendant un appui
+    const st = $('#assetStatus'); if (st) { const tx = Assets.statusText(); if (st.textContent !== tx) st.textContent = tx; }
   },
   menu(S) {
     S.innerHTML = `<div class="menu"><div class="logo"><small>SIMULATEUR · V${Immersion.version}</small><h1>STAND<br>&amp; ATELIER</h1><p>Démonte, modifie, règle et tire.<br>Réalisme maximal, en vue à la première personne.</p></div><div class="pView" id="pView"></div>
@@ -19442,7 +19469,7 @@ const App = {
     if (this.mode !== 'range') return; this.paused = on; const P = $('#pause'); P.hidden = !on; document.exitPointerLock && document.exitPointerLock();
     if (!on) return; Game.input.fire = false; Game.input.lx = Game.input.ly = 0; SFX.motor(false);
     const w = Game.weapon, L = w.L;
-    P.innerHTML = `<div class="pbox"><h2>Pause</h2><div class="pgrid">
+    P.innerHTML = `<div class="pbox"><div class="pHead"><h2>Pause</h2><button class="btn" id="pX" aria-label="Reprendre">✕ Reprendre</button></div><div class="pgrid">
       <button class="btn pri" id="pResume">Reprendre</button>
       <button class="btn" id="pSight">Réglages de visée</button>
       <button class="btn" id="pSwap">Changer d’arme</button>
@@ -19459,7 +19486,7 @@ const App = {
       b.onclick = (e) => { const k = e.target.closest('[data-k]'); if (!k) return; const key = k.dataset.k.replace(/-?1$/, ''), d = k.dataset.k.endsWith('-1') ? -1 : 1; L[key] = clamp((L[key] || 0) + d, -80, 120); $('#p' + (key === 'elev' ? 'e' : 'w')).textContent = L[key] + ' clics'; store.set('lo_' + w.spec.id, L); SFX.click(0.4, 1700, 0.03); };
     };
     P.onclick = (e) => {
-      const id = e.target.id; if (id === 'pResume') this.pause(false); else if (id === 'pSight') sightBox();
+      const id = e.target.id; if (id === 'pResume' || id === 'pX') this.pause(false); else if (id === 'pSight') sightBox();
       else if (id === 'pSwap') { this.pause(false); this.openSwap(); } else if (id === 'pShop') { Game.stop(); this.mode = 'menu'; this.go('shop', { weapon: w.spec.id }); }
       else if (id === 'pSet') { this.ctx.afterSettings = 'pause'; this.settingsOverlay(); } else if (id === 'pHud') { this.pause(false); this.hudEditOverlay(); } else if (id === 'pQuit') this.go('rangeSelect', { weapon: w.spec.id });
     };
@@ -19506,13 +19533,13 @@ const App = {
     const lay = () => { this.editLayout(st); }; lay();
     let drag = null;
     st.addEventListener('pointerdown', (e) => { const el = e.target.closest('[data-b]'); if (!el) return; st.setPointerCapture(e.pointerId); const r = st.getBoundingClientRect(); drag = { el, id: el.dataset.b, ox: e.clientX, oy: e.clientY, moved: 0, st: r }; sel = drag.id; $$('.ed', st).forEach((x) => x.classList.toggle('sel', x === el)); const L = LAYOUT[sel]; $('#heSz').hidden = false; $('#heName').textContent = (BTNS.find((b) => b.id === sel) || { t: 'Joystick' }).t; $('#heRange').value = L.s; });
-    st.addEventListener('pointermove', (e) => { if (!drag) return; const r = drag.st; const L = LAYOUT[drag.id]; drag.moved += Math.abs(e.clientX - drag.ox) + Math.abs(e.clientY - drag.oy); drag.ox = e.clientX; drag.oy = e.clientY; const flip = settings.leftHanded && drag.id !== 'pause'; let x = ((e.clientX - r.left) / r.width) * 100, y = ((e.clientY - r.top) / r.height) * 100; x = clamp(x, 3, 97); y = clamp(y, 4, 96); L.x = flip ? 100 - x : x; L.y = y; lay(); });
+    st.addEventListener('pointermove', (e) => { if (!drag) return; const r = drag.st; const L = LAYOUT[drag.id]; drag.moved += Math.abs(e.clientX - drag.ox) + Math.abs(e.clientY - drag.oy); drag.ox = e.clientX; drag.oy = e.clientY; const flip = settings.leftHanded && drag.id !== 'pause'; const pc = SafeArea.toPct(e.clientX - r.left, e.clientY - r.top, st); let x = pc.x, y = pc.y; x = clamp(x, 3, 97); y = clamp(y, 4, 96); L.x = flip ? 100 - x : x; L.y = y; lay(); });
     st.addEventListener('pointerup', () => { drag = null; store.set('layout', LAYOUT); });
     $('#heRange').oninput = (e) => { if (sel) { LAYOUT[sel].s = +e.target.value; lay(); store.set('layout', LAYOUT); } };
     $('#heReset').onclick = () => { LAYOUT = JSON.parse(JSON.stringify(LAYOUT_DEFAULT)); store.set('layout', LAYOUT); lay(); };
     $('#heBack').onclick = () => { store.set('layout', LAYOUT); back(); };
   },
-  editLayout(root) { const sc = settings.hudScale, flip = settings.leftHanded; $$('[data-b]', root).forEach((el) => { const id = el.dataset.b; const L = LAYOUT[id]; if (!L) return; const base = id === 'fire' ? 78 : id === 'joy' ? 120 : id === 'pause' ? 44 : 58; const px = base * L.s * sc; el.style.width = el.style.height = px + 'px'; el.style.left = (flip && id !== 'pause' ? 100 - L.x : L.x) + '%'; el.style.top = L.y + '%'; el.style.fontSize = (px * 0.17) + 'px'; }); },
+  editLayout(root) { HUD.layout(root, true); },
 };
 window.addEventListener('load', () => { try { App.init(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="position:fixed;inset:0;background:#200;color:#fbb;padding:12px;z-index:99;white-space:pre-wrap;font-size:12px">Erreur : ' + (e && e.stack || e) + '</pre>'); console.error(e); } });
 
@@ -19774,8 +19801,8 @@ const IPhone = {
     if (!this.ios || this.standalone) return; let seen = false; try { seen = store.get('hintA2HS', false); } catch (e) { /* stockage indisponible */ } if (seen) return;
     const m = document.querySelector('#screens .menu'); if (!m || m.querySelector('.a2hs')) return;
     const d = document.createElement('div'); d.className = 'a2hs';
-    d.style.cssText = 'position:absolute;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:min(560px,92vw);background:rgba(12,14,16,.94);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:8px 38px 8px 12px;font:500 13px/1.35 system-ui,sans-serif;color:#e8ecf0;z-index:5';
-    d.innerHTML = 'Pour jouer en plein écran sans la barre du haut : touche Partager, puis « Sur l’écran d’accueil ».<button style="position:absolute;right:2px;top:2px;width:34px;height:34px;background:none;border:0;color:#9aa4ad;font-size:18px">✕</button>';
+    d.style.cssText = 'position:absolute;left:50%;top:calc(58px + env(safe-area-inset-top,0px));transform:translateX(-50%);max-width:min(560px,80vw);background:rgba(12,14,16,.96);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:8px 48px 8px 12px;font:500 13px/1.35 system-ui,sans-serif;color:#e8ecf0;z-index:5';
+    d.innerHTML = 'Pour jouer en plein écran sans la barre du haut : touche Partager, puis « Sur l’écran d’accueil ».<button aria-label="Fermer" style="position:absolute;right:2px;top:50%;margin-top:-22px;width:44px;height:44px;background:none;border:0;color:#9aa4ad;font-size:18px">✕</button>';
     d.querySelector('button').addEventListener('pointerdown', (e) => { e.stopPropagation(); d.remove(); try { store.set('hintA2HS', true); } catch (er) { /* stockage indisponible */ } });
     m.appendChild(d);
   },
@@ -19804,21 +19831,33 @@ const Rendu = (() => {
   const NAMES = ['Basse', 'Moyenne', 'Élevée'], BASE_PR = [1, 1.5, 2];
   const headless = /HeadlessChrome/.test(navigator.userAgent);
   const live = () => !headless || !!window.RENDU_TEST;
-  const st = { scale: 1, ema: 16.7, lastT: 0, slow: 0, fast: 0, cool: 0, lastRaise: -1e9, blockUp: 0, auto: null, watchSlow: 0, fpsEma: 60, capped: -1, hooks: [] };
+  const st = { scale: 1, ema: 16.7, lastT: 0, slow: 0, fast: 0, cool: 0, lastRaise: -1e9, blockUp: 0, auto: null, watchSlow: 0, fpsEma: 60, capped: -1, goodT: 0, lastLvlUp: -1e9, warm: 0, hooks: [] };
   const level = () => clamp(settings.quality | 0, 0, 2);
+  // v36 (06/12) — « version faible » sur téléphone : le jeu restait bloqué en Basse ou à 60 % de définition après un à-coup.
+  // Causes trouvées : (1) le niveau choisi par l'Auto et l'échelle dynamique étaient MÉMORISÉS (relancer le jeu repartait en
+  // Basse / à 0,6) ; (2) la baisse était facile (moins de 40 images/s pendant 3 s, au pire moment, juste après le chargement
+  // du stand) mais la remontée presque impossible (57 images/s exigées, plus un plafond « capped » valable toute la session).
+  // Correctifs : rien de ce que l'Auto décide n'est mémorisé (chaque lancement repart du niveau de départ de l'appareil),
+  // la remontée est symétrique (12 s fluides = un cran de plus, avec blocage 90 s si ça rechute), la définition ne descend
+  // jamais sous 0,75 ni sous 1 pixel d'écran par pixel CSS.
+  const FLOOR = 0.75;
+  const touchDevice = () => /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+  const autoStartLevel = () => (touchDevice() ? 1 : 2);
 
   /* ---------- résolution ---------- */
   function basePR() { return Math.min(window.devicePixelRatio || 1, BASE_PR[level()]); }
   function applyPR() {
-    if (!App.R) return; const pr = Math.max(0.5, Math.round(basePR() * st.scale * 100) / 100);
+    if (!App.R) return; const dpr = window.devicePixelRatio || 1;
+    const pr = Math.max(Math.min(1, dpr), 0.5, Math.round(basePR() * st.scale * 100) / 100);
     if (Math.abs(App.R.getPixelRatio() - pr) > 0.005) { App.R.setPixelRatio(pr); if (Shop.cam && Game.cam) App.resize(); }
   }
-  function setScale(s) { s = clamp(Math.round(s * 100) / 100, 0.6, 1); if (s === st.scale) return; st.scale = s; applyPR(); try { store.set('dynScale', s); } catch (e) { /* stockage indisponible */ } }
+  function setScale(s) { s = clamp(Math.round(s * 100) / 100, FLOOR, 1); if (s === st.scale) return; st.scale = s; applyPR(); }
 
   /* ---------- niveau ---------- */
   function setLevel(q, manual) {
     q = clamp(q | 0, 0, 2); const prev = level();
-    settings.quality = q; if (manual) settings.qAuto = false; saveSettings();
+    settings.quality = q; if (manual) { settings.qAuto = false; saveSettings(); } // un choix de l'Auto n'est jamais mémorisé
+    st.warm = performance.now() + 2500; st.fast = st.slow = 0; st.goodT = 0; // pas de réaction pendant la compilation des shaders du nouveau niveau
     applyPR();
     st.hooks.forEach((f) => { try { f(q, prev); } catch (e) { console.warn('rendu niveau', e); } });
   }
@@ -19839,27 +19878,39 @@ const Rendu = (() => {
         const d = A.d.slice().sort((a, b) => a - b), med = d[d.length >> 1], fps = 1000 / med, p90 = d[Math.floor(d.length * 0.9)];
         const q = level(); A.log.push(NAMES[q] + ' ' + Math.round(fps) + ' i/s');
         let next = null;
-        if (fps < 40 && q > 0) next = q - 1;
-        else if (A.tried === q + 1 && fps < 50 && q > 0) { next = q - 1; st.capped = q - 1; } // la montée n'a pas tenu : on revient et on n'y retourne plus
-        else if (fps >= 57 && p90 < 21 && q < 2 && st.scale >= 0.99 && st.capped < 0 && A.steps < 2) { next = q + 1; A.tried = next; }
-        if (next !== null && A.steps < 3) { A.steps++; setLevel(next); A.d = []; A.t0 = t + 1200; }
+        if (fps < 38 && q > 0) next = q - 1;
+        else if (A.tried === q + 1 && fps < 48 && q > 0) { next = q - 1; st.capped = q - 1; } // la montée n'a pas tenu : on revient et on n'y retourne plus (pour CE stand)
+        else if (q < 2 && st.scale >= 0.99 && st.capped < 0 && A.steps < 2 && (q === 0 ? (fps >= 50 && p90 < 25) : (fps >= 57 && p90 < 21))) { next = q + 1; A.tried = next; } // Basse → Moyenne facile ; Moyenne → Élevée exigeant (mémoire graphique d'un iPhone)
+        if (next !== null && A.steps < 3) { A.steps++; setLevel(next); A.d = []; A.t0 = t + 2800; }
         else { st.auto = null; st.lastAuto = A.log.join(' → '); }
       }
       return;
     }
-    // surveillance : chute durable sous 40 images/s → un cran plus bas
-    if (settings.qAuto && level() > 0) {
+    const warm = t < (st.warm || 0);
+    // surveillance : chute durable sous 40 images/s → un cran plus bas ; image fluide pendant 12 s → un cran plus haut (symétrique)
+    if (settings.qAuto && !warm) {
       if (st.ema > 25) st.watchSlow += dt; else st.watchSlow = Math.max(0, st.watchSlow - dt * 0.5);
-      if (st.watchSlow > 3000 && (!settings.dynRes || st.scale <= 0.7)) { st.watchSlow = 0; st.capped = level() - 1; setLevel(level() - 1); st.lastAuto = (st.lastAuto ? st.lastAuto + ' → ' : '') + 'baisse ' + NAMES[level()]; }
+      if (st.ema < 18.8 && st.scale >= 0.99) st.goodT += dt; else st.goodT = Math.max(0, st.goodT - dt * 2);
+      if (level() > 0 && st.watchSlow > 3000 && (!settings.dynRes || st.scale <= 0.8)) {
+        if (t - st.lastLvlUp < 15000) st.blockUp = t + 90000; // la remontée vient d'échouer : pas de nouvel essai avant 90 s
+        st.watchSlow = 0; setLevel(level() - 1); st.lastAuto = (st.lastAuto ? st.lastAuto + ' → ' : '') + 'baisse ' + NAMES[level()];
+      } else if (level() < (touchDevice() ? 1 : 2) && st.goodT > 12000 && t > st.blockUp) { // en cours de tir, un téléphone ne remonte que jusqu'à Moyenne
+        st.goodT = 0; st.lastLvlUp = t; setLevel(level() + 1); st.lastAuto = (st.lastAuto ? st.lastAuto + ' → ' : '') + 'hausse ' + NAMES[level()];
+      }
     }
-    // résolution dynamique
+    // résolution dynamique (plancher 0,75)
     if (!settings.dynRes) { if (st.scale !== 1) setScale(1); return; }
-    if (t < st.cool || t < (st.warm || 0)) return; // pas de réaction pendant la compilation des shaders d'un nouveau stand
-    if (st.ema > 20) { st.slow += dt; st.fast = 0; } else if (st.ema < 17.6) { st.fast += dt; st.slow = 0; } else { st.slow = Math.max(0, st.slow - dt); st.fast = Math.max(0, st.fast - dt); }
-    if (st.slow > 700 && st.scale > 0.6) { if (t - st.lastRaise < 2500) st.blockUp = t + 20000; setScale(st.scale - 0.1); st.slow = 0; st.cool = t + 1000; }
+    if (t < st.cool || warm) return; // pas de réaction pendant la compilation des shaders d'un nouveau stand
+    if (st.ema > 21.5) { st.slow += dt; st.fast = 0; } else if (st.ema < 18.6) { st.fast += dt; st.slow = 0; } else { st.slow = Math.max(0, st.slow - dt); st.fast = Math.max(0, st.fast - dt); }
+    if (st.slow > 700 && st.scale > FLOOR) { if (t - st.lastRaise < 2500) st.blockUp = t + 20000; setScale(st.scale - 0.1); st.slow = 0; st.cool = t + 1000; }
     else if (st.fast > 3000 && st.scale < 1 && t > st.blockUp) { setScale(st.scale + 0.05); st.fast = 0; st.cool = t + 1500; st.lastRaise = t; }
   }
-  function startAuto() { st.watchSlow = 0; st.warm = performance.now() + 2500; st.slow = st.fast = 0; if (settings.qAuto && live()) st.auto = { t0: performance.now() + 1200, d: [], steps: 0, tried: -1, log: [] }; }
+  // nouveau stand : tout repart de zéro (échelle 1, plafonds oubliés), puis mesure de 3 s après la compilation des shaders
+  function startAuto() {
+    st.watchSlow = 0; st.goodT = 0; st.capped = -1; st.blockUp = 0; st.warm = performance.now() + 2500; st.slow = st.fast = 0;
+    if (st.scale !== 1) setScale(1);
+    if (settings.qAuto && live()) st.auto = { t0: performance.now() + 2800, d: [], steps: 0, tried: -1, log: [] };
+  }
 
   function info() {
     return { level: level(), name: NAMES[level()], auto: !!settings.qAuto, scale: st.scale, fps: Math.round(st.fpsEma), pr: App.R ? App.R.getPixelRatio() : 0, measuring: !!st.auto, lastAuto: st.lastAuto || '' };
@@ -19871,7 +19922,9 @@ const Rendu = (() => {
 
   /* ---------- branchements ---------- */
   function install() {
-    try { const s = store.get('dynScale', 1); if (s && live()) st.scale = clamp(+s, 0.6, 1); } catch (e) { /* stockage indisponible */ }
+    // rien de ce que l'Auto a décidé n'est repris au lancement : niveau de départ de l'appareil, définition pleine
+    st.scale = 1; try { localStorage.removeItem('rr1_dynScale'); localStorage.removeItem('rr1_prAuto'); } catch (e) { /* stockage indisponible */ }
+    if (settings.qAuto && live()) settings.quality = autoStartLevel();
     App.applyQuality = function () { applyPR(); };
     if (typeof IPhone !== 'undefined') {
       // iphone.js garde la limite à 60 images/s et la perte de contexte ; la résolution adaptative passe ici
@@ -19888,7 +19941,7 @@ const Rendu = (() => {
   }
   // effets déjà en place qui suivent le niveau : herbe et cailloux du sol
   onLevel(() => { if (typeof Sol !== 'undefined' && Sol.applyLevel && Game.world) Sol.applyLevel(Game.world); });
-  return { NAMES, level, setLevel, onLevel, setScale, info, infoText, install, st, applyPR, live, startAuto };
+  return { NAMES, level, setLevel, onLevel, setScale, info, infoText, install, st, applyPR, live, startAuto, frame, FLOOR };
 })();
 Rendu.install();
 
@@ -24083,6 +24136,578 @@ const Balistique = (() => {
   return { windH, TAB, cdAt, SPEC, MAT, SURF_MAT, AIRS, ATM, setAir, isa, specOf, miller, simulate, zeroAngle, zeroCorr, stats, on, MAXB, VENTS };
 })();
 
+'use strict';
+/* ============================================================
+   V31 : MENUS POUR TÉLÉPHONE
+   - tailles tactiles (44 px minimum), zone de sécurité (encoche, coins, barre d'accueil), retour toujours au même endroit
+   - choix d'arme par catégories construites à partir de WEAPONS / WEAPON_ORDER (champ menuCat, puis table de repli, puis
+     déduction du calibre et de la catégorie) : les armes ajoutées plus tard s'y rangent seules
+   - recherche, favoris, fiche lisible (calibre, cadence, poids, capacité, munitions du calibre, accessoires), aperçu 3D
+   - réglages rangés par thèmes (Image, Son, Commandes, Jeu, Balistique) avec une aide courte sur chaque réglage
+   - état pressé immédiat, transitions légères, aperçu 3D des menus à 30 images/s et libéré quand on change d'arme
+   ============================================================ */
+const Menus = (() => {
+  const M = {};
+  /* ---------- 1. styles ---------- */
+  const CSS = `
+:root{--tap:44px}
+#screens{padding:0}
+.btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:center}
+.btn.sm{min-height:44px;padding:8px 14px;font-size:13px}
+.btn:active,.seg button:active,.mChip:active,.wcard:active,.big:active,.two button:active,.opt:active,.part:active,.tabs button:active,.lpG button:active,.mcard:active,.sTabs button:active,.is-press{filter:brightness(1.3);transform:scale(.975)}
+.seg button{min-height:44px}
+.tabs button{min-height:44px}
+.part{min-height:44px}
+.opt{min-height:48px}
+.tg{min-height:44px;margin:4px 0}
+.tg input{width:24px;height:24px}
+input[type=range]{height:40px;margin:0;display:block}
+.x{min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;font-size:20px}
+.lpT .x{width:44px;height:44px;top:-6px;right:-6px}
+.lpG button{min-height:48px}
+#lanePanel{right:calc(12px + var(--sa-r));width:276px;max-height:calc(100% - 20px);overflow:auto;touch-action:pan-y}
+.sw{grid-template-columns:repeat(auto-fill,minmax(46px,1fr))}.swatch{width:44px;height:44px;aspect-ratio:auto;justify-self:center}
+.swatch{min-width:40px;min-height:40px}
+#sonDiagBtn{min-height:44px}
+.mBack{min-width:104px;flex:none;font-size:13px;padding:8px 14px}
+.hint,.mini{font-size:12.5px}
+/* zones de sécurité : le décor reste plein écran, le contenu s'écarte de l'encoche et de la barre d'accueil */
+.menu{padding:max(3vh,calc(var(--sa-t) + 10px)) max(4vw,calc(var(--sa-r) + 16px)) max(3vh,calc(var(--sa-b) + 8px)) max(5vw,calc(var(--sa-l) + 16px))}
+.mTop,.rHead,.sHead,.hbar,.iwHead{min-height:56px;display:flex;align-items:center;gap:10px;margin:0;padding:6px calc(12px + var(--sa-r)) 6px calc(12px + var(--sa-l))}
+.rsel{padding:0 0 calc(6px + var(--sa-b))}
+.rGrid{padding:2px calc(12px + var(--sa-r)) 6px calc(12px + var(--sa-l));touch-action:pan-y}
+.rBar{margin:0;padding:6px calc(12px + var(--sa-r)) 0 calc(12px + var(--sa-l))}
+.rBar .btn.pri{min-height:52px}
+.settings,.howto{padding:0 0 calc(10px + var(--sa-b))}
+.howto .hGrid,.howto>.mini,.howto .credits{padding-left:calc(16px + var(--sa-l));padding-right:calc(16px + var(--sa-r))}
+.stage{margin:0 calc(10px + var(--sa-r)) calc(10px + var(--sa-b)) calc(10px + var(--sa-l))}
+.sTop{padding:6px calc(10px + var(--sa-r)) 6px calc(10px + var(--sa-l))}
+#sTog{min-width:44px}
+.sSide{top:60px;right:calc(8px + var(--sa-r));bottom:calc(66px + var(--sa-b))}
+.sBar{padding:8px calc(10px + var(--sa-r)) calc(8px + var(--sa-b)) calc(10px + var(--sa-l));touch-action:pan-x}
+.sInfo{left:calc(10px + var(--sa-l));bottom:calc(66px + var(--sa-b))}
+.sInfo .x{top:2px;right:2px}
+.result .box .btn{min-width:120px}
+#topL{left:calc(14px + var(--sa-l))}
+#statsP{right:calc(72px + var(--sa-r))}
+.hb .tx{font-size:.84em}
+#pause{padding:max(8px,var(--sa-t)) max(10px,var(--sa-r)) max(8px,var(--sa-b)) max(10px,var(--sa-l))}
+.pbox{max-height:100%;padding:12px 16px}
+.pgrid .btn{min-height:50px;font-size:14px}
+#pSightBox .row .btn{min-width:48px}
+#pause .pbox.wide{width:min(820px,100%);height:100%;max-height:none;padding:0;display:flex;flex-direction:column;overflow:hidden}
+#carSel{max-width:calc(100% - 40px - var(--sa-l) - var(--sa-r))}
+/* transitions légères à l'ouverture d'un écran */
+#screens>*{animation:mIn .16s ease-out both}
+@keyframes mIn{from{opacity:.4}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#screens>*{animation:none}}
+/* accueil */
+.mbtns{width:min(400px,46vw);gap:8px}
+.big{min-height:60px;display:flex;flex-direction:column;justify-content:center}
+.big.resume{border-left-color:var(--acc2);background:rgba(16,30,38,.9)}
+.big.resume b{font-size:clamp(15px,3vh,19px)}
+.two button{min-height:46px}
+/* choix d'arme */
+.mArs{position:absolute;inset:0;display:flex;flex-direction:column;background:linear-gradient(90deg,rgba(8,10,12,.97) 0,rgba(8,10,12,.9) 34%,rgba(8,10,12,.2) 52%,rgba(8,10,12,.2) 62%,rgba(8,10,12,.6) 100%)}
+.mArs.swap{background:linear-gradient(90deg,rgba(6,8,10,.97) 0,rgba(6,8,10,.92) 36%,rgba(6,8,10,.72) 60%,rgba(6,8,10,.9) 100%)}
+.mTtl{display:flex;flex-direction:column;line-height:1.1;min-width:0;flex:1}
+.mTtl b{font-size:17px;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mTtl small{font-size:11.5px;color:var(--brass);letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+.mSearch{display:flex;align-items:center;gap:4px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;height:44px;padding:0 2px 0 10px;width:min(300px,36vw);flex:none}
+.mSearch svg{flex:none;opacity:.7}
+.mSearch input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--fg);font:500 16px/1.2 system-ui,-apple-system,sans-serif;-webkit-user-select:text;user-select:text;height:42px;padding:0 4px;-webkit-appearance:none;appearance:none}
+.mSearch input::-webkit-search-cancel-button{display:none}
+.mSearch input::placeholder{color:#7f8a95}
+.mSearch .mClr{width:40px;height:40px;flex:none;background:none;border:0;color:var(--mut);font-size:20px;border-radius:10px}
+.mCats{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;flex:none;padding:0 0 8px;margin:0 calc(12px + var(--sa-r)) 0 calc(12px + var(--sa-l));touch-action:pan-x;scrollbar-width:none;overscroll-behavior:contain}
+.mCats::-webkit-scrollbar{display:none}
+.mChip{flex:none;height:44px;padding:0 14px;border-radius:22px;background:var(--panel2);border:1px solid var(--line);font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:7px;white-space:nowrap;color:var(--fg)}
+.mChip small{font-size:11.5px;color:var(--mut);font-weight:700}
+.mChip.on{background:var(--acc);color:#111;border-color:var(--acc)}.mChip.on small{color:#4a2a08}
+.mBody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(214px,37%) minmax(0,1fr) minmax(244px,35%);padding:0 calc(10px + var(--sa-r)) calc(8px + var(--sa-b)) calc(12px + var(--sa-l))}
+.mList{min-height:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;overscroll-behavior:contain;padding-right:6px;-webkit-overflow-scrolling:touch}
+.mGrpT{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;background:rgba(8,10,12,.96);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--brass);padding:6px 4px 5px;font-weight:700}
+.mGrpT small{color:var(--mut);letter-spacing:.06em}
+.mArs .wcard{display:flex;align-items:center;gap:6px;min-height:54px;padding:5px 2px 5px 12px;margin:0 0 6px;cursor:pointer;transition:background .12s,border-color .12s}
+.mArs .wcard .wTx{flex:1;min-width:0}
+.mArs .wcard b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mArs .wcard small{display:block;color:#a7b1bb;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mFav{width:44px;height:44px;flex:none;border-radius:10px;background:none;border:0;color:#6d7782;font-size:21px;line-height:1;display:flex;align-items:center;justify-content:center}
+.mFav.on{color:var(--brass)}
+.mMore{width:100%;margin:2px 0 8px}
+.mEmpty{padding:18px 8px;color:var(--mut);font:13px/1.4 system-ui,sans-serif}
+.mArs .aView{min-width:0;min-height:0;pointer-events:none}
+.mFiche{min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-left:8px}
+.fScroll{flex:1;min-height:0;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;padding:10px 12px 8px;-webkit-overflow-scrolling:touch}
+.fAct{flex:none;display:flex;gap:6px;padding:7px 8px;border-top:1px solid var(--line);background:rgba(12,14,17,.97)}
+.fAct .btn{flex:1;min-height:48px;padding:8px 10px}.fAct .btn.pri{flex:2;font-size:15px}
+.fHead{display:flex;align-items:flex-start;gap:4px}.fHead>div{flex:1;min-width:0}
+.fHead b{display:block;font-size:19px;text-transform:uppercase;line-height:1.08;letter-spacing:.02em}
+.fHead span{display:block;font-size:11.5px;color:var(--brass);letter-spacing:.08em;text-transform:uppercase;margin-top:2px;font-weight:700}
+.fKv{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0 6px}
+.fKv div{background:rgba(255,255,255,.055);border-radius:8px;padding:5px 8px;min-width:0}
+.fKv span{display:block;font-size:10.5px;color:#a7b1bb;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.fKv b{display:block;font-size:13.5px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fDesc{font:13px/1.42 system-ui,-apple-system,sans-serif;color:#d3d9df;margin:6px 0 4px}
+.fGrp{font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--brass);margin:10px 0 5px;font-weight:700}
+.fAmmo{display:flex;flex-wrap:wrap;gap:6px}
+.fAmmo button{flex:1 1 40%;min-height:44px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;font-size:12.5px;font-weight:700;padding:6px 8px;text-align:center}
+.fAmmo button.on{background:var(--acc);color:#111;border-color:var(--acc)}
+.fAmmoD{font:12px/1.35 system-ui,sans-serif;color:#b9c2ca;margin:5px 0 0}
+.fAcc{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:2px}
+.fAcc u{text-decoration:none;font-size:11.5px;padding:4px 8px;border-radius:7px;background:rgba(255,255,255,.07);color:#d6dbe0;font-family:system-ui,sans-serif}
+.fAcc u i{font-style:normal;color:#a7b1bb}
+.fLoad{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--acc);margin:0 0 6px}
+.fLoad .spin{width:18px;height:18px;border-width:2px}
+.mFiche .stat span{width:112px}
+/* aide : en-tête fixe ; atelier : petits boutons agrandis */
+.howto .sHead{position:sticky;top:0;z-index:3;background:rgba(8,10,12,.97)}
+.row .btn.sm{min-width:48px}
+input[type=color]{min-height:44px;min-width:64px;border-radius:8px}
+.pHead{position:sticky;top:-12px;z-index:3;display:flex;align-items:center;gap:10px;margin:-12px -16px 8px;padding:8px 10px 8px 16px;background:var(--panel)}
+.pHead h2{flex:1;margin:0}
+/* choix du stand */
+.rHead b{font-size:17px}
+.mcard{min-height:96px}
+/* réglages par thèmes */
+.sWrap{flex:1;min-height:0;display:flex;gap:0}
+.settings{display:flex;flex-direction:column;overflow:hidden}
+#pause .pbox.wide .sWrap{padding-bottom:6px}
+.sTabs{flex:none;width:176px;display:flex;flex-direction:column;gap:6px;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;padding:4px 10px 8px calc(12px + var(--sa-l))}
+#pause .sTabs{padding-left:12px}
+.sTabs button{min-height:48px;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;color:var(--fg);display:flex;align-items:center;gap:8px}
+.sTabs button svg{flex:none;opacity:.85}
+.sTabs button.on{background:var(--acc);color:#111;border-color:var(--acc)}
+.sWrap .sGrid{flex:1;min-width:0;min-height:0;display:block;max-width:none;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;padding:0 calc(16px + var(--sa-r)) 14px 6px;-webkit-overflow-scrolling:touch}
+#pause .sWrap .sGrid{padding-right:16px}
+.sPane{display:none;max-width:640px}.sPane.on{display:block}
+.sPane>h3{margin:4px 0 2px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--brass)}
+.sItem{padding:8px 0 10px;border-bottom:1px solid rgba(255,255,255,.07)}
+.sItem:last-child{border-bottom:0}
+.sItem .rg{margin:0}.sItem .tg{margin:0}
+.sItem .help{display:block;font:12px/1.35 system-ui,-apple-system,sans-serif;color:#a3adb7;margin-top:3px}
+.sItem .tg+.help{padding-left:34px}
+.sItem>.btn{width:100%}
+/* accueil v31 */
+.mHome{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;padding:0;background:radial-gradient(ellipse 60% 70% at 66% 46%,rgba(8,10,12,0) 0,rgba(8,10,12,.35) 55%,rgba(8,10,12,.85) 100%),linear-gradient(90deg,rgba(8,10,12,.94) 0,rgba(8,10,12,.78) 30%,rgba(8,10,12,0) 52%)}
+.hmTop{flex:none;display:flex;align-items:center;gap:10px;min-height:56px;padding:6px calc(12px + var(--sa-r)) 4px calc(16px + var(--sa-l));background:linear-gradient(180deg,rgba(6,8,10,.85),rgba(6,8,10,0))}
+.hmBrand{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1}
+.hmBrand b{font-size:clamp(22px,6.2vh,30px);font-weight:800;letter-spacing:.04em;white-space:nowrap}.hmBrand b i{font-style:normal;color:var(--acc)}
+.hmBrand small{font-size:11px;letter-spacing:.22em;color:var(--brass);font-weight:700;text-transform:uppercase;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hmStats{display:flex;gap:4px;flex:none}
+.hmStats div{min-width:64px;padding:4px 8px;border-radius:9px;background:rgba(12,15,18,.72);border:1px solid var(--line);text-align:center;line-height:1.05}
+.hmStats b{display:block;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}.hmStats span{font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:#a7b1bb;font-weight:700}
+.hmIcon{flex:none;width:44px;height:44px;border-radius:12px;background:rgba(20,24,29,.85);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--fg)}
+.hmMain{flex:1;min-height:0;display:flex;gap:10px;padding:0 calc(12px + var(--sa-r)) 0 calc(16px + var(--sa-l))}
+.hmLeft{width:min(330px,40vw);flex:none;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:0;padding:2px 0}
+.hmWpn{position:relative;text-align:left;background:rgba(14,17,21,.86);border:1px solid var(--line);border-radius:12px;padding:4px 86px 4px 12px;min-height:48px;color:var(--fg)}
+.hmWpn span{display:block;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--brass);font-weight:700}
+.hmWpn b{display:block;font-size:17px;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hmWpn small{display:block;font:11.5px/1.2 system-ui,sans-serif;color:#a7b1bb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hmWpn em{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-style:normal;font-size:12.5px;font-weight:700;text-transform:uppercase;color:var(--acc2);letter-spacing:.04em}
+.hmPlay{min-height:clamp(52px,14.5vh,68px);border-radius:14px;border:0;background:linear-gradient(180deg,#ff9a3a,#e8700f);color:#111;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:4px 18px;box-shadow:0 6px 22px rgba(255,138,31,.28),inset 0 1px 0 rgba(255,255,255,.35);position:relative;overflow:hidden}
+.hmPlay b{font-size:clamp(24px,7vh,32px);font-weight:800;letter-spacing:.12em;text-transform:uppercase;line-height:1}
+.hmPlay small{font:600 12px/1.2 system-ui,sans-serif;color:#2b1704;margin-top:2px}
+.hmPlay:after{content:"";position:absolute;right:16px;top:50%;width:0;height:0;margin-top:-11px;border-left:18px solid #111;border-top:11px solid transparent;border-bottom:11px solid transparent}
+.hmPlay:before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.28) 45%,transparent 60%);transform:translateX(-100%);animation:hmShine 4.5s ease-in-out 1.2s infinite}
+@keyframes hmShine{0%,70%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+.hmRow{display:flex;gap:6px}.hmRow button{flex:1;min-height:44px;background:rgba(24,29,35,.9);border:1px solid var(--line);border-radius:10px;font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;padding:4px 6px;color:var(--fg)}
+.hmDay{min-height:44px;text-align:left;background:none;border:1px dashed rgba(216,178,90,.45);border-radius:10px;padding:4px 12px;font:12.5px/1.2 system-ui,sans-serif;color:#cfd5db}.hmDay b{color:var(--brass)}
+.mHome .sndBadge{font-size:11.5px;margin:0;flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}.mHome .sndBadge.on{display:none}.mHome .assetStatus{font-size:11px;min-height:0}
+.mHome .pView{flex:1;min-width:0}
+.hmRec{flex:none;width:min(220px,24vw);align-self:center;background:rgba(12,15,18,.78);border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-family:system-ui,sans-serif}
+.hmRec h4{margin:0 0 4px;font:700 10.5px/1 var(--font);letter-spacing:.16em;text-transform:uppercase;color:var(--brass)}
+.hmRec div{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;padding:3px 0;border-top:1px solid rgba(255,255,255,.06)}.hmRec span{color:#b3bcc5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hmRec b{font-variant-numeric:tabular-nums;white-space:nowrap}.hmRec small{font-size:10.5px;color:var(--mut)}
+.hmModes{flex:none;display:flex;gap:7px;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;overscroll-behavior:contain;scrollbar-width:none;padding:4px 0 max(6px,var(--sa-b));margin:0 calc(12px + var(--sa-r)) 0 calc(16px + var(--sa-l));background:linear-gradient(0deg,rgba(6,8,10,.92),rgba(6,8,10,.55) 70%,rgba(6,8,10,0))}
+.hmModes::-webkit-scrollbar{display:none}
+.hmMode{flex:none;width:clamp(108px,15vw,132px);min-height:clamp(66px,18vh,88px);display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:1px;padding:7px 9px;border-radius:12px;background:rgba(18,22,27,.9);border:1px solid var(--line);color:var(--fg);text-align:left;position:relative}
+.hmMode svg,.hmMode .hmGlyph{position:absolute;right:7px;top:6px;color:var(--brass);opacity:.95}
+.hmMode .hmGlyph{font-size:22px;line-height:1}
+.hmMode b{font-size:12.5px;line-height:1.1;text-transform:uppercase;letter-spacing:.03em;padding-right:2px}
+.hmMode small{font:10.5px/1.2 system-ui,sans-serif;color:#a7b1bb}
+.hmMode:active,.hmPlay:active,.hmRow button:active,.hmWpn:active,.hmIcon:active,.hmDay:active{filter:brightness(1.3);transform:scale(.975)}
+@media (max-width:760px){.mHome .sndBadge{max-width:18px;color:transparent}}@media (max-width:720px){.hmStats div:nth-child(3){display:none}.hmRec{display:none}.hmLeft{width:min(310px,48vw)}}
+@media (max-height:400px){.hmLeft{gap:5px}.mHome .assetStatus{display:none}}
+body.pc .hmLeft{width:min(420px,36vw)}body.pc .hmMode{width:150px;min-height:96px}
+/* bilan, barres de mode : boutons tactiles */
+#fcLv button,#carSel button{min-height:44px}
+`;
+  const st = document.createElement('style'); st.id = 'menusCss'; st.textContent = CSS; document.head.appendChild(st);
+
+  /* ---------- 2. icônes (SVG, aucun fichier) ---------- */
+  const ic = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    search: ic('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+    img: ic('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/>'),
+    son: ic('<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8a5 5 0 0 1 0 8"/>'),
+    cmd: ic('<rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="13" r="1"/>'),
+    jeu: ic('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>'),
+    bal: ic('<path d="M3 17c4-8 10-12 18-12"/><circle cx="20" cy="5" r="1.5"/><path d="M3 21h18"/>'),
+  };
+
+  /* ---------- 3. catégories d'armes (entièrement dynamiques) ---------- */
+  const CATS = [
+    { id: 'pist', name: 'Pistolets' }, { id: 'rev', name: 'Revolvers' }, { id: 'pm', name: 'Pistolets-mitrailleurs' },
+    { id: 'ar', name: 'Fusils d’assaut AR' }, { id: 'ak', name: 'Fusils d’assaut AK' }, { id: 'prec', name: 'Précision et snipers' },
+    { id: 'anti', name: 'Anti-matériel' }, { id: 'pompe', name: 'Pompe et juxtaposés' }, { id: 'div', name: 'Divers' },
+  ];
+  const CATN = Object.fromEntries(CATS.map((c) => [c.id, c.name]));
+  // table de repli par identifiant (les armes nouvelles peuvent porter spec.menuCat ; sinon la déduction ci-dessous s'applique)
+  const CAT_BY_ID = { g17: 'pist', g34: 'pist', m1911: 'pist', deagle: 'pist', tec9: 'pist', rev357: 'rev', mp5: 'pm', mac10: 'pm', uzi: 'pm', m4a1: 'ar', hk416: 'ar', m16a4: 'ar', cmdo: 'ar', mk18: 'ar', ar15: 'ar', sr25: 'prec', m24: 'prec', awm338: 'prec', prc65: 'prec', svd: 'prec', m82: 'anti', g18: 'pist', ak47: 'ak', ak47poly: 'ak', akdraco: 'ak', rpk: 'ak', rem700: 'prec', m14dmr: 'prec', rem870: 'pompe', saiga12: 'pompe', dbshotgun: 'pompe', m14: 'div', sks: 'div' };
+  const catOf = (w, depth = 0) => {
+    if (!w) return 'div';
+    if (w.menuCat && CATN[w.menuCat]) return w.menuCat;
+    if (CAT_BY_ID[w.id]) return CAT_BY_ID[w.id];
+    if (w.custom && w.meta && w.meta.base && WEAPONS[w.meta.base] && depth < 2) return catOf(WEAPONS[w.meta.base], depth + 1);
+    const c = String(w.cat || '').toLowerCase(), n = (w.name || '') + ' ' + (w.id || ''), am = String(w.ammo || '').toLowerCase(), cal = String(w.cal || '').toLowerCase();
+    if (am === '12ga' || /pompe|juxtapos|superpos|shotgun|calibre 12/.test(c + ' ' + cal)) return 'pompe';
+    if (/anti-?mat/.test(c) || /50 ?bmg|12[,.]7 ?[x×] ?99|14[,.]5/.test(am + ' ' + cal)) return 'anti';
+    if (/revolver/.test(c)) return 'rev';
+    if (/mitrailleur/.test(c) && /pistolet/.test(c)) return 'pm';
+    if (/pr[ée]cision|sniper|verrou|anti-mat|tireur/.test(c) || w.action === 'bolt' || /\.?338|lapua|\.300 win|6[,.]5 ?cm|creedmoor|7[,.]62 ?[x×] ?54/.test(am + ' ' + cal)) return 'prec';
+    if (/pistolet/.test(c)) return /\bak|draco|kalach/i.test(n) ? 'ak' : 'pist';
+    if (am === '5.56' || /\bar-?15|\bm4|\bm16|416|\bar\b/i.test(n)) return 'ar';
+    if (am === '7.62x39' && /\bak|rpk|draco|kalach|saiga|akm/i.test(n)) return 'ak';
+    return 'div';
+  };
+  M.catOf = catOf; M.CATS = CATS;
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/×/g, 'x').replace(/,/g, '.').replace(/[’']/g, ' ');
+  const favs = new Set((() => { try { return store.get('favWeapons', []) || []; } catch (e) { return []; } })());
+  const saveFavs = () => { try { store.set('favWeapons', [...favs]); } catch (e) { /* stockage indisponible */ } };
+  M.favs = favs;
+  const ars = { cat: (() => { try { return store.get('arsCat', 'all'); } catch (e) { return 'all'; } })(), q: '', limit: 40 };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const num = (v, d = 1) => (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toString().replace('.', ',');
+
+  /* ---------- 4. fiche d'arme ---------- */
+  const rate = (w) => {
+    if (w.action === 'bolt') return 'manuelle (verrou)';
+    if (w.action === 'pump') return 'manuelle (pompe)';
+    if (w.action === 'revolver') return w.ammo === '12ga' ? 'deux coups' : 'double action';
+    if ((w.modes || []).some((m) => m === 'auto' || m === 'burst') && w.rpm) return w.rpm + ' coups/min';
+    return 'semi-automatique';
+  };
+  const MODEN = { semi: 'coup par coup', burst: 'rafale 3', auto: 'auto' };
+  const modesTxt = (w) => { if (w.action === 'bolt') return 'verrou'; if (w.action === 'pump') return 'pompe'; if (w.action === 'revolver') return w.ammo === '12ga' ? '2 canons' : 'double / simple action'; const L = (w.modes || []).map((m) => MODEN[m] || m); return L.length ? L.join(', ') : '—'; };
+  const fmtJ = (j) => (j >= 1000 ? (Math.round(j / 100) / 10).toString().replace('.', ',') + ' kJ' : Math.round(j / 10) * 10 + ' J');
+  const accHTML = (w) => {
+    const lab = { sel: 'Sélecteur', optic: 'Optique', muzzle: 'Bouche', under: 'Rail inférieur', mag: w.action === 'revolver' ? 'Barillet' : (w.tube ? 'Magasin' : 'Chargeur') };
+    let h = '';
+    Object.keys(w.slots || {}).forEach((slot) => {
+      const sd = w.slots[slot]; const names = (sd.opts || []).filter((o) => o !== 'none').map((o) => { const d = slot === 'mag' ? (w.mags || {})[o] : ((typeof ATT !== 'undefined' && ATT[sd.cat || slot]) || {})[o]; return d && d.name; }).filter(Boolean);
+      if (!names.length || (slot === 'mag' && names.length < 2)) return;
+      const more = names.length > 4 ? ` <i>+${names.length - 4}</i>` : '';
+      h += `<u><i>${lab[slot] || slot} :</i> ${esc(names.slice(0, 4).join(', '))}${more}</u>`;
+    });
+    return h ? `<div class="fGrp">Accessoires disponibles</div><div class="fAcc">${h}</div>` : '';
+  };
+  const ficheHTML = (id, forWhat, loading) => {
+    const w = WEAPONS[id]; const L = Game.loadoutFor(id); const pend = !!w.pending || loading;
+    let stt = null; try { stt = computeStats(w, L); } catch (e) { stt = null; }
+    const mg = w.mags && w.mags[L.mag];
+    const dash = pend ? '…' : '—';
+    const kv = [['Calibre', w.cal || dash], ['Cadence', pend ? '…' : rate(w)], ['Poids à vide', !pend && w.weight ? num(w.weight, 2) + ' kg' : dash], ['Capacité', !pend && mg && mg.cap ? mg.cap + (w.action === 'revolver' && w.ammo !== '12ga' ? ' (barillet)' : ' cartouches') : dash], ['Longueur', !pend && w.length ? Math.round(w.length * 100) + ' cm' : dash], ['Vitesse initiale', !pend && w.mv ? w.mv + ' m/s' : dash],
+      ['Modes de tir', pend ? '…' : modesTxt(w)], ['Énergie (indicative)', !pend && w.mv && typeof AMMO !== 'undefined' && AMMO[w.ammo] && AMMO[w.ammo].g ? fmtJ(0.5 * AMMO[w.ammo].g / 1000 * w.mv * w.mv) : dash]];
+    const bar = (n, v) => `<div class="stat"><span>${n}</span><i><b style="width:${clamp(v, 5, 100)}%"></b></i></div>`;
+    const AT = typeof ammoTypes === 'function' ? ammoTypes(w) : [];
+    const curA = AT.find((a) => a.id === L.ammoType) || AT[0];
+    const ammo = AT.length ? `<div class="fGrp">Munition</div><div class="fAmmo">${AT.map((a) => `<button data-ammo="${a.id}" class="${a === curA ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div><div class="fAmmoD">${esc(curA.desc || '')}</div>` : '';
+    const go = forWhat === 'shop' ? 'Ouvrir l’atelier' : forWhat === 'swap' ? 'Équiper' : 'Choisir le stand ›';
+    const second = forWhat === 'range' ? '<button class="btn" id="aShop">Atelier</button>' : '';
+    return `<div class="fScroll">${loading ? '<div class="fLoad" id="aLoad"><div class="spin"></div>Chargement du modèle réaliste…</div>' : ''}
+      <div class="fHead"><div><b>${esc(w.name)}</b><span>${esc(CATN[catOf(w)])}${w.country ? ' · ' + esc(w.country) : ''}${w.year ? ', ' + esc(w.year) : ''}</span></div><button class="mFav ${favs.has(id) ? 'on' : ''}" data-fav="${id}" aria-label="Favori">${favs.has(id) ? '★' : '☆'}</button></div>
+      <div class="fKv">${kv.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>
+      ${stt && !pend ? bar('Maîtrise du recul', 100 - stt.recoilV * 22) + bar('Précision', 100 - stt.spreadAds * 700) + bar('Portée utile', Math.min(100, w.mv / 9)) : ''}
+      ${w.info ? `<p class="fDesc">${esc(w.info)}</p>` : ''}${ammo}${pend ? '' : accHTML(w)}
+      ${w.custom ? `<button class="btn sm" data-edit="${id}" style="width:100%;margin-top:8px">Régler le modèle importé</button>` : ''}</div>
+      <div class="fAct">${second}<button class="btn pri" id="aGo">${go}</button></div>`;
+  };
+
+  /* ---------- 5. écran de choix d'arme ---------- */
+  M.arsenal = function (S, p) {
+    const App_ = this; const forWhat = p.for || this.ctx.for || 'range'; this.ctx.for = forWhat;
+    let cur = this.ctx.weapon || this.ctx.last || WEAPON_ORDER[0]; if (!WEAPONS[cur]) cur = WEAPON_ORDER[0];
+    const title = forWhat === 'shop' ? 'Choisis une arme à démonter' : forWhat === 'swap' ? 'Changer d’arme' : 'Choisis ton arme';
+    const sub = forWhat === 'shop' ? 'Atelier d’armurerie' : forWhat === 'swap' ? 'Au stand' : 'Stand de tir';
+    S.innerHTML = `<div class="mArs arsenal ${forWhat === 'swap' ? 'swap' : ''}"><header class="mTop"><button class="btn mBack" id="aBack" data-back>‹ Retour</button><div class="mTtl"><b>${title}</b><small id="mCount">${sub}</small></div><label class="mSearch">${ICON.search}<input id="mQ" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Nom, calibre, pays…" value="${esc(ars.q)}"><button class="mClr" id="mClr" aria-label="Effacer" ${ars.q ? '' : 'hidden'}>×</button></label></header>
+      <nav class="mCats" id="mCats"></nav><div class="mBody"><div class="mList" id="mList"></div><div class="aView" id="aView"></div><aside class="mFiche" id="aInfo"></aside></div><input type="file" id="aFile" accept=".glb,.gltf,model/gltf-binary" hidden></div>`;
+    Shop.viewEl = $('#aView');
+    const all = () => WEAPON_ORDER.filter((id) => WEAPONS[id]).map((id) => WEAPONS[id]);
+    const match = (w) => { const q = norm(ars.q).trim(); if (!q) return true; const hay = norm([w.name, w.cal, w.country, w.year, w.cat, CATN[catOf(w)], w.id].join(' ')); return q.split(/\s+/).every((t) => hay.includes(t)); };
+    const inCat = (w) => ars.cat === 'all' || (ars.cat === 'fav' ? favs.has(w.id) : catOf(w) === ars.cat);
+    const renderCats = () => {
+      const A = all(); const cnt = {}; A.forEach((w) => { const c = catOf(w); cnt[c] = (cnt[c] || 0) + 1; });
+      if (ars.cat !== 'all' && ars.cat !== 'fav' && !cnt[ars.cat]) ars.cat = 'all';
+      const chip = (id, name, n) => `<button class="mChip ${ars.cat === id ? 'on' : ''}" data-mcat="${id}">${name}<small>${n}</small></button>`;
+      $('#mCats').innerHTML = chip('all', 'Toutes', A.length) + chip('fav', '★ Favoris', A.filter((w) => favs.has(w.id)).length) + CATS.filter((c) => cnt[c.id]).map((c) => chip(c.id, c.name, cnt[c.id])).join('');
+    };
+    const card = (w) => `<div class="wcard ${w.id === cur ? 'sel' : ''}" data-w="${w.id}" role="button" tabindex="0"><div class="wTx"><b>${esc(w.name)}${Assets.entries[w.id] ? ' <u class="hd">HD</u>' : ''}</b><small>${w.custom ? 'Modèle importé' : esc([w.cal, [w.country, w.year].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</small></div><button class="mFav ${favs.has(w.id) ? 'on' : ''}" data-fav="${w.id}" aria-label="Favori">${favs.has(w.id) ? '★' : '☆'}</button></div>`;
+    const renderList = () => {
+      const L = all().filter((w) => inCat(w) && match(w)); const shown = L.slice(0, ars.limit);
+      let h = '';
+      if (!L.length) h = `<div class="mEmpty">${ars.cat === 'fav' && !favs.size ? 'Aucun favori : touche l’étoile d’une arme pour l’ajouter ici.' : 'Aucune arme ne correspond à la recherche.'}</div>`;
+      else if (ars.cat === 'all' || ars.cat === 'fav') { CATS.forEach((c) => { const g = shown.filter((w) => catOf(w) === c.id); if (g.length) h += `<div class="mGrpT">${c.name}<small>${g.length}</small></div>${g.map(card).join('')}`; }); }
+      else h = shown.map(card).join('');
+      if (L.length > shown.length) h += `<button class="btn mMore" id="mMore">Afficher ${Math.min(40, L.length - shown.length)} armes de plus (${L.length - shown.length} restantes)</button>`;
+      if (forWhat !== 'swap') h += '<button class="btn sm impBtn" id="aImp">＋ Importer un modèle 3D (.glb)</button><div class="hint">Un fichier .glb aux pièces séparées : chaque pièce devient démontable.</div>';
+      $('#mList').innerHTML = h; $('#mCount').textContent = `${sub} · ${L.length} arme${L.length > 1 ? 's' : ''}`;
+    };
+    const show = (id) => {
+      const w = WEAPONS[id]; if (!w) return; cur = id; App_.ctx.weapon = id; App_.ctx.last = id;
+      $$('.wcard', S).forEach((b) => b.classList.toggle('sel', b.dataset.w === id));
+      const loading = Assets.needs(id);
+      $('#aInfo').innerHTML = ficheHTML(id, forWhat, loading);
+      Shop.close(true);
+      if (loading) { Assets.ensureWeapon(id).then(() => { if (App_.ctx.weapon === id && App_.screen === 'arsenal' && $('#aInfo')) show(id); }); }
+      App_.previewGun(id);
+    };
+    const fi = $('#aFile'); fi.onchange = () => { if (fi.files[0]) App_.go('import', { file: fi.files[0], for: forWhat }); };
+    const q = $('#mQ');
+    q.addEventListener('input', () => { ars.q = q.value; ars.limit = 40; $('#mClr').hidden = !ars.q; renderList(); });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { q.blur(); const f = $('.wcard', $('#mList')); if (f) show(f.dataset.w); } e.stopPropagation(); });
+    S.onclick = (e) => {
+      const t = e.target;
+      const fv = t.closest('[data-fav]'); if (fv) { e.stopPropagation(); const id = fv.dataset.fav; if (favs.has(id)) favs.delete(id); else favs.add(id); saveFavs(); SFX.ui(favs.has(id) ? 1100 : 600); $$(`[data-fav="${id}"]`, S).forEach((b) => { b.classList.toggle('on', favs.has(id)); b.textContent = favs.has(id) ? '★' : '☆'; }); renderCats(); if (ars.cat === 'fav') renderList(); return; }
+      const ed = t.closest('[data-edit]'); if (ed) { e.stopPropagation(); App_.go('import', { edit: ed.dataset.edit, for: forWhat }); return; }
+      const mc = t.closest('[data-mcat]'); if (mc) { ars.cat = mc.dataset.mcat; ars.limit = 40; try { store.set('arsCat', ars.cat); } catch (er) { /* stockage indisponible */ } SFX.ui(900); renderCats(); renderList(); $('#mList').scrollTop = 0; mc.scrollIntoView && mc.scrollIntoView({ inline: 'nearest', block: 'nearest' }); return; }
+      const am = t.closest('[data-ammo]'); if (am) { const L = Game.loadoutFor(cur); L.ammoType = am.dataset.ammo; store.set('lo_' + cur, L); if (Game.weapon && Game.weaponId === cur) Game.weapon.L.ammoType = am.dataset.ammo; SFX.ui(800); const sc = $('.fScroll', S); const y = sc ? sc.scrollTop : 0; $('#aInfo').innerHTML = ficheHTML(cur, forWhat, Assets.needs(cur)); const sc2 = $('.fScroll', S); if (sc2) sc2.scrollTop = y; return; }
+      if (t.closest('#mClr')) { e.preventDefault(); ars.q = ''; q.value = ''; $('#mClr').hidden = true; renderList(); return; }
+      if (t.closest('#mMore')) { ars.limit += 40; renderList(); return; }
+      if (t.closest('#aImp')) { fi.click(); return; }
+      if (t.closest('#aGo')) { const id = cur; if (forWhat === 'shop') App_.go('shop', { weapon: id }); else if (forWhat === 'swap') App_.closeSwap(id); else App_.go('rangeSelect', { weapon: id }); return; }
+      if (t.closest('#aShop')) { App_.go('shop', { weapon: cur }); return; }
+      if (t.closest('#aBack')) { if (forWhat === 'swap') App_.closeSwap(null); else App_.go('menu'); return; }
+      const b = t.closest('[data-w]'); if (b) { SFX.ui(900); show(b.dataset.w); }
+    };
+    S.onkeydown = (e) => { const b = e.target.closest && e.target.closest('.wcard'); if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(b.dataset.w); } };
+    // l'arme choisie doit être dans la liste affichée
+    if (ars.cat !== 'all' && !(ars.cat === 'fav' ? favs.has(cur) : catOf(WEAPONS[cur]) === ars.cat)) ars.cat = 'all';
+    renderCats(); renderList(); show(cur);
+    requestAnimationFrame(() => { const s = $('.wcard.sel', S); if (s) s.scrollIntoView({ block: 'center' }); const c = $('.mChip.on', S); if (c) c.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
+  };
+
+  /* ---------- 6. statistiques du joueur (vrais chiffres, gardés dans le stockage du navigateur) ---------- */
+  const PS = { d: Object.assign({ shots: 0, hits: 0, sessions: 0, secs: 0 }, (() => { try { return store.get('pstats', {}) || {}; } catch (e) { return {}; } })()), base: null, dirty: false };
+  const psSave = () => { if (!PS.dirty) return; PS.dirty = false; try { store.set('pstats', PS.d); } catch (e) { /* stockage indisponible */ } };
+  const psTrack = (dt) => {
+    const G = Game, s = G && G.session;
+    if (App.mode !== 'range' || !G.active || !s) { PS.base = null; return; }
+    if (!PS.base || PS.base.s !== s || s.shots < PS.base.shots || s.hits < PS.base.hits) PS.base = { s, shots: s.shots, hits: s.hits };
+    const ds = s.shots - PS.base.shots, dh = s.hits - PS.base.hits;
+    if (ds > 0 || dh > 0) { PS.d.shots += Math.max(0, ds); PS.d.hits += Math.max(0, dh); PS.base.shots = s.shots; PS.base.hits = s.hits; PS.dirty = true; }
+    if (dt && !App.paused) { PS.d.secs += dt; PS.dirty = true; }
+  };
+  setInterval(() => { try { psTrack(2); psSave(); } catch (e) { /* suivi facultatif */ } }, 2000);
+  const gs0 = Game.start; Game.start = function () { const r = gs0.apply(this, arguments); PS.d.sessions++; PS.dirty = true; PS.base = null; psSave(); return r; };
+  const gp0 = Game.stop; Game.stop = function () { try { psTrack(0); psSave(); } catch (e) { /* suivi facultatif */ } PS.base = null; return gp0.apply(this, arguments); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { try { psTrack(0); psSave(); } catch (e) { /* suivi facultatif */ } } });
+  M.stats = PS;
+  const records = () => {
+    const R = []; const sec = (v) => num(v, 1) + ' s';
+    const add = (k, lab, f) => { let v = 0; try { v = store.get('best_' + k, 0); } catch (e) { v = 0; } if (v) R.push([lab, f(v)]); };
+    add('bells', 'Gongs, tout sonner', sec); add('popup', 'Chrono pop-up', (v) => v + ' pts'); add('destroy', 'Destruction totale', sec); add('birds', 'Oiseaux tombés', (v) => v);
+    [['easy', 'Facile'], ['normal', 'Normal'], ['hard', 'Difficile']].forEach(([k, n]) => add('forces_' + k, 'Maison de tir · ' + n, (v) => v + ' pts'));
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); const m = /^rr1_best_(strip|build)_(.+)$/.exec(k || ''); if (m && WEAPONS[m[2]]) { const v = +JSON.parse(localStorage.getItem(k)); if (v) R.push([(m[1] === 'strip' ? 'Démontage ' : 'Montage ') + WEAPONS[m[2]].name, sec(v)]); } } } catch (e) { /* stockage indisponible */ }
+    return R;
+  };
+  M.records = records;
+
+  /* ---------- 7. accueil ---------- */
+  const PICTO = {
+    free: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/>',
+    long: '<circle cx="18" cy="8" r="3.5"/><circle cx="18" cy="8" r=".8"/><path d="M2 19h20M2 19l5-4M7 15h5"/>',
+    car: '<path d="M3 15l1.6-5A2 2 0 0 1 6.5 8.5h11a2 2 0 0 1 1.9 1.5L21 15v3H3z"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/><path d="M5 12.5h14"/>',
+    forces: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+    dummy: '<circle cx="12" cy="5" r="2.5"/><path d="M7 21v-8a5 5 0 0 1 10 0v8"/><path d="M9.5 14h5"/>',
+    clay: '<ellipse cx="12" cy="13" rx="8" ry="3"/><path d="M4 13c0-3 3.5-5 8-5s8 2 8 5"/>',
+    birds: '<path d="M2 11c3-3 6-3 8 0 2-3 5-3 8 0"/><path d="M10 11l2 3 2-3"/>',
+    destroy: '<path d="M10 2h4v4l2 3v12H8V9l2-3z"/><path d="M8 13h8"/><path d="M19 4l2-1M19 8h3"/>',
+    bells: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    paper: '<rect x="4" y="3" width="16" height="18" rx="1"/><circle cx="12" cy="11" r="5"/><circle cx="12" cy="11" r="1.6"/>',
+    moving: '<circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/><path d="M2 12h3M19 12h3M4 9l-2 3 2 3M20 9l2 3-2 3"/>',
+    popup: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+    plink: '<rect x="7" y="5" width="10" height="15" rx="2"/><path d="M7 9h10M7 16h10"/>',
+    gel: '<path d="M3 8l9-4 9 4v9l-9 4-9-4z"/><path d="M3 8l9 4 9-4M12 12v9"/>',
+  };
+  const picto = (m) => PICTO[m.id] ? `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PICTO[m.id]}</svg>` : `<span class="hmGlyph">${esc(m.icon || '◎')}</span>`;
+  const MODE_FIRST = ['free', 'long', 'car', 'forces', 'dummy', 'clay', 'birds', 'destroy'];
+  const dayWeapon = () => { const L = WEAPON_ORDER.filter((id) => WEAPONS[id] && !WEAPONS[id].custom); if (!L.length) return null; const d = new Date(); const k = d.getFullYear() * 372 + d.getMonth() * 31 + d.getDate(); return L[(k * 2654435761 >>> 0) % L.length]; };
+  const fmtInt = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const fmtDur = (s) => { const m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
+  M.menu = function (S) {
+    const App_ = this;
+    let wid = (() => { try { return store.get('lastWeapon', null); } catch (e) { return null; } })(); if (!wid || !WEAPONS[wid]) wid = WEAPONS.g17 ? 'g17' : WEAPON_ORDER[0];
+    const cfg = Object.assign({ mode: 'free', map: 'indoor', tod: 'day' }, (() => { try { return store.get('rangeCfg', {}) || {}; } catch (e) { return {}; } })()); if (!MODES[cfg.mode]) cfg.mode = 'free';
+    const day = dayWeapon(); const w = WEAPONS[wid]; const m = MODES[cfg.mode]; const map = m.maps.includes(cfg.map) ? cfg.map : m.maps[0];
+    const d = PS.d; const acc = d.shots ? Math.min(100, Math.round(100 * d.hits / d.shots)) : null;
+    const recs = records();
+    const modes = [...MODE_FIRST.filter((k) => MODES[k]), ...Object.keys(MODES).filter((k) => !MODE_FIRST.includes(k))].map((k) => MODES[k]);
+    S.innerHTML = `<div class="menu mHome">
+      <header class="hmTop"><div class="hmBrand"><b>STAND <i>&amp;</i> ATELIER</b><small>Simulateur de tir réaliste</small></div><div class="sndBadge off" id="sndBadge"><i></i>Touche l’écran pour activer le son</div>
+        <div class="hmStats" id="hmStats"><div><b>${fmtInt(d.shots)}</b><span>Tirs</span></div><div><b>${acc == null ? '–' : acc + ' %'}</b><span>Précision</span></div><div><b>${d.secs >= 60 ? fmtDur(d.secs) : '–'}</b><span>Au stand</span></div></div>
+        <button class="hmIcon" data-g="settings" aria-label="Réglages">${ic('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>', 22)}</button>
+        <button class="hmIcon" data-g="full" aria-label="Plein écran">${ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', 22)}</button></header>
+      <div class="hmMain"><div class="hmLeft">
+        <button class="hmWpn" data-g="arms"><span>Ton arme</span><b>${esc(w.name)}</b><small>${esc(w.cal || '')} · ${esc(CATN[catOf(w)])}</small><em>Changer ›</em></button>
+        <button class="hmPlay" data-g="play"><b>Jouer</b><small>${esc(m.name)} · ${map === 'outdoor' ? 'stand extérieur' : 'stand intérieur'}</small></button>
+        <div class="hmRow"><button data-g="range">Stands</button><button data-g="shop">Atelier</button><button data-g="howto">Aide</button></div>
+        ${day && day !== wid ? `<button class="hmDay" data-g="day" data-w2="${day}">Arme du jour : <b>${esc(WEAPONS[day].name)}</b> ›</button>` : ''}
+        <div class="assetStatus" id="assetStatus"></div>
+      </div><div class="pView" id="pView"></div>
+      ${recs.length ? `<aside class="hmRec"><h4>Records</h4>${recs.slice(0, 4).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}${recs.length > 4 ? `<small>+ ${recs.length - 4} autres</small>` : ''}</aside>` : ''}</div>
+      <nav class="hmModes" id="hmModes" aria-label="Modes de jeu">${modes.map((mm) => `<button class="hmMode" data-qm="${mm.id}">${picto(mm)}<b>${esc(mm.name)}</b><small>${mm.maps.map((x) => x === 'indoor' ? 'Intérieur' : 'Extérieur').join(' · ')}</small></button>`).join('')}</nav>
+    </div>`;
+    Shop.viewEl = $('#pView');
+    this.soundBadge();
+    const start = (mode, weapon) => {
+      const mm = MODES[mode]; let wp = weapon || wid;
+      if ((mode === 'clay' || mode === 'birds') && WEAPONS[wp] && WEAPONS[wp].ammo !== '12ga') wp = ['rem870', 'saiga12', 'dbshotgun'].find((x) => WEAPONS[x]) || wp;
+      const c2 = Object.assign({}, cfg, { mode }); c2.map = mm.maps.includes(cfg.map) ? cfg.map : mm.maps[0];
+      try { store.set('rangeCfg', c2); } catch (e) { /* stockage indisponible */ }
+      App_.go('range', { weapon: wp, mode, map: c2.map, tod: c2.tod || 'day' });
+    };
+    S.onclick = (e) => {
+      const qm = e.target.closest('[data-qm]'); if (qm) { start(qm.dataset.qm); return; }
+      const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
+      if (g === 'play') start(cfg.mode);
+      else if (g === 'arms' || g === 'range') App_.go('arsenal', { for: 'range', weapon: wid });
+      else if (g === 'shop') App_.go('arsenal', { for: 'shop', weapon: wid });
+      else if (g === 'day') { const id = b.dataset.w2; try { store.set('lastWeapon', id); } catch (er) { /* stockage indisponible */ } App_.ctx.weapon = id; App_.ctx.last = id; SFX.ui(1000); App_.go('menu'); }
+      else if (g === 'settings') App_.go('settings');
+      else if (g === 'howto') App_.go('howto');
+      else if (g === 'full') { try { const de = document.documentElement; const rq = (de.requestFullscreen || de.webkitRequestFullscreen || (() => {})).call(de); if (rq && rq.catch) rq.catch(() => {}); screen.orientation.lock('landscape').catch(() => {}); } catch (er) { /* plein écran refusé */ } }
+    };
+    // l'arme affichée en 3D est celle du bouton « Ton arme »
+    if (Shop.wid !== wid || !Shop.gun) { try { this.previewGun(wid); } catch (e) { /* aperçu facultatif */ } }
+  };
+  App.menu = M.menu;
+  App.arsenal = M.arsenal;
+
+  /* ---------- 8. réglages rangés par thèmes ---------- */
+  const STABS = [['img', 'Image'], ['son', 'Son'], ['cmd', 'Commandes'], ['jeu', 'Jeu'], ['bal', 'Balistique']];
+  const RULES = {
+    'k:sens': ['cmd', 'Vitesse de rotation de la vue quand tu glisses le doigt.'],
+    'k:fov': ['img', 'Angle de vue : plus grand, on voit plus large et l’arme paraît plus petite.'],
+    'k:vol': ['son', 'Niveau des tirs, impacts et bruitages.'],
+    'k:music': ['son', 'Musique des menus ; elle se coupe au stand.'],
+    'k:hudScale': ['cmd', 'Taille des boutons tactiles au stand. Ils ne descendent jamais sous 44 px.'],
+    'id:qSeg': ['img', 'Auto ajuste la qualité à la fluidité. Basse : plus fluide, moins de chaleur. Élevée : ombres et effets.'],
+    'id:hSeg': ['img', 'Apparence des mains à l’écran.'],
+    'id:vSeg': ['img', 'Bodycam : grand angle et incrustation de caméra-piéton.'],
+    'id:aSeg': ['img', 'Simples : moins de calcul pour les téléphones anciens.'],
+    't:invertY': ['cmd', 'Glisser vers le haut fait regarder vers le bas.'],
+    't:vibrate': ['cmd', 'Petite vibration à chaque tir. Android seulement : Safari ne la permet pas.'],
+    't:autoCycle': ['jeu', 'La pompe ou la culasse se manœuvre seule après chaque tir.'],
+    't:tracer': ['img', 'Trace lumineuse derrière chaque balle.'],
+    't:leftHanded': ['cmd', 'Miroir gauche-droite de tous les boutons du stand.'],
+    't:dynRes': ['img', 'Baisse la définition un instant quand l’image ralentit, puis la remonte.'],
+    't:post': ['img', 'Étalonnage, halo et vignette (qualités Moyenne et Élevée).'],
+    'id:sHud': ['cmd', 'Place et taille de chaque bouton du stand.'],
+    'id:earSeg': ['son', ''],
+    'id:sonDiagBtn': ['son', 'Tire 8 coups et mesure le son de ton appareil : fais une capture pour la partager.'],
+    'id:balSeg': ['bal', ''],
+    'id:balVSeg': ['bal', ''],
+  };
+  const keyOf = (b) => {
+    const k = b.querySelector('[data-k]') || (b.dataset && b.dataset.k ? b : null); if (k) return 'k:' + k.dataset.k;
+    const t = b.querySelector('[data-t]'); if (t) return 't:' + t.dataset.t;
+    if (b.id && RULES['id:' + b.id]) return 'id:' + b.id;
+    for (const id of ['qSeg', 'hSeg', 'vSeg', 'aSeg', 'earSeg', 'sonDiagBtn', 'balSeg', 'balVSeg']) if (b.querySelector('#' + id)) return 'id:' + id;
+    return '';
+  };
+  M.organizeSettings = (el) => {
+    if (!el || !el.isConnected || el.querySelector('.sWrap')) return;
+    const grid = el.querySelector('.sGrid'); if (!grid) return;
+    const blocks = []; grid.querySelectorAll(':scope > div > *').forEach((b) => blocks.push(b));
+    const panes = {}; const wrap = document.createElement('div'); wrap.className = 'sWrap';
+    const nav = document.createElement('nav'); nav.className = 'sTabs';
+    let tab = 'img'; try { tab = store.get('setTab', 'img'); } catch (e) { /* stockage indisponible */ }
+    if (!STABS.some(([k]) => k === tab)) tab = 'img';
+    nav.innerHTML = STABS.map(([k, n]) => `<button data-stab="${k}" class="${k === tab ? 'on' : ''}">${ICON[k]}${n}</button>`).join('');
+    const ng = document.createElement('div'); ng.className = 'sGrid';
+    STABS.forEach(([k, n]) => { const p = document.createElement('div'); p.className = 'sPane' + (k === tab ? ' on' : ''); p.dataset.pane = k; p.innerHTML = `<h3>${n}</h3>`; panes[k] = p; ng.appendChild(p); });
+    blocks.forEach((b) => {
+      const key = keyOf(b); const rule = RULES[key] || (b.classList.contains('hint') ? ['cmd', ''] : ['jeu', '']);
+      const it = document.createElement('div'); it.className = 'sItem'; if (b.style && b.style.display === 'none') it.style.display = 'none';
+      it.appendChild(b); if (rule[1]) { const h = document.createElement('small'); h.className = 'help'; h.textContent = rule[1]; it.appendChild(h); }
+      panes[rule[0]].appendChild(it);
+    });
+    // le diagnostic du son suit la protection auditive ; un thème vide reçoit une ligne d'explication
+    STABS.forEach(([k]) => { if (panes[k].children.length <= 1) panes[k].insertAdjacentHTML('beforeend', '<p class="hint">Aucun réglage dans ce thème pour cette version.</p>'); });
+    grid.replaceWith(wrap); wrap.appendChild(nav); wrap.appendChild(ng);
+    nav.addEventListener('click', (e) => { const b = e.target.closest('[data-stab]'); if (!b) return; e.stopPropagation(); const k = b.dataset.stab; $$('[data-stab]', nav).forEach((x) => x.classList.toggle('on', x === b)); $$('.sPane', ng).forEach((p) => p.classList.toggle('on', p.dataset.pane === k)); ng.scrollTop = 0; try { store.set('setTab', k); } catch (er) { /* stockage indisponible */ } SFX.ui(900); });
+    const back = el.querySelector('#sBackBtn'); if (back) { back.classList.add('mBack'); back.dataset.back = ''; back.classList.remove('sm'); }
+  };
+  const si0 = App.settingsInto;
+  App.settingsInto = function (el) { const r = si0.apply(this, arguments); queueMicrotask(() => { try { M.organizeSettings(el); } catch (e) { console.warn('menus : réglages', e); } }); return r; };
+
+  /* ---------- 9. retour toujours au même endroit, mêmes libellés ---------- */
+  const fixBack = (sel) => { const b = $(sel); if (b) { b.classList.add('mBack'); b.classList.remove('sm'); b.dataset.back = ''; if (/^‹/.test(b.textContent)) b.textContent = '‹ Retour'; } };
+  const rs0 = App.rangeSelect;
+  App.rangeSelect = function (S) { const r = rs0.apply(this, arguments); fixBack('#rBack'); const sh = $('#rShop'); if (sh) sh.classList.remove('sm'); return r; };
+  const ht0 = App.howto;
+  App.howto = function (S) { const r = ht0.apply(this, arguments); fixBack('#hBack'); return r; };
+  const he0 = App.hudEditInto;
+  App.hudEditInto = function (S) { const r = he0.apply(this, arguments); ['#heBack', '#heReset'].forEach((s) => { const b = $(s); if (b) b.classList.remove('sm'); }); const hb = $('#heBack'); if (hb) hb.classList.add('mBack'); return r; };
+  const so0 = Shop.buildUI;
+  Shop.buildUI = function () { const r = so0.apply(this, arguments); fixBack('#sBack'); return r; };
+
+  /* ---------- 10. état pressé immédiat (iOS n'applique :active qu'avec un écouteur touchstart) ---------- */
+  document.addEventListener('touchstart', () => {}, { passive: true });
+  let pressed = null; const unpress = () => { if (pressed) { const p = pressed; pressed = null; setTimeout(() => p.classList.remove('is-press'), 90); } };
+  document.addEventListener('pointerdown', (e) => { const b = e.target.closest && e.target.closest('button:not(.hb), [role=button], .wcard'); if (!b) return; unpress(); pressed = b; b.classList.add('is-press'); }, { capture: true, passive: true });
+  ['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, unpress, { capture: true, passive: true }));
+
+  /* ---------- 11. aperçu 3D des menus : 30 images/s, libéré quand on change d'arme ---------- */
+  let prevRoot = null;
+  const pg0 = App.previewGun;
+  App.previewGun = function (id) { const r = pg0.apply(this, arguments); prevRoot = Shop.gun && Shop.preview ? Shop.gun.root : null; if (prevRoot) prevRoot.userData.menuPreview = !(Assets.hd && Assets.hd[id]); return r; };
+  const sc0 = Shop.close;
+  Shop.close = function () {
+    const root = this.gun && this.gun.root; const r = sc0.apply(this, arguments);
+    if (root && root === prevRoot && root.userData.menuPreview) { // arme faite par le code : ses géométries ne servent qu'à cet aperçu
+      root.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.dispose) o.geometry.dispose(); });
+      prevRoot = null; M.disposed = (M.disposed || 0) + 1;
+    }
+    return r;
+  };
+  let skip = false;
+  const lp0 = App.loop;
+  App.loop = function (t) {
+    if (this.mode !== 'range' && this.mode !== 'shop' && Shop.preview && !Shop.drag && !(typeof IPhone !== 'undefined' && IPhone.headless)) { skip = !skip; if (skip) { requestAnimationFrame((tt) => this.loop(tt)); return; } }
+    return lp0.call(this, t);
+  };
+
+  /* ---------- 12. appui fiable au doigt : action au relâcher (sans attendre le clic de Safari) ----------
+     Safari iOS peut ne pas produire le clic quand la page travaille ou quand un texte change pendant l'appui. Ici, un appui
+     court (moins de 12 px de glissement, moins de 0,9 s) déclenche tout de suite le clic de l'élément ; le clic natif qui
+     suivrait au même endroit dans les 0,7 s est ignoré (pas de double action, pas de clic fantôme sur l'écran suivant). */
+  const FT = { el: null, x: 0, y: 0, t: 0, id: null, lx: -99, ly: -99, lt: -1e9 };
+  const TAP = 'button, [role=button], .wcard, label.tg, a.btn, [data-g], [data-w], [data-m], [data-c], [data-mcat], [data-qm], .mcard, .swatch';
+  const NOTAP = '.hb, input, select, textarea, #look, #c, .stage, [data-owntap], #fcRep, #fcLv, #carSel';
+  M.fastTaps = 0;
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    const el = e.target.closest && e.target.closest(TAP);
+    if (!el || e.target.closest(NOTAP) || el.disabled) { FT.el = null; return; }
+    FT.el = el; FT.x = e.clientX; FT.y = e.clientY; FT.t = performance.now(); FT.id = e.pointerId;
+  }, { capture: true, passive: true });
+  document.addEventListener('pointerup', (e) => {
+    const el = FT.el; FT.el = null; if (!el || e.pointerId !== FT.id || !el.isConnected) return;
+    if (Math.hypot(e.clientX - FT.x, e.clientY - FT.y) > 12 || performance.now() - FT.t > 900) return;
+    const h = document.elementFromPoint(e.clientX, e.clientY); if (!h || !(h === el || el.contains(h))) return;
+    FT.lx = e.clientX; FT.ly = e.clientY; FT.lt = performance.now(); M.fastTaps++;
+    el.click();
+  }, { capture: true });
+  document.addEventListener('pointercancel', () => { FT.el = null; }, { capture: true, passive: true });
+  document.addEventListener('click', (e) => {
+    if (!e.isTrusted || performance.now() - FT.lt > 700) return;
+    if (Math.hypot(e.clientX - FT.lx, e.clientY - FT.ly) > 40) return;
+    e.preventDefault(); e.stopImmediatePropagation(); FT.lt = -1e9;
+  }, true);
+  return M;
+})();
+
 /* ============================================================
    V21 : version PC (clavier + souris). Active sur pc.html (window.STAND_PC) ou sur un ordinateur sans écran tactile.
    - Jamais sur téléphone ni tablette : si la version PC n'est pas active, rien n'est installé (la version tactile ne change pas).
@@ -24515,7 +25140,7 @@ body.pc .kv{font-size:14px}body.pc .fiche p{font-size:15px}body.pc .steps{font-s
   wrap(App, 'settingsInto', function (f0, a) { const r = f0.apply(this, a); P.adaptSettings(a[0]); return r; });
   wrap(App, 'howto', function (f0, a) { const r = f0.apply(this, a); P.adaptHowto(a[0]); return r; });
   wrap(App, 'rangeSelect', function (f0, a) { const r = f0.apply(this, a); P.adaptModes(a[0]); return r; });
-  wrap(App, 'soundBadge', function (f0, a) { const r = f0.apply(this, a); const b = document.getElementById('sndBadge'); if (b && b.classList.contains('off')) b.innerHTML = '<i></i>Clique n’importe où pour activer le son'; return r; });
+  wrap(App, 'soundBadge', function (f0, a) { const r = f0.apply(this, a); const b = document.getElementById('sndBadge'); if (b && b.classList.contains('off') && b.textContent !== 'Clique n’importe où pour activer le son') b.innerHTML = '<i></i>Clique n’importe où pour activer le son'; return r; });
   wrap(HUD, 'build', function (f0, a) { const first = !this.built; const r = f0.apply(this, a); if (first) P.buildHud(); return r; });
   wrap(HUD, 'objective', function (f0, a) { return f0.call(this, P.txt(a[0])); });
   wrap(HUD, 'toast', function (f0, a) { return f0.call(this, P.txt(a[0]), a[1]); });
