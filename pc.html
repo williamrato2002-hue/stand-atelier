@@ -16409,18 +16409,23 @@ const CAR_MODELS = {
     G.modeState.cars = [mk(W, id, { x: -1.6, z: -14, ry: Math.PI / 2 }), mk(W, other, { x: 4.2, z: -33, ry: -Math.PI / 2.6 })];
     CarUI.show(true);
   };
+  /* bouton rond du HUD, EXACTEMENT comme « 1 MAIN », « RECHARGE », « TIR » (classe .hb, pointerdown, touch-action:none) : ceux-là répondent sur iPhone */
+  window.hudBtn = window.hudBtn || ((id, ic, tx, x, y, s, fn) => {
+    const h = document.getElementById('hud'); if (!h) return null; let el = h.querySelector(`[data-b="${id}"]`);
+    if (!el) {
+      if (typeof LAYOUT !== 'undefined' && !LAYOUT[id]) LAYOUT[id] = { x, y, s };
+      el = document.createElement('button'); el.className = 'hb'; el.dataset.b = id; el.innerHTML = `<span class="ic">${ic}</span><span class="tx">${tx}</span>`; h.appendChild(el);
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); el.classList.add('p'); try { SFX.init(); } catch (er) { /* son indisponible */ } fn(e); });
+      const up = () => el.classList.remove('p'); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', up);
+      if (typeof HUD !== 'undefined' && HUD.layout) HUD.layout();
+    }
+    return el;
+  });
   const CarUI = {
-    el: null,
-    make() {
-      if (this.el) return this.el; const h = document.getElementById('hud'); if (!h) return null;
-      if (!document.getElementById('carSelCss')) { const st = document.createElement('style'); st.id = 'carSelCss'; st.textContent = '#carSel{position:absolute;left:50%;top:64px;transform:translateX(-50%);display:flex;gap:7px;align-items:center;background:rgba(10,12,15,.72);border:1px solid var(--line);border-radius:10px;padding:6px 8px;font-size:12px;touch-action:manipulation;pointer-events:auto;z-index:12;white-space:nowrap;max-width:calc(100vw - 32px);overflow-x:auto}#carSel span{color:var(--mut);text-transform:uppercase;letter-spacing:.06em;font-weight:700}#carSel button{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 12px;min-height:40px;touch-action:manipulation;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}#carSel button.on{background:var(--acc);color:#111;border-color:var(--acc)}#carSel[hidden]{display:none}'; document.head.appendChild(st); }
-      const el = (this.el = document.createElement('div')); el.id = 'carSel'; el.hidden = true; h.appendChild(el);
-      { let last = -1e9, lt = ''; const hd = (e) => { const now = performance.now(); if (e.type !== lt && now - last < 600) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); return; } e.stopPropagation(); const b = e.target.closest('[data-car]'); if (b) { e.preventDefault(); last = now; lt = e.type; this.swap(b.dataset.car); } }; ['pointerdown', 'click', 'touchend'].forEach((ev) => el.addEventListener(ev, hd, { passive: false })); } // appui fiable sur iPhone
-      return el;
-    },
-    render() { const el = this.make(); if (!el) return; const id = choice(); el.innerHTML = '<span>Voiture</span>' + Object.keys(CAR_MODELS).map((k) => `<button data-car="${k}" class="${k === id ? 'on' : ''}" title="${CAR_MODELS[k].name}">${CAR_MODELS[k].short || CAR_MODELS[k].name}</button>`).join(''); },
-    show(on) { const el = this.make(); if (!el) return; el.hidden = !on; if (on) this.render(); },
-    /* remplace la voiture du premier plan, au même endroit */
+    /* un seul bouton rond « VOITURE » : chaque appui passe à la voiture suivante, son nom s'affiche dedans */
+    btn() { return window.hudBtn('car', '⇄', CAR_MODELS[choice()].short || CAR_MODELS[choice()].name, 50, 22, 1.15, () => { const ids = Object.keys(CAR_MODELS); this.swap(ids[(ids.indexOf(choice()) + 1) % ids.length]); }); },
+    render() { const b = this.btn(); if (!b) return; const t = b.querySelector('.tx'); if (t) t.textContent = CAR_MODELS[choice()].short || CAR_MODELS[choice()].name; },
+    show(on) { const b = this.btn(); if (b) b.style.display = on ? '' : 'none'; if (on) this.render(); },
     /* la nouvelle voiture se charge masquée ; l'ancienne reste en place jusqu'à ce que la nouvelle soit prête (jamais de champ vide) */
     swap(id) {
       const G = Game, W = G.world, cs = G.modeState && G.modeState.cars; if (!CAR_MODELS[id] || !cs || !cs[0] || G.modeCfg !== MODES.car) return;
@@ -19863,7 +19868,7 @@ const Forces = (() => {
           '#fcRep h3{margin:0 0 5px;font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--brass)}#fcRep .g{display:grid;grid-template-columns:1fr auto 1fr auto;gap:1px 12px;font-size:12px;line-height:1.35}#fcRep .g small{color:var(--mut);font-weight:400}#fcRep .g span{color:var(--mut)}#fcRep .g b{text-align:right;font-variant-numeric:tabular-nums}' +
           '#fcRep .g .bad{color:var(--bad)}#fcRep .g .ok{color:var(--ok)}#fcRep .note{margin:5px 0 1px;font-size:18px;font-weight:800;letter-spacing:.04em;color:var(--acc)}#fcRep .hint{margin:2px 0 4px;font-size:10px;line-height:1.3}#fcRep .bt{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}' +
           '#fcRep .bt button{flex:1;min-width:76px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}#fcRep .bt button.pri{background:var(--acc);color:#111;border-color:var(--acc)}';
-        st.textContent += '#fcLv,#carSel{padding:6px 8px;gap:7px;touch-action:manipulation}#fcLv button{min-height:40px;padding:6px 12px;font-size:12px;touch-action:manipulation}#fcRep{touch-action:pan-y;-webkit-overflow-scrolling:touch;max-height:min(92%,88dvh)}#fcRep button{touch-action:manipulation}#fcRep .x{position:sticky;top:0;float:right;margin:-2px -6px 0 6px;width:44px;height:44px;min-width:44px;border-radius:50%;font-size:26px;line-height:1;padding:0;z-index:2;background:var(--acc);color:#111;border:0;font-weight:800}#fcRep .bt{position:sticky;bottom:-10px;background:rgba(12,14,16,.97);padding:8px 0 4px;margin-top:6px;z-index:2}#fcRep .bt button{min-height:44px}';
+        st.textContent += '#fcLv{display:none!important}#fcLv,#carSel{padding:6px 8px;gap:7px;touch-action:manipulation}#fcLv button{min-height:40px;padding:6px 12px;font-size:12px;touch-action:manipulation}#fcRep{touch-action:pan-y;-webkit-overflow-scrolling:touch;max-height:min(92%,88dvh)}#fcRep button{touch-action:manipulation}#fcRep .x{position:sticky;top:0;float:right;margin:-2px -6px 0 6px;width:44px;height:44px;min-width:44px;border-radius:50%;font-size:26px;line-height:1;padding:0;z-index:2;background:var(--acc);color:#111;border:0;font-weight:800}#fcRep .bt{position:sticky;bottom:-10px;background:rgba(12,14,16,.97);padding:8px 0 4px;margin-top:6px;z-index:2}#fcRep .bt button{min-height:44px}';
         document.head.appendChild(st);
       }
       const bindTap = (el, fn) => { let last = -1e9, lt = ''; const hd = (e) => { const now = performance.now(); if (e.type !== lt && now - last < 600) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); return; } const was = e.defaultPrevented; fn(e); if (e.defaultPrevented && !was) { last = now; lt = e.type; } }; ['pointerdown', 'click', 'touchend'].forEach((ev) => el.addEventListener(ev, hd, { passive: false })); }; // appui fiable sur iPhone : pointeur, clic ou fin de toucher (un seul compte)
@@ -19872,7 +19877,7 @@ const Forces = (() => {
       if (!$('#fcRep')) { const el = document.createElement('div'); el.id = 'fcRep'; el.hidden = true; h.appendChild(el); bindTap(el, (e) => { e.stopPropagation(); const b = e.target.closest('[data-fc]'); if (!b) return; e.preventDefault(); if (b.dataset.fc === 'again') Forces.again(); else if (b.dataset.fc === 'close') Forces.closeReport(); else Forces.setLevel(b.dataset.fc); }); }
     },
     level(S, on) {
-      const el = $('#fcLv'); if (!el) return; el.hidden = !on; if (!on) return;
+      const el = $('#fcLv'); if (!el) return; el.hidden = !on; this.hud(S, on); if (!on) return;
       const real = typeof FIA !== 'undefined' && FIA.st.real;
       el.innerHTML = (typeof FIA !== 'undefined' ? `<button data-lv="mode" class="${real ? 'on' : ''}">${real ? 'Réaliste' : 'Entraînement'}</button>` : '') + '<span>Niveau</span>' + Object.keys(LEVELS).map((k) => `<button data-lv="${k}" class="${S.level === k ? 'on' : ''}">${LEVELS[k].name}</button>`).join('') + (S.done && S.report ? '<button data-lv="bilan">Bilan</button>' : '') + `<span>Parcours ${String(S.seed % 10000).padStart(4, '0')} · meilleur ${BEST.get('forces_' + S.level) || '–'}</span>`;
     },
@@ -19889,9 +19894,23 @@ const Forces = (() => {
         row('Touches reçues', r.hitsTaken || 0, r.hitsTaken ? 'bad' : 'ok') + row('Mode', (typeof FIA !== 'undefined' && FIA.st.real) ? 'réaliste' : 'entraînement') +
         `</div><div class="note">${r.failed ? 'Mission échouée · ' : ''}Note : ${r.note} / 100 · ${r.grade}</div><div class="mini hint">Barème du jeu, indicatif (pas un barème officiel). Pénalités : civil ${PTS.civil}, hostile oublié ${PTS.escaped}, tir perdu ${PTS.wasted}, retard ${PTS.late}/s. Parcours ${String(S.seed % 10000).padStart(4, '0')}.</div>` +
         `<div class="bt"><button class="pri" data-fc="again">Refaire</button><button data-fc="close">Fermer</button>` + Object.keys(LEVELS).map((k) => `<button data-fc="${k}">${LEVELS[k].name}</button>`).join('') + '</div>';
-      el.hidden = false;
+      el.hidden = false; this.hudClose(true);
     },
-    hide() { const el = $('#fcRep'); if (el) el.hidden = true; },
+    hide() { const el = $('#fcRep'); if (el) el.hidden = true; const c = document.querySelector('[data-b="fcClose"]'); if (c) c.style.display = 'none'; },
+    /* boutons ronds du HUD (même fabrication que « 1 MAIN », « RECHARGE » : ceux-là répondent sur iPhone) : niveau (chaque appui passe au suivant), mode, bilan, fermer le bilan */
+    hud(S, on) {
+      const HB = window.hudBtn; if (!HB) return; const real = typeof FIA !== 'undefined' && FIA.st.real, ks = Object.keys(LEVELS);
+      const set = (el, tx) => { const t = el && el.querySelector('.tx'); if (t) t.textContent = tx; };
+      const b1 = HB('fcLevel', '◈', LEVELS[S.level].name, 50, 20, 1.0, () => { const G = Game.modeState; if (G && G.pool) Forces.setLevel(ks[(ks.indexOf(G.level) + 1) % ks.length]); });
+      const b2 = typeof FIA !== 'undefined' ? HB('fcMode', '☉', real ? 'RÉALISTE' : 'ENTRAÎN.', 38, 20, 0.9, () => { FIA.setReal(!FIA.st.real); UI.level(Game.modeState, true); Game.toast(FIA.st.real ? 'Mode réaliste : une balle peut te mettre hors de combat' : 'Mode entraînement : tu ne meurs pas', 2200); }) : null;
+      const b3 = HB('fcBilan', '▤', 'BILAN', 62, 20, 0.9, () => Forces.openReport());
+      set(b1, LEVELS[S.level].name); if (b2) set(b2, real ? 'RÉALISTE' : 'ENTRAÎN.');
+      if (b1) b1.style.display = on ? '' : 'none'; if (b2) b2.style.display = on ? '' : 'none'; if (b3) b3.style.display = on && S.done && S.report ? '' : 'none';
+    },
+    hudClose(on) {
+      const HB = window.hudBtn; if (!HB) return; const c = HB('fcClose', '✕', 'FERMER', 90, 50, 1.3, () => Forces.closeReport());
+      if (c) { c.style.zIndex = 40; c.style.display = on ? '' : 'none'; }
+    },
   };
 
   /* ---------- lumières : ambiance par pièce + lot de 3 lampes ---------- */
@@ -20042,7 +20061,7 @@ const Forces = (() => {
   HUD.updateVisibility = function () { uv0.apply(this, arguments); if (Game.modeCfg && Game.modeCfg.id === 'forces') ['walk', 'panel'].forEach((id) => { const el = $(`[data-b="${id}"]`); if (el) el.style.display = 'none'; }); };
   // repasse des modes (05/12) : la barre des niveaux et le bilan restaient affichés dans les autres modes après un passage ici
   const st0 = Game.start;
-  Game.start = function () { const r = st0.apply(this, arguments); if (!this.modeCfg || this.modeCfg.id !== 'forces') ['#fcLv', '#fcRep'].forEach((q) => { const el = $(q); if (el) el.hidden = true; }); return r; };
+  Game.start = function () { const r = st0.apply(this, arguments); if (!this.modeCfg || this.modeCfg.id !== 'forces') ['[data-b="fcLevel"]', '[data-b="fcMode"]', '[data-b="fcBilan"]', '[data-b="fcClose"]'].forEach((q) => { const el = document.querySelector(q); if (el) el.style.display = 'none'; }), ['#fcLv', '#fcRep'].forEach((q) => { const el = $(q); if (el) el.hidden = true; }); return r; };
   return API;
 })();
 
