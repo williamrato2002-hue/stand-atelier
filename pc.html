@@ -6901,20 +6901,16 @@ class Weapon {
   }
   startReload(G) {
     if (this.act) return;
-    if (SFX.fol) setTimeout(() => SFX.fol('pouch', 0.42), 380);
     const sp = this.spec;
     if (sp.action === 'revolver') {
       if (this.ammo >= this.cap) return;
-      this.act = { type: 'reload', kind: 'rev', t: 0, dur: 3.6, ev: [
-        { u: 0.12, f: () => { SFX.cylinder(true); } },
-        { u: 0.22, f: () => { this.cylTarget = 1; SFX.scrape(0.12, 0.2); } },
-        { u: 0.36, f: () => { G.revolverEject(this); this.ammo = 0; SFX.clack(0.7); } },
-        { u: 0.55, f: () => { this.carry = true; this.carryKind = 'speed'; SFX.click(0.4, 1300, 0.03); } },
-        { u: 0.74, f: () => { this.carry = false; this.ammo = this.cap; SFX.magIn(); } },
-        { u: 0.86, f: () => { this.cylTarget = 0; SFX.cylinder(false); } },
-      ] };
+      this.act = RL.make(this, G, 'rev'); // événements nommés : cylOpen, eject, pouch, grab, rounds, loaderOff, cylClose
+    } else if (sp.tube && sp.action === 'pump') {
+      if (this.ammo >= this.cap) return;
+      this.act = RL.make(this, G, 'tube'); this.act.shells = this.cap - this.ammo; // pompe fermée ; shellIn × n, close
     } else if (sp.tube || (sp.action === 'bolt' && !this.parts[sp.magPart])) {
       if (this.ammo >= this.cap) return;
+      if (SFX.fol) setTimeout(() => SFX.fol('pouch', 0.42), 380);
       const need = this.cap - this.ammo; const per = 0.62;
       const dur = 0.5 + need * per + 0.4;
       const ev = [{ u: 0.0, f: () => { if (sp.action === 'bolt') SFX.boltBack(); else SFX.pump(); } }];
@@ -6927,15 +6923,7 @@ class Weapon {
       this.act = { type: 'reload', kind: 'tube', t: 0, dur, ev, shells: need };
     } else {
       if (this.total >= this.cap + 1 && !this.slideLock) return;
-      const empty = this.slideLock || !this.chamber;
-      const dur = (empty ? 2.7 : 2.15) * (sp.cat === 'Pistolet' ? 0.9 : 1.0);
-      const ev = [
-        { u: 0.16, f: () => { SFX.magOut(); this.magHidden = true; G.dropMag(this); } },
-        { u: 0.5, f: () => { this.carry = true; this.carryKind = 'mag'; SFX.click(0.35, 1400, 0.03); } },
-        { u: 0.78, f: () => { this.carry = false; this.magHidden = false; this.magFly = 0.001; SFX.magIn(); this.ammo = this.cap; } },
-      ];
-      if (empty) ev.push({ u: 0.9, f: () => { SFX.boltFwd(); this.slideLock = false; this.cycT = 0.04; if (this.ammo > 0) { this.ammo--; this.chamber = true; } } });
-      this.act = { type: 'reload', kind: 'mag', t: 0, dur, ev, empty };
+      this.act = RL.make(this, G, 'mag'); // fiche de phases par famille (hands.js) : événements nommés magOut, pouch, grab, magIn, boltRelease
     }
     this.act.ev.forEach((e) => (e.done = false));
     G.onReloadStart && G.onReloadStart(this);
@@ -6957,7 +6945,7 @@ class Weapon {
       if (this.cycT < T) { const x = this.cycT / T; m = x < 0.4 ? Ease.out(x / 0.4) : 1 - Ease.io((x - 0.4) / 0.6); if (this.slideLock && x >= 0.4) m = 1; }
       if (this.slideLock) m = 1;
       if (this.act && this.act.type === 'rack') { const u = this.act.t / this.act.dur; m = u < 0.28 ? 0 : u < 0.43 ? Ease.io((u - 0.28) / 0.15) : u < 0.48 ? 1 : u < 0.53 ? 1 - Ease.in((u - 0.48) / 0.05) : 0; }
-      if (this.act && this.act.type === 'reload' && this.act.kind === 'mag' && this.act.empty) { const u = this.act.t / this.act.dur; if (u > 0.88 && u < 0.97) m = 1 - Ease.out((u - 0.88) / 0.09); }
+      if (this.act && this.act.type === 'reload' && this.act.kind === 'mag' && this.act.empty && !this.act.rl) { const u = this.act.t / this.act.dur; if (u > 0.88 && u < 0.97) m = 1 - Ease.out((u - 0.88) / 0.09); }
     } else if (this.act && this.act.type === 'cycle') {
       const u = this.act.t / this.act.dur;
       m = u < 0.12 ? 0 : u < 0.4 ? Ease.io((u - 0.12) / 0.28) : u < 0.7 ? 1 : 1 - Ease.io((u - 0.7) / 0.3);
@@ -6966,9 +6954,12 @@ class Weapon {
       const u = this.act.t / this.act.dur; m = u < 0.1 ? Ease.out(u / 0.1) : (u > 0.9 ? 1 - Ease.out((u - 0.9) / 0.1) : 1);
       if (sp.action === 'bolt') this.boltG.rotation.z = m > 0 ? 1.15 : 0;
     } else if (sp.action === 'bolt' && this.boltG) this.boltG.rotation.z = lerp(this.boltG.rotation.z, 0, 0.5);
+    const rla = this.act && this.act.type === 'reload' && this.act.rl ? this.act : null;
+    this.magIns = 0;
+    if (rla) m = RL.pose(this, rla.t / rla.dur, m); // fiche de rechargement : culasse, chargeur (enfoncé, basculé), levier
     if (this.moverG) { this.moverG.position.copy(this.travel).multiplyScalar(m); this.followG.forEach((g) => g.position.copy(this.travel).multiplyScalar(m)); }
     if (this.trigG) this.trigG.position.z = this.trigPull * 0.0045;
-    if (this.magG) { const u = this.act && this.act.type === 'reload' && this.act.kind === 'mag' ? this.act.t / this.act.dur : -1; this.magG.visible = !this.magHidden; this.magG.position.y = this.magFly > 0 ? -0.07 * (1 - Ease.out(this.magFly)) : 0; }
+    if (this.magG) { this.magG.visible = !this.magHidden; if (!(rla && rla.rl.mag)) { this.magG.position.set(0, this.magFly > 0 ? -0.07 * (1 - Ease.out(this.magFly)) : 0, 0); this.magG.rotation.x = 0; } }
     if (this.hamInner) {
       let ang = 0;
       if (sp.action === 'revolver') ang = -0.75 * (this.trigHeld ? clamp(this.daT / 0.13 + this.trigPull * 0.2, 0, 1) : 0) * (this.hamCocked ? 1 : 1);
@@ -7082,9 +7073,14 @@ const Game = {
   buildCarry(w) {
     this.carryObj.clear();
     const g = this.carryObj, sp = w.spec;
-    if (sp.action === 'revolver') { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.04, 14), MAT('brass')); m.rotation.x = Math.PI / 2; g.add(m); g.userData.kind = 'speed'; }
+    if (sp.action === 'revolver') { // chargeur rapide : six cartouches en couronne, balles vers -Y (axe du barillet quand la main le tient), bouton à l'arrière
+      const cb = w.cylInner ? new THREE.Box3().setFromObject(w.cylInner) : null, rc = cb ? clamp(cb.getSize(V3()).x * 0.31, 0.009, 0.016) : 0.0125; // couronne des chambres : un tiers de la largeur du barillet (réglage)
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(rc + 0.007, rc + 0.007, 0.012, 18), new THREE.MeshStandardMaterial({ color: C(0x1b1c1e), roughness: 0.5, metalness: 0.4 })); body.position.y = 0.012; g.add(body);
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.012, 12), body.material); knob.position.y = 0.024; g.add(knob);
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, x = Math.cos(a) * rc, z = Math.sin(a) * rc; const cs = new THREE.Mesh(new THREE.CylinderGeometry(0.0048, 0.0048, 0.033, 10), MAT('brass')); cs.position.set(x, -0.006, z); g.add(cs); const b = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0046, 0.009, 10), MAT('copper')); b.position.set(x, -0.0265, z); g.add(b); }
+      g.userData.kind = 'speed'; }
     else if (sp.tube || (sp.action === 'bolt' && !w.parts[sp.magPart])) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.0103, 0.0103, 0.07, 10), sp.ammo === '12ga' ? new THREE.MeshStandardMaterial({ color: C(0xc43322), roughness: 0.6 }) : MAT('brass')); m.rotation.x = Math.PI / 2; g.add(m); }
-    else if (w.parts[sp.magPart]) { const src = w.parts[sp.magPart].g; const c = src.clone(true); c.position.set(0, 0, 0); g.add(c); }
+    else if (w.parts[sp.magPart]) { const src = w.parts[sp.magPart].g; const c = src.clone(true); c.position.set(0, 0, 0); c.quaternion.identity(); c.scale.set(1, 1, 1); c.traverse((o) => { o.visible = true; }); g.add(c); } // repère du chargeur : la prise (hands.js) replace le double exactement
   },
   dropMag(w) {
     const src = w.parts[w.spec.magPart]; if (!src) return;
@@ -7271,6 +7267,10 @@ const Game = {
     for (let i = this.dropped.length - 1; i >= 0; i--) { const d = this.dropped[i]; d.t += dt; d.vy -= 5 * dt; d.m.position.y += d.vy * dt; d.m.position.x += d.vx * dt; d.m.rotation.x += d.ax * dt; if (d.t > 0.8) { this.vmScene.remove(d.m); this.dropped.splice(i, 1); this.dropPhys(d); } }
   },
   dropPhys(d) { SFX.thud(0.4, 260); },
+  dropSpeedloader(w) { // le chargeur rapide vide est lâché : il tombe hors de l'écran
+    if (!this.carryObj) return; const c = this.carryObj.clone(true); c.position.copy(this.carryObj.position); c.quaternion.copy(this.carryObj.quaternion); c.visible = true; this.vmScene.add(c);
+    this.dropped.push({ m: c, t: 0, vy: -0.4, vx: -0.15, ax: rnd(-4, 4) });
+  },
   /* ---------- viewmodel : pose arme + mains ---------- */
   updateViewmodel(dt, w) {
     const sp = w.spec, a = Ease.io(this.adsA), K = this.kick;
@@ -7294,7 +7294,7 @@ const Game = {
     // pose variantes (rechargement, passage d'arme, rest)
     let roll = 0, pitch = 0, yaw = 0, dy = 0, dz = 0, dx = 0;
     const act = w.act;
-    if (act && act.type === 'reload') {
+    if (act && act.type === 'reload' && !act.rl) {
       const u = act.t / act.dur;
       const k = act.kind === 'tube' ? smooth(0, 0.08, u) * (1 - smooth(0.92, 1, u)) : smooth(0.02, 0.16, u) * (1 - smooth(0.88, 0.99, u));
       if (act.kind === 'mag') { roll = 0.38 * k; pitch = 0.22 * k; dx = -0.02 * k; dy = 0.03 * k; }
@@ -7311,6 +7311,8 @@ const Game = {
     const hipYaw = lerp(0.045, 0, a), hipPitch = lerp(0.02, 0, a);
     this.vmGun.rotation.set(hipPitch + K.rx * 0.012 + pitch, hipYaw + K.ry * 0.01 + yaw, roll + K.rz * 0.006 - sw.x * 0.5);
     Immersion.weaponPose(this, w);
+    const rl = act && act.type === 'reload' && act.rl ? act : null; FPArms.rl = null;
+    if (rl) RL.gun(this, w, rl); // arme amenée dans la zone de travail, tête baissée (hands.js)
     // main droite sur la poignée
     const H = sp.hands, R = this.handR, Lh = this.handL;
     const place = (hand, cfg) => { hand.root.position.fromArray(cfg.p); const qx = new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), cfg.r[0]), qy = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), cfg.r[1]), qz = new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), cfg.r[2]); hand.root.quaternion.copy(qy).multiply(qx).multiply(qz); };
@@ -7327,7 +7329,12 @@ const Game = {
     const oneT = this.oneHand && (sp.cat === 'Pistolet' || sp.cat === 'Revolver') ? 1 : 0; this.oneHandA = lerp(this.oneHandA || 0, oneT, 1 - Math.exp(-7 * dt));
     if (this.oneHandA > 0.01) { const qd = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.45, 0.25, 0.2, 'YXZ')); tgt = { pos: tgt.pos.clone().lerp(V3(-0.27, -0.72, 0.12), this.oneHandA), q: tgt.q.clone().slerp(qd, this.oneHandA) }; if (this.oneHandA > 0.5) pose = 'open'; }
     const pouch = { pos: V3(-0.17, -0.2, -0.3), q: gq.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, -0.3, 1.2, 'YXZ'))) };
-    if (act && (act.type === 'reload')) {
+    if (rl) {
+      const o = RL.hands(this, w, rl, tgt, anchor, R);
+      if (o.L) { tgt = { pos: o.L.pos, q: o.L.q }; pose = o.L.pose || pose; }
+      if (o.R) { this._rp = o.R.pose || this._rp; this._rt = o.R.rt != null ? o.R.rt : this._rt; setPose(R, this._rp, this._rt); }
+      if (o.aims.length) this._aims = (this._aims || []).concat(o.aims);
+    } else if (act && (act.type === 'reload')) {
       const u = act.t / act.dur; const B = anchor(H.lreload); const A = tgt;
       let path;
       if (act.kind === 'mag') {
@@ -7366,8 +7373,9 @@ const Game = {
     this.carryObj.visible = w.carry;
     if (w.carry) {
       const sp2 = this.spec2 = w.spec;
-      this.carryObj.position.copy(Lh.root.position); this.carryObj.quaternion.copy(Lh.root.quaternion);
-      if (sp2.action === 'revolver') this.carryObj.translateZ(-0.03);
+      this.carryObj.position.copy(Lh.root.position); this.carryObj.quaternion.copy(Lh.root.quaternion); this.carryObj.scale.set(1, 1, 1);
+      if (rl && RL.carry(this, w, this.carryObj, Lh, R)) { /* chargeur tenu par la prise calculée */ }
+      else if (sp2.action === 'revolver') this.carryObj.translateZ(-0.03);
       else if (w.carryKind === 'mag') { this.carryObj.translateZ(-0.01); this.carryObj.translateY(0.0); }
       else { this.carryObj.translateZ(-0.04); this.carryObj.translateY(-0.015); }
     }
@@ -8715,11 +8723,23 @@ const FPArms = {
     if (!this.ready) return false;
     this.holder.visible = visible;
     if (!visible) return true;
+    // rechargement (hands.js) : la tête se baisse, le corps reste ; buste qui tourne quand une main descend à la ceinture
+    if (!this._hb) this._hb = { p: this.holder.position.clone(), q: this.holder.quaternion.clone() };
+    // le modèle n'a que les bras (pas de buste) : le corps ne suit qu'un tiers de l'inclinaison de la tête, sinon les épaules entrent dans le champ (réglage)
+    const rl = this.rl, qh = rl && rl.qh ? new THREE.Quaternion().slerp(rl.qh, 0.3) : null;
+    let poleL = V3(-0.55, -1, 0.25), poleR = V3(0.55, -1, 0.25);
+    if (qh) {
+      const qi = qh.clone().invert(), bL = L.root.getWorldPosition(V3()).applyQuaternion(qi), bR = R.root.getWorldPosition(V3()).applyQuaternion(qi);
+      const kL = smooth(-0.28, -0.5, bL.y), kR = smooth(-0.28, -0.5, bR.y); // main sous la poitrine : coude qui recule et s'écarte
+      poleL.lerp(V3(-0.8, -0.35, 0.95), kL); poleR.lerp(V3(0.8, -0.35, 0.95), kR); poleL.applyQuaternion(qh); poleR.applyQuaternion(qh);
+      const tw = 0.1 * kL - 0.1 * kR; // torsion du buste (réglage, amplitudes de Ryu et Morrey non dépassées)
+      this.holder.position.copy(this._hb.p).applyQuaternion(qh); this.holder.quaternion.copy(qh).multiply(this._hb.q).multiply(new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), tw));
+    } else { this.holder.position.copy(this._hb.p); this.holder.quaternion.copy(this._hb.q); }
     this.holder.updateMatrixWorld(true);
     const wR = R.root.getWorldPosition(V3()), qR = R.root.getWorldQuaternion(new THREE.Quaternion());
     const wL = L.root.getWorldPosition(V3()), qL = L.root.getWorldQuaternion(new THREE.Quaternion());
-    this.solve('R', wR, qR, V3(0.55, -1, 0.25).normalize());
-    this.solve('L', wL, qL, V3(-0.55, -1, 0.25).normalize());
+    this.solve('R', wR, qR, poleR.normalize());
+    this.solve('L', wL, qL, poleL.normalize());
     this.curl('R', poseR, trig); this.curl('L', poseL, null);
     return true;
   },
@@ -9250,8 +9270,9 @@ Game.dropMag = function (w) {
   const sr0 = Weapon.prototype.startReload;
   Weapon.prototype.startReload = function (G) {
     sr0.call(this, G); const a = this.act; if (!a || a.type !== 'reload' || a.kind !== 'mag') return;
-    const seat = a.ev.find((x) => Math.abs(x.u - 0.78) < 1e-3); if (seat) { const f = seat.f; seat.f = () => { f(); const K = G.kick; K.vy += 0.9; K.vrx += 2.4; K.vz += 0.35; if (settings.vibrate && navigator.vibrate) navigator.vibrate(12); }; }
-    const rel = a.ev.find((x) => Math.abs(x.u - 0.9) < 1e-3); if (rel) { const f2 = rel.f; rel.f = () => { f2(); const K = G.kick; K.vz -= 0.7; K.vrx += 1.3; }; }
+    const byName = (n, u) => a.ev.find((x) => x.name === n) || (a.rl ? null : a.ev.find((x) => Math.abs(x.u - u) < 1e-3)); // repères nommés (fiche de rechargement, hands.js)
+    const seat = byName('magIn', 0.78); if (seat) { const f = seat.f; seat.f = () => { f(); const K = G.kick; K.vy += 0.9; K.vrx += 2.4; K.vz += 0.35; if (settings.vibrate && navigator.vibrate) navigator.vibrate(12); }; }
+    const rel = byName('boltRelease', 0.9); if (rel) { const f2 = rel.f; rel.f = () => { f2(); const K = G.kick; K.vz -= 0.7; K.vrx += 1.3; }; }
   };
 })();
 
@@ -12121,6 +12142,470 @@ RangeWorld.prototype.realGround = function () { Sol.setup(this); };
 })();
 
 /* ============================================================
+   RECHARGEMENT HUMAIN (v26) : une fiche de phases par famille d'armes
+   Durées : [min, typique, max] de research_notes/Rechargement humain par arme/specs_rechargement.json
+   (durées par phase « [à confirmer] » dans la fiche : seuls les totaux sont sourcés). Chaque rechargement tire
+   un facteur global de ±8 % et ±6 % par phase, bornés par [min, max]. Les reglages visuels (angles de l'arme,
+   amplitude des arcs) sont des réglages de jeu, notés dans docs/avancement-rechargement-impl.md.
+   Trajets : points de passage reliés par une Catmull-Rom centripète, parcourue en secousse minimale
+   (10τ³−15τ⁴+6τ⁵, Flash et Hogan 1985) ; sous-mouvement correctif à l'entrée du puits (Meyer 1988).
+   Le chargeur neuf est le double exact de celui de l'arme, tenu par une prise calculée sur sa forme :
+   il garde l'orientation du puits pendant tout le trajet visible.
+   ============================================================ */
+POSES.lgrab = { f: [0.22, 0.95, 1.05, 1.0], th: [0.55, 0.45, 0.3], sp: 0.45 };   // index allongé le long de l'avant, paume au dos
+POSES.lpalm = { f: [0.12, 0.16, 0.2, 0.26], th: [0.12, 0.1, 0.05], sp: 0.45 };   // paume à plat : claque sous le talon
+POSES.lpinch = { f: [0.75, 0.85, 1.4, 1.35], th: [0.6, 0.5, 0.35], sp: 0.5 };   // cartouche pincée pouce / index / majeur
+POSES.rpinch = POSES.lpinch;
+POSES.lrake = { f: [0.6, 0.75, 0.85, 0.85], th: [0.35, 0.25, 0.15], sp: 0.5 };   // main qui accroche un levier
+const RL = (() => {
+  const mj = (t) => { t = clamp(t, 0, 1); return t * t * t * (10 + t * (6 * t - 15)); };
+  const rr = (a, b) => a + Math.random() * (b - a);
+  const X = V3(1, 0, 0), Y = V3(0, 1, 0), Z = V3(0, 0, 1);
+  const Q = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
+  const qAx = (ax, a) => new THREE.Quaternion().setFromAxisAngle(ax, a);
+  // seuils lus par son.js (S.watch) : les repères nommés (seat, front, rear) en sont déduits
+  const THR = { front: 0.08, rear: 0.95, seat: -0.003 };
+  const SP = {
+    pistol: { reco: [0.05, 0.1, 0.25], bring: [0.15, 0.25, 0.5], eject: [0.05, 0.08, 0.15], pouchGo: [0.25, 0.32, 0.5], grab: [0.1, 0.15, 0.3], well: [0.35, 0.45, 0.65], insert: [0.08, 0.12, 0.2], release: [0.08, 0.12, 0.4], back: [0.2, 0.25, 0.4] },
+    ar: { eject: [0.05, 0.1, 0.4], pouchGo: [0.25, 0.32, 0.5], grab: [0.1, 0.15, 0.3], well: [0.25, 0.32, 0.5], insert: [0.1, 0.15, 0.25], release: [0.08, 0.1, 0.2], back: [0.15, 0.2, 0.35] },
+    ak: { eject: [0.05, 0.1, 0.4], pouchGo: [0.25, 0.32, 0.5], grab: [0.1, 0.15, 0.3], well: [0.25, 0.32, 0.5], rock: [0.15, 0.25, 0.4], charge: [0.2, 0.3, 0.45], back: [0.15, 0.2, 0.35] },
+    mp5: { lever: [0.3, 0.4, 0.6], eject: [0.15, 0.3, 0.5], pouch: [0.35, 0.47, 0.7], insert: [0.35, 0.45, 0.7], slap: [0.2, 0.3, 0.4], back: [0.15, 0.2, 0.35] },
+    ob: { eject: [0.25, 0.3, 0.75], pull: [0.15, 0.25, 0.3], pouch: [0.35, 0.47, 0.7], insert: [0.25, 0.35, 0.5], back: [0.15, 0.2, 0.35] },
+    m14: { strip: [0.3, 0.4, 0.6], pouch: [0.35, 0.47, 0.7], rock: [0.25, 0.35, 0.6], charge: [0.2, 0.3, 0.45], back: [0.15, 0.25, 0.35] },
+    bolt: { open: [0.25, 0.35, 0.5], round: [0.3, 0.4, 0.6], place: [0.2, 0.3, 0.45], close: [0.2, 0.3, 0.45] },
+    tube: { tilt: [0.2, 0.3, 0.5], shell: [0.4, 0.62, 3.0], pumpBack: [0.2, 0.3, 0.45], close: [0.15, 0.2, 0.3] },
+    rev: { open: [0.2, 0.3, 0.5], eject: [0.2, 0.3, 0.8], down: [0.15, 0.2, 0.3], loader: [0.25, 0.32, 0.5], align: [0.3, 0.4, 0.6], twist: [0.08, 0.12, 0.2], close: [0.15, 0.2, 0.3], back: [0.2, 0.25, 0.4] },
+    brk: { open: [0.2, 0.3, 0.45], eject: [0.2, 0.3, 0.5], grab: [0.3, 0.4, 0.6], load: [0.25, 0.4, 0.6], close: [0.15, 0.2, 0.3], back: [0.15, 0.2, 0.3] },
+    clip: { pouch: [0.25, 0.35, 0.5], engage: [0.3, 0.4, 0.6], push: [0.3, 0.5, 0.7], strip: [0.15, 0.2, 0.3], release: [0.15, 0.2, 0.3], back: [0.15, 0.25, 0.35] },
+  };
+  SP.boltMag = SP.ar;
+  const FAM = { g17: 'pistol', g34: 'pistol', m1911: 'pistol', deagle: 'pistol', tec9: 'tec9', mp5: 'mp5', uzi: 'ob', mac10: 'ob', m4a1: 'ar', hk416: 'ar', ak47: 'ak', ak47poly: 'ak', rpk: 'ak', akdraco: 'ak', saiga12: 'ak', m14: 'm14', m14dmr: 'm14' };
+  const famOf = (w) => {
+    const sp = w.spec;
+    if (sp.breakOpen) return 'brk'; if (sp.clip) return 'clip'; if (sp.action === 'revolver') return 'rev';
+    if (sp.tube || (sp.action === 'bolt' && !w.parts[sp.magPart])) return 'tube';
+    if (sp.action === 'bolt') return 'boltMag';
+    return FAM[sp.id] || (sp.openBolt ? 'ob' : sp.cat === 'Pistolet' ? 'pistol' : /AK|Kalach/i.test(sp.name || '') ? 'ak' : 'ar');
+  };
+  /* ---------- courbes ---------- */
+  const EZ = { lin: (t) => t, io: Ease.io, out: Ease.out, in: Ease.in, mj };
+  // pièces mécaniques : clés [{u, v, e}], e = loi du segment qui arrive à la clé
+  const curve = (K, u) => {
+    if (!K || !K.length) return 0; if (u <= K[0].u) return K[0].v;
+    for (let i = 1; i < K.length; i++) { const b = K[i]; if (u < b.u) { const a = K[i - 1], t = (u - a.u) / Math.max(1e-6, b.u - a.u); return a.v + (b.v - a.v) * EZ[b.e || 'mj'](t); } }
+    return K[K.length - 1].v;
+  };
+  // arme et tête : Hermite monotone (pas d'arrêt aux clés intermédiaires, pas de dépassement parasite)
+  const spline = (K, u, f) => {
+    const n = K.length; if (!n) return 0; const v = (i) => K[i][f] || 0;
+    if (u <= K[0].u) return v(0); if (u >= K[n - 1].u) return v(n - 1);
+    let i = 0; while (u >= K[i + 1].u) i++;
+    const h = K[i + 1].u - K[i].u, t = (u - K[i].u) / h, d = (j) => (v(j + 1) - v(j)) / Math.max(1e-6, K[j + 1].u - K[j].u);
+    const tan = (j) => { if (j <= 0 || j >= n - 1) return 0; const a = d(j - 1), b = d(j); return a * b <= 0 ? 0 : 2 / (1 / a + 1 / b); };
+    const m0 = tan(i) * h, m1 = tan(i + 1) * h, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * v(i) + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * v(i + 1) + (t3 - t2) * m1;
+  };
+  const cr = (P0, P1, P2, P3, t) => { // Catmull-Rom centripète (Barry et Goldman)
+    const k = (a, b) => Math.max(1e-4, Math.sqrt(a.distanceTo(b)));
+    const t1 = k(P0, P1), t2 = t1 + k(P1, P2), t3 = t2 + k(P2, P3), tt = t1 + (t2 - t1) * t;
+    const L = (A, B, ta, tb) => A.clone().multiplyScalar((tb - tt) / (tb - ta)).add(B.clone().multiplyScalar((tt - ta) / (tb - ta)));
+    const A1 = L(P0, P1, 0, t1), A2 = L(P1, P2, t1, t2), A3 = L(P2, P3, t2, t3);
+    return L(L(A1, A2, 0, t2), L(A2, A3, t1, t3), t1, t2);
+  };
+  /* ---------- géométrie de l'arme (repère de l'arme, chargeur au repos) ---------- */
+  const geo = (G, w) => {
+    if (w._rlg) return w._rlg;
+    const sp = w.spec, H = sp.hands; G.vmGun.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(G.vmGun.matrixWorld).invert(), tmp = new THREE.Matrix4(), v = V3();
+    const pts = (g) => { const out = []; if (!g) return out; g.updateMatrixWorld(true); g.traverse((o) => { if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return; const pa = o.geometry.attributes.position; tmp.multiplyMatrices(inv, o.matrixWorld); const st = Math.max(1, Math.floor(pa.count / 1500)); for (let i = 0; i < pa.count; i += st) out.push(v.set(pa.getX(i), pa.getY(i), pa.getZ(i)).applyMatrix4(tmp).clone()); }); return out; };
+    const boxOf = (P) => { if (!P.length) return null; const b = new THREE.Box3(); P.forEach((p) => b.expandByPoint(p)); return b; };
+    const part = sp.magPart && w.parts[sp.magPart] && !sp.tube ? w.parts[sp.magPart] : null;
+    const mp = part ? pts(part.g) : [];
+    let mb = boxOf(mp);
+    const lr = H.lreload ? H.lreload.p : [-0.02, -0.16, 0];
+    if (!mb || mb.getSize(V3()).y < 0.02) mb = new THREE.Box3(V3(lr[0] + 0.005, lr[1] + 0.02, lr[2] - 0.02), V3(lr[0] + 0.035, lr[1] + 0.12, lr[2] + 0.02));
+    const c = mb.getCenter(V3()), h = mb.max.y - mb.min.y;
+    // axe du bas du chargeur (droit ou courbé) : centres de deux tranches
+    const slice = (y0, y1) => { const s = mp.filter((p) => p.y >= y0 && p.y <= y1); if (!s.length) return { c: V3(c.x, (y0 + y1) / 2, c.z), zb: mb.max.z, zf: mb.min.z }; const b = boxOf(s); return { c: b.getCenter(V3()), zb: b.max.z, zf: b.min.z }; };
+    const bot = slice(mb.min.y, mb.min.y + 0.22 * h), mid = slice(mb.min.y + 0.4 * h, mb.min.y + 0.62 * h), top = slice(mb.max.y - 0.2 * h, mb.max.y);
+    const ax = mid.c.clone().sub(bot.c); ax.x = 0; if (ax.lengthSq() < 1e-8) ax.set(0, 1, 0); ax.normalize();
+    const th = Math.atan2(ax.y, -ax.z);
+    // prise « paume au dos, index le long de l'avant » : talon de la paume derrière le bas du chargeur, doigts dans l'axe
+    const heel = V3(c.x + 0.004, bot.c.y + 0.004, bot.zb + 0.013);
+    const HOLD = new THREE.Matrix4().compose(heel, qAx(X, th).multiply(qAx(Z, -0.35)), V3(1, 1, 1));
+    // claque : paume à plat sous le talon, doigts vers l'avant
+    const SLAP = new THREE.Matrix4().compose(V3(c.x + 0.003, mb.min.y - 0.012, bot.c.z + 0.035), qAx(Z, Math.PI).multiply(qAx(X, 0.12)), V3(1, 1, 1));
+    const Mp = part ? new THREE.Matrix4().multiplyMatrices(inv, part.g.matrixWorld) : new THREE.Matrix4();
+    let pvP = null; if (part && part.g.parent) { const pw = G.vmGun.localToWorld(V3(c.x, mb.max.y, top.zf)); pvP = part.g.parent.worldToLocal(pw.clone()); }
+    // levier d'armement, culasse, barillet
+    const chId = (w.parts.chandle && 'chandle') || sp.chargeHandle || sp.mover, chB = chId && w.parts[chId] ? boxOf(pts(w.parts[chId].g)) : null;
+    const cylB = w.cylInner ? boxOf(pts(w.cylInner)) : null;
+    let cylRear = null; if (cylB && w.cylG) { const cc = cylB.getCenter(V3()); cylRear = w.cylG.worldToLocal(G.vmGun.localToWorld(V3(cc.x, cc.y, cylB.max.z))); }
+    w._rlg = { mb, c, h, th, top, bot, HOLD, SLAP, HOLDi: HOLD.clone().invert(), SLAPi: SLAP.clone().invert(), Mp, pv: V3(c.x, mb.max.y, top.zf), pvP, K: V3(c.x, mb.max.y, c.z), chB, cylB, cylRear,
+      btnP: V3(mb.min.x - 0.004, mb.max.y - 0.006, mb.min.z - 0.006), btnAR: V3(mb.max.x + 0.006, mb.max.y + 0.004, mb.min.z + 0.004),
+      paddle: V3(c.x, mb.max.y - 0.012, top.zb + 0.007), catchP: V3(mb.min.x - 0.006, mb.max.y + 0.012, top.zb + 0.004), stopP: V3(mb.min.x - 0.004, mb.max.y + 0.004, mb.min.z - 0.008) };
+    return w._rlg;
+  };
+  /* ---------- ancres (résolues à chaque image, repère de la caméra de l'arme) ---------- */
+  const qPouch = { L: qAx(Y, Math.PI / 2).multiply(qAx(X, -Math.PI / 2)), R: qAx(Y, -Math.PI / 2).multiply(qAx(X, -Math.PI / 2)) };
+  // poche de ceinture : repère du corps, ≈ [-0.12, -0.55, -0.12] m de l'œil (fiche, [à confirmer]) ; côté droit en miroir
+  const POUCH = { L: [-0.12, -0.55, -0.12], R: [0.13, -0.53, -0.1] };
+  const M4 = () => new THREE.Matrix4();
+  function res(a, C) {
+    const G = C.G, w = C.w, g = C.geo, mw = G.vmGun.matrixWorld;
+    const fromM = (M) => { const p = V3(), q = new THREE.Quaternion(), s = V3(); M.decompose(p, q, s); return { pos: p, q }; };
+    switch (a.k) {
+      case 'grip': return { pos: C.LG.pos.clone(), q: C.LG.q.clone() };
+      case 'g': return C.anc(a);
+      case 'rg': { const r = C.H.r; return C.anc({ p: [r.p[0] + (a.off ? a.off[0] : 0), r.p[1] + (a.off ? a.off[1] : 0), r.p[2] + (a.off ? a.off[2] : 0)], r: [r.r[0] + (a.rot ? a.rot[0] : 0), r.r[1] + (a.rot ? a.rot[1] : 0), r.r[2] + (a.rot ? a.rot[2] : 0)] }); }
+      case 'well': { // chargeur tenu, décalé sous le puits (dy), incliné autour de l'ergot avant (tilt)
+        // même composition que le chargeur de l'arme (pose) : translation après la bascule autour de l'ergot avant
+        const off = M4(); if (a.tilt) { const pv = g.pv; off.makeTranslation(-pv.x, -pv.y, -pv.z).premultiply(M4().makeRotationX(a.tilt)).premultiply(M4().makeTranslation(pv.x, pv.y, pv.z)); }
+        off.premultiply(M4().makeTranslation(a.dx || 0, -(a.dy || 0), a.dz || 0));
+        return fromM(M4().multiplyMatrices(mw, off).multiply(a.rel === 'slap' ? g.SLAP : g.HOLD));
+      }
+      case 'magB': { // la main suit le chargeur de l'arme (enfoncé, basculé)
+        const mg = w.magG; let D = M4();
+        if (mg) { mg.updateMatrixWorld(true); D = M4().copy(mw).invert().multiply(mg.matrixWorld).multiply(M4().copy(g.Mp).invert()); }
+        const off = M4().makeTranslation(0, -(a.dy || 0), a.dz || 0);
+        return fromM(M4().multiplyMatrices(mw, D).multiply(off).multiply(a.rel === 'slap' ? g.SLAP : g.HOLD));
+      }
+      case 'body': { const p = V3().fromArray(POUCH[a.side || 'L']); if (a.dy) p.y += a.dy; if (a.dx) p.x += a.dx; return { pos: p.applyQuaternion(C.qh), q: C.qh.clone().multiply(a.q || qPouch[a.side || 'L']) }; }
+      case 'bodyGun': { // poche, main déjà orientée comme sur le chargeur (pour qu'il remonte droit)
+        const p = V3().fromArray(POUCH[a.side || 'L']); if (a.dy) p.y += a.dy; if (a.dz) p.z += a.dz; const q = C.gq.clone().multiply(new THREE.Quaternion().setFromRotationMatrix(g.HOLD));
+        return { pos: p.applyQuaternion(C.qh), q };
+      }
+      case 'fore': { const r = { pos: C.LG.pos.clone(), q: C.LG.q.clone() }; if (w.moverG) r.pos.add(V3(0, 0, w.moverG.position.z).applyQuaternion(C.gq)); return r; }
+      case 'fn': return a.f(C);
+    }
+    return { pos: V3(), q: new THREE.Quaternion() };
+  }
+  // une piste de main : nœuds {u, a, pose, v (passage), fx ('sub' | 'os'), err, open, arc, arcDir}
+  function track(N, u, C) {
+    const n = N.length; if (!n) return null;
+    const at = (i) => { const r = res(N[i].a, C); r.pose = N[i].pose; r.rt = N[i].rt; return r; };
+    if (u <= N[0].u) return at(0); if (u >= N[n - 1].u) return at(n - 1);
+    let b = 1; while (b < n - 1 && (N[b].u <= u || N[b].v)) b++;
+    let a = b - 1; while (a > 0 && N[a].v) a--;
+    const ch = N.slice(a, b + 1), P = ch.map((x) => res(x.a, C)), B = N[b];
+    const tau = clamp((u - N[a].u) / Math.max(1e-6, B.u - N[a].u), 0, 1);
+    let s, eK = 0;
+    if (B.fx === 'sub') { s = tau < 0.75 ? 0.92 * mj(tau / 0.75) : 0.92 + 0.08 * mj((tau - 0.75) / 0.25); eK = tau < 0.75 ? mj(tau / 0.75) : 1 - mj((tau - 0.75) / 0.25); }
+    else if (B.fx === 'os') { const os = B.os || 0.05; s = tau < 0.8 ? (1 + os) * mj(tau / 0.8) : 1 + os - os * mj((tau - 0.8) / 0.2); }
+    else s = mj(tau);
+    // abscisse curviligne : la secousse minimale porte sur la longueur de toute la chaîne (vitesse régulière, aucun tronçon pressé)
+    const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.max(1e-4, P[i].pos.distanceTo(P[i - 1].pos)));
+    const tot = cum[cum.length - 1], sd = s * tot;
+    let k = 0; while (k < ch.length - 2 && sd >= cum[k + 1]) k++;
+    const l = clamp((sd - cum[k]) / Math.max(1e-6, cum[k + 1] - cum[k]), -0.2, 1.25);
+    const pm = (j) => (j < 0 ? P[0].pos.clone().multiplyScalar(2).sub(P[1].pos) : j >= P.length ? P[P.length - 1].pos.clone().multiplyScalar(2).sub(P[P.length - 2].pos) : P[j].pos);
+    const pos = cr(pm(k - 1), pm(k), pm(k + 1), pm(k + 2), l);
+    if (ch.length === 2 && B.arc !== 0) { // arc naturel : 10 à 20 % du trajet ([à confirmer], corps-humain.md §1)
+      const d = P[1].pos.clone().sub(P[0].pos), len = d.length();
+      if (len > 0.015) { const dir = V3().fromArray(B.arcDir || [-0.35, -0.75, 0.35]); dir.sub(d.clone().multiplyScalar(dir.dot(d) / (len * len))); if (dir.lengthSq() > 1e-8) { dir.normalize(); const sc = clamp(s, 0, 1); pos.addScaledVector(dir, (B.arc != null ? B.arc : 0.14) * len * 4 * sc * (1 - sc)); } }
+    }
+    if (eK && B.err) pos.add(V3().fromArray(B.err).applyQuaternion(C.gq).multiplyScalar(eK));
+    const q = P[k].q.clone().slerp(P[Math.min(k + 1, P.length - 1)].q, clamp(l, 0, 1));
+    const from = ch[0].pose, to = B.pose || from;
+    let pose = from && to ? mixPose(from, to, smooth(0.5, 0.95, tau)) : (to || from);
+    if (B.open && pose) { const ap = tau < 0.65 ? mj(tau / 0.65) : 1 - mj((tau - 0.65) / 0.35); pose = mixPose(pose, 'open', ap * B.open); }
+    return { pos, q, pose, rt: B.rt != null ? B.rt : ch[0].rt };
+  }
+  /* ---------- fiches par famille ---------- */
+  const GRIP = { k: 'grip' };
+  function build(G, w, fam) {
+    const sp = w.spec, H = sp.hands, g = geo(G, w);
+    const gf = rr(0.92, 1.08) * (sp.id === 'deagle' ? rr(1.05, 1.15) : 1), T = SP[fam === 'tec9' ? 'pistol' : fam] || SP.ar;
+    const d = (k) => clamp(T[k][1] * gf * rr(0.94, 1.06), T[k][0], T[k][2]);
+    const P = { fam, L: [], R: [], gun: [], head: [], ev: [], mk: {}, mv: null, mag: null, rock: null, rot: null, aims: [], carry: 'L', wMax: 1, wz: [0, -0.12, -0.32], ph: rr(0, 6) };
+    const L = (t, a, pose, o) => P.L.push(Object.assign({ t, a, pose }, o || {}));
+    const R = (t, a, pose, o) => P.R.push(Object.assign({ t, a, pose }, o || {}));
+    const E = (t, name, f) => P.ev.push({ t, name, f });
+    const aim = (t0, t1, b, p) => P.aims.push({ t0, t1, b, p });
+    const hp = (fam === 'pistol' || fam === 'tec9' || fam === 'rev' ? rr(0.26, 0.4) : rr(0.2, 0.32)); // tête baissée 15 à 25° (« calme », Hickok45) [à confirmer]
+    const lp = H.l.pose, rp = H.r.pose, empty = w.slideLock || !w.chamber, m0 = w.slideLock ? 1 : 0;
+    // rechargement avec rétention (fiche : « retention », synthèse n° 10) : chambre pleine et chargeur entamé → la main gauche le récupère et le range, rien au sol
+    const retain = !empty && w.ammo > 0; P.retain = retain;
+    const err = () => { const big = Math.random() < 0.1; const a = big ? 0.004 : rr(0.0005, 0.001); return [rr(-1, 1) * a, 0, rr(-1, 1) * a * 0.6]; }; // 1 ajustement sur 10 ([à confirmer])
+    const via = { k: 'g', p: [H.l.p[0] - 0.08, H.l.p[1] - 0.15, H.l.p[2] + 0.1], r: H.l.r };            // fiche : prise d'appui + (-0.08, -0.15, 0.1)
+    const relRack = (C) => G.rackAnchor(w, sp, C.anc);
+    const releaseCurve = (tRel, mStart) => { P.mv = [{ t: 0, v: m0 }, { t: tRel, v: mStart }, { t: tRel + 0.06, v: 0, e: 'out' }]; }; // culasse lâchée : ressort, ≈ 0,06 s [à confirmer]
+    const magEv = (tOut, tGrab, tIn, tPouch) => {
+      E(tOut, 'magOut', () => { SFX.magOut(); w.magHidden = true; if (retain) { w.carry = true; w.carryKind = 'mag'; } else G.dropMag(w); });
+      if (retain) E(tPouch, 'stow', () => { w.carry = false; }); // chargeur entamé rangé dans une poche (hors champ)
+      E(tPouch, 'pouch', () => { const a = w.act; if (a && !a._sonPouch && SFX.fol) SFX.fol('pouch', 0.42); });
+      E(tGrab, 'grab', () => { w.carry = true; w.carryKind = 'mag'; SFX.click(0.35, 1400, 0.03); });
+      E(tIn, 'magIn', () => { w.carry = false; w.magHidden = false; SFX.magIn(); w.ammo = w.cap; });
+    };
+    const relEv = (t) => E(t, 'boltRelease', () => { SFX.boltFwd(); w.slideLock = false; w.cycT = 0.04; if (w.ammo > 0) { w.ammo--; w.chamber = true; } });
+    const head = (t1, tIn, t2, end, back) => { P.head = [{ t: 0, p: 0 }, { t: t1, p: hp }, { t: tIn - 0.2, p: hp * 1.02 }, { t: tIn - 0.165, p: hp + 0.06 }, { t: t2, p: hp + 0.05 }, { t: end - back * 0.35, p: hp * 0.35 }, { t: end, p: 0 }]; }; // saccade ≈ 2,2·A+21 ms vers le puits, 0,1 à 0,3 s avant
+    let end = 1;
+    if (fam === 'pistol' || fam === 'tec9') {
+      const reco = d('reco'), bring = d('bring'), ej = d('eject'), go = d('pouchGo'), gr = d('grab'), wl = d('well'), ins = d('insert'), back = d('back');
+      const tec = fam === 'tec9', E2 = 0.03;
+      const tE0 = reco + bring * 0.55, tOut = tE0 + ej + (retain ? 0.12 : 0), tL0 = tec ? reco : reco + bring * 0.3; // rétention : la main gauche doit d'abord atteindre le chargeur (0,12 s [à confirmer])
+      if (tec) { L(0, GRIP, lp); L(reco + bring * 0.5, { k: 'magB' }, 'lgrab', { open: 0.6 }); L(tOut, { k: 'well', dy: 0.03 }, 'lgrab'); }
+      else if (retain) { L(0, GRIP, lp); L(tOut - 0.01, { k: 'magB' }, 'lgrab', { open: 0.5 }); L(tOut + 0.1, { k: 'well', dy: 0.06 }, 'lgrab'); }
+      else { L(0, GRIP, lp); L(tL0, GRIP, lp); }
+      const t0P = tec ? tOut : retain ? tOut + 0.1 : tL0, tP = Math.max(t0P + go, tOut + 0.04), tG = tP + gr, tIn = tG + wl, tSl0 = tIn + ins * 0.45, tSeat = tSl0 + ins * 0.35, tSlap = tIn + ins;
+      L(t0P + go * 0.45, via, 'open', { v: 1 }); L(tP, { k: 'bodyGun' }, 'lgrab', { open: 0.9 }); L(tG, { k: 'bodyGun', dy: 0.07, dz: -0.05 }, 'lgrab');
+      L(tG + wl * 0.55, { k: 'well', dy: 0.1, dx: -0.03, dz: 0.03 }, 'lgrab', { v: 1 }); L(tIn, { k: 'magB' }, 'lgrab', { fx: 'sub', err: err() });
+      L(tSl0, { k: 'magB', dy: 0.035, rel: 'slap' }, 'lpalm', { arc: 0.3, arcDir: [-0.6, -0.5, 0.5] }); L(tSeat, { k: 'magB', rel: 'slap' }, 'lpalm'); L(tSlap, { k: 'magB', rel: 'slap', dy: 0.01 }, 'lpalm', { fx: 'os' });
+      P.mag = tec ? [{ t: 0, v: 0 }, { t: reco + bring * 0.5, v: 0 }, { t: tOut, v: -0.03 }, { t: tOut + 0.001, v: -E2, e: 'lin' }, { t: tSl0, v: -E2 }, { t: tSeat, v: 0, e: 'in' }] : [{ t: 0, v: 0 }, { t: tOut, v: 0 }, { t: tOut + 0.001, v: -E2, e: 'lin' }, { t: tSl0, v: -E2 }, { t: tSeat, v: 0, e: 'in' }];
+      magEv(tOut, tP + gr * 0.5, tIn, tP);
+      R(0, { k: 'rg' }, rp, { rt: 0 }); R(reco, { k: 'rg' }, rp, { rt: 0 });
+      if (!tec) { R(tE0, { k: 'rg', off: [0.002, 0.006, -0.008], rot: [0, 0, -0.12] }, 'rthumb', { rt: 0 }); R(tOut, { k: 'rg', off: [0.002, 0.006, -0.008], rot: [0, 0, -0.12] }, 'rpush', { rt: 0 }); R(tOut + 0.12, { k: 'rg' }, rp, { rt: 0 }); aim(tE0 - 0.06, tOut + 0.05, 'DEF-thumb.01.R', g.btnP); }
+      let tR = tSlap;
+      if (empty) {
+        const rel = d('release'), miss = !w.slideLock || tec || Math.random() < 0.04; // pouce qui rate l'arrêtoir : 1 sur 25 [à confirmer] ; sans arrêtoir, on tire la culasse
+        if (!miss) { const tRel = tSeat + rel * 0.75; R(tSeat, { k: 'rg' }, rp, { rt: 0 }); R(tRel - 0.03, { k: 'rg', off: [0, 0.01, -0.012] }, 'rthumb', { rt: 0 }); R(tRel, { k: 'rg', off: [0, 0.008, -0.012] }, 'rpush', { rt: 0 }); R(tRel + 0.12, { k: 'rg' }, rp, { rt: 0 }); aim(tSeat, tRel + 0.06, 'DEF-thumb.01.R', g.stopP); releaseCurve(tRel, 1); relEv(tRel); tR = tRel + 0.08; }
+        else { const ta = tSlap + rel * 1.2, tb = ta + 0.14; L(ta, { k: 'fn', f: (C) => relRack(C).a }, 'lcup'); L(tb, { k: 'fn', f: (C) => relRack(C).b }, 'fist'); P.mv = [{ t: 0, v: m0 }, { t: ta, v: m0 }, { t: tb, v: 1, e: 'io' }, { t: tb + 0.06, v: 0, e: 'out' }]; relEv(tb); tR = tb + 0.04; }
+      }
+      end = tR + back; L(end, GRIP, lp);
+      R(end, { k: 'rg' }, rp, { rt: 0 });
+      // arme presque à plat dans le regard (tangage du corps ≈ -0,8 × tête), crosse inclinée vers la main gauche : roulis 17 à 23° (fiche 10 à 25°)
+      const pb = -0.8 * hp + 0.06, ro = -rr(0.3, 0.4);
+      P.gun = [{ t: 0 }, { t: reco * 0.6, roll: 0.03, pitch: -0.02 }, { t: reco + bring, w: 1, roll: ro, pitch: pb, yaw: 0.2 }, { t: tOut, w: 1, roll: ro * 1.25, pitch: pb - 0.04, yaw: 0.24 }, { t: tOut + 0.14, w: 1, roll: ro, pitch: pb, yaw: 0.2 }, { t: tIn - 0.06, w: 1, roll: ro * 1.15, pitch: pb + 0.03, yaw: 0.26 }, { t: tSlap, w: 1, roll: ro, pitch: pb, yaw: 0.2 }, { t: tR, w: 0.85, roll: ro * 0.6, pitch: pb * 0.6, yaw: 0.08 }, { t: end }];
+      P.wz = [0.0, -0.14, -0.31];
+      head(reco + bring * 1.1, tIn, tSlap + 0.05, end, back);
+    } else if (fam === 'ar' || fam === 'boltMag' || fam === 'ak' || fam === 'm14' || fam === 'mp5' || fam === 'ob') {
+      const isAK = fam === 'ak' || fam === 'm14', E2 = isAK ? 0.012 : 0.03, T0 = isAK ? 0.42 : 0;
+      P.wMax = fam === 'ob' ? 0.75 : fam === 'mp5' ? 0.55 : 0.5; P.wz = [-0.03, -0.16, -0.36]; // flanc gauche présenté au regard : bouche vers la gauche (lacet +), crosse vers la main d'appui (réglage)
+      let t = 0, tOut, tL0, tStrip0 = -1;
+      // 1) levier en arrière (MP5 à vide) puis sortie du chargeur
+      let tLever = -1;
+      if (fam === 'mp5' && empty) { const lv = d('lever'); const hA = (C) => { const b = g.chB; const p = b ? b.getCenter(V3()) : V3(-0.03, 0.05, -0.2); return C.anc({ p: [p.x - 0.03, p.y, p.z + 0.04], r: [0, 0, 1.5708] }); }; const hB = (C) => { const r = hA(C); r.pos.add(V3(0, 0, w.travel ? w.travel.z : 0.05).applyQuaternion(C.gq)); return r; }; L(0, GRIP, lp); L(lv * 0.55, { k: 'fn', f: hA }, 'lrake', { open: 0.5 }); L(lv, { k: 'fn', f: hB }, 'fist'); P.mv = [{ t: 0, v: m0 }, { t: lv * 0.55, v: m0 }, { t: lv, v: 1, e: 'io' }]; t = lv; tLever = lv; }
+      if (fam === 'ar' || fam === 'boltMag') { const ej = d('eject'); tOut = 0.06 + ej + (retain ? 0.15 : 0); tL0 = retain ? tOut + 0.1 : 0.04; R(0, { k: 'rg' }, rp, { rt: 0 }); R(0.06, { k: 'rg', off: [0, 0.008, -0.02] }, 'point', { rt: 0 }); R(tOut, { k: 'rg', off: [0.002, 0.008, -0.022] }, 'point', { rt: 0 }); R(tOut + 0.15, { k: 'rg' }, rp, { rt: 0 }); aim(0.02, tOut + 0.08, 'DEF-f_index.01.R', g.btnAR); L(0, GRIP, lp); if (retain) { L(tOut - 0.01, { k: 'magB' }, 'lgrab', { open: 0.5 }); L(tL0, { k: 'well', dy: 0.06 }, 'lgrab'); } else L(tL0, GRIP, lp); }
+      else { // la main gauche va au chargeur, pouce sur la palette (AK, M14, MP5) ou au talon de la poignée (UZI), et l'arrache
+        const ej = fam === 'm14' ? d('strip') : d('eject'), tr = fam === 'm14' ? ej * 0.4 : 0.2 * gf; // trajet appui → chargeur : 0,2 s [à confirmer]
+        const t0 = t; if (tLever < 0) L(0, GRIP, lp); L(t0 + tr, { k: 'magB' }, 'lgrab', { open: 0.5 }); tStrip0 = t0 + tr; tOut = t0 + tr + (fam === 'm14' ? ej * 0.6 : ej) + (fam === 'ob' ? d('pull') : 0);
+        L(tOut, { k: 'well', dy: 0.035, tilt: fam === 'ob' ? 0 : 0.3 }, 'lgrab'); aim(t0 + tr - 0.05, tOut, 'DEF-thumb.01.L', g.paddle); tL0 = tOut; // fin de l'arrachage = état du chargeur au moment où il est lâché
+      }
+      const go = fam === 'mp5' || fam === 'ob' || fam === 'm14' ? d('pouch') * 0.62 : d('pouchGo'), gr = fam === 'mp5' || fam === 'ob' || fam === 'm14' ? d('pouch') * 0.38 : d('grab');
+      const wl = fam === 'mp5' || fam === 'ob' ? d('insert') * 0.65 : fam === 'm14' ? d('rock') * 0.5 + 0.2 * gf : d('well');
+      const ins = fam === 'ak' ? d('rock') : fam === 'm14' ? d('rock') * 0.5 : fam === 'mp5' || fam === 'ob' ? d('insert') * 0.35 : d('insert');
+      const tP = Math.max(tL0 + go, tOut + 0.04), tG = tP + gr * (retain ? 1.6 : 1), tIn = tG + wl, tSeat = tIn + ins * (isAK ? 0.85 : 0.5), tIns = tIn + ins; // rétention : ranger puis prendre ([à confirmer])
+      L(tL0 + go * 0.45, via, 'open', { v: 1 }); L(tP, { k: 'bodyGun' }, 'lgrab', { open: 0.9 }); L(tG, { k: 'bodyGun', dy: 0.07, dz: -0.05 }, 'lgrab');
+      L(tG + wl * 0.55, { k: 'well', dy: 0.1, dx: -0.03, dz: 0.03, tilt: T0 * 0.8 }, 'lgrab', { v: 1 }); L(tIn, { k: 'magB' }, 'lgrab', { fx: 'sub', err: err() });
+      L(tSeat, { k: 'magB' }, 'lgrab');
+      if (fam === 'ar' || fam === 'boltMag') { L(tSeat + (tIns - tSeat) * 0.5, { k: 'magB', dy: 0.004 }, 'lgrab'); L(tIns, { k: 'magB' }, 'lgrab'); } // tirage de contrôle
+      else L(tIns, { k: 'magB', dy: 0.006 }, 'lgrab', { fx: 'os' });
+      const stripRock = tStrip0 >= 0 && fam !== 'ob' ? 0.3 : 0;
+      P.mag = [{ t: 0, v: 0 }, ...(tStrip0 >= 0 ? [{ t: tStrip0, v: 0 }, { t: tOut, v: -0.035 }] : [{ t: tOut, v: 0 }]), { t: tOut + 0.001, v: -E2, e: 'lin' }, { t: tIn, v: -E2 }, { t: tSeat, v: 0, e: isAK ? 'mj' : 'in' }];
+      if (isAK || stripRock) P.rock = [{ t: 0, v: 0 }, ...(tStrip0 >= 0 ? [{ t: tStrip0, v: 0 }, { t: tOut, v: stripRock }] : [{ t: tOut, v: 0 }]), { t: tOut + 0.001, v: T0, e: 'lin' }, { t: tIn, v: T0 }, { t: tSeat, v: 0, e: 'mj' }];
+      magEv(tOut, tP + gr * 0.5, tIn, tP);
+      let tR = tIns;
+      if (empty && fam !== 'ob') {
+        if (fam === 'ar' && Math.random() >= 0.04) { // paume sur l'arrêtoir de culasse (variante levier : 1 sur 25 [à confirmer])
+          const rel = d('release'), tRel = tIns + rel; const cA = (C) => C.anc({ p: [g.catchP.x - 0.028, g.catchP.y - 0.01, g.catchP.z + 0.01], r: [0, 0, 1.5708] });
+          L(tRel - 0.02, { k: 'fn', f: cA }, 'lpalm', { arc: 0.05 }); L(tRel + 0.05, { k: 'fn', f: (C) => { const r = cA(C); r.pos.add(V3(0.004, -0.004, 0).applyQuaternion(C.gq)); return r; } }, 'lpalm'); releaseCurve(tRel, 1); relEv(tRel); tR = tRel + 0.05;
+        } else if (fam === 'mp5') { // claque du levier
+          const sl = d('slap'), tRel = tIns + sl; const hB = (C) => { const b = g.chB; const p = b ? b.getCenter(V3()) : V3(-0.03, 0.05, -0.2); const r = C.anc({ p: [p.x - 0.03, p.y + 0.02, p.z + 0.04 + (w.travel ? w.travel.z : 0.05)], r: [0, 0, 1.5708] }); return r; };
+          L(tRel - 0.04, { k: 'fn', f: hB }, 'lpalm', { arc: 0.2 }); L(tRel + 0.06, { k: 'fn', f: (C) => { const r = hB(C); r.pos.add(V3(0.01, -0.02, -0.01).applyQuaternion(C.gq)); return r; } }, 'lpalm', { fx: 'os' }); releaseCurve(tRel, 1); relEv(tRel); tR = tRel + 0.06;
+        } else if (fam === 'ar' || fam === 'boltMag') { const ta = tIns + 0.25, tb = ta + 0.16; L(ta, { k: 'fn', f: (C) => relRack(C).a }, 'lcup'); L(tb, { k: 'fn', f: (C) => relRack(C).b }, 'fist'); P.mv = [{ t: 0, v: m0 }, { t: ta, v: m0 }, { t: tb, v: 1, e: 'io' }, { t: tb + 0.06, v: 0, e: 'out' }]; relEv(tb); tR = tb + 0.05; }
+        else { // AK, M14 : la main droite quitte la poignée, tire le levier et le lâche
+          const ch = d('charge'), tH = tSeat + ch * 0.6, tPull = tH + ch * 0.3;
+          const hA = (C) => { const b = g.chB; const p = b ? V3(b.max.x, (b.min.y + b.max.y) / 2, fam === 'm14' ? Math.max(b.min.z + 0.02, H.r.p[2] - 0.22) : b.max.z - 0.03) : V3(0.03, 0.03, 0); return C.anc({ p: [p.x + 0.034, p.y - 0.004, p.z + 0.05], r: [0, 0, -1.5708] }); };
+          const hB = (C) => { const r = hA(C); r.pos.add(V3(0, 0, (w.travel ? w.travel.z : 0.07) * (1 - m0 * 0.85)).applyQuaternion(C.gq)); return r; };
+          R(0, { k: 'rg' }, rp, { rt: 0 }); R(tSeat - 0.2, { k: 'rg' }, rp, { rt: 0 }); R(tH, { k: 'fn', f: hA }, 'lrake', { open: 0.5, arcDir: [0.6, 0.6, 0.3] }); R(tPull, { k: 'fn', f: hB }, 'fist'); R(tPull + 0.1, { k: 'fn', f: (C) => { const r = hB(C); r.pos.add(V3(0.03, 0.02, 0).applyQuaternion(C.gq)); return r; } }, 'open'); R(tPull + 0.1 + ch * 0.55, { k: 'rg' }, rp, { rt: 0 });
+          P.mv = [{ t: 0, v: m0 }, { t: tH, v: m0 }, { t: tPull, v: 1, e: 'io' }, { t: tPull + 0.06, v: 0, e: 'out' }]; relEv(tPull); tR = Math.max(tIns, tPull + 0.1 + ch * 0.55 - 0.15);
+        }
+      } else if (empty) relEv(tIns); // culasse ouverte (UZI, MAC-10) : aucun geste, la culasse reste armée
+      if (fam === 'boltMag' && empty) { /* verrou : la culasse reste à manœuvrer (bouton d'action), comme avant */ }
+      const back = d('back'); end = tR + back; L(end, GRIP, lp); if (P.R.length) R(end, { k: 'rg' }, rp, { rt: 0 });
+      const roll = -rr(0.35, 0.5), pitch = -0.8 * hp + (fam === 'ar' || fam === 'boltMag' ? -0.04 : 0.03); // roulis 15 à 30° (fiche AR), crosse vers la main gauche ; tangage bas 5 à 15° compté avec la tête ([à confirmer])
+      P.gun = [{ t: 0 }, { t: 0.08, roll: 0.03 }, { t: tOut, w: 1, roll: roll * 0.8, pitch, yaw: 0.18 }, { t: tIn - 0.08, w: 1, roll: roll * 1.1, pitch: pitch + 0.03, yaw: 0.24 }, { t: tSeat, w: 1, roll, pitch, yaw: 0.2 }, { t: tR, w: 0.8, roll: roll * 0.6, pitch: pitch * 0.5 }, { t: end }];
+      head(Math.min(tOut, 0.3) + 0.1, tIn, tSeat + 0.05, end, back);
+    } else if (fam === 'tube') { // Remington 870 : arme basculée, cartouches poussées dans le tube pompe FERMÉE, puis pompe actionnée si la chambre est vide
+      const need = w.cap - w.ammo, tilt = d('tilt'), port = [0, H.r.p[1] + 0.035, H.r.p[2] - 0.15]; // fenêtre de chargement sous la boîte de culasse (réglage visuel)
+      const portA = (dz, dy) => ({ k: 'g', p: [port[0] - 0.006, port[1] - 0.03 - (dy || 0), port[2] + 0.055 + (dz || 0)], r: [0.15, 0, Math.PI] });
+      P.wMax = 0.4; P.wz = [0.02, -0.17, -0.38]; L(0, GRIP, lp);
+      let t = tilt * 0.6; const shells = [];
+      for (let i = 0; i < need; i++) {
+        const per = d('shell') * rr(0.9, 1.15) * (i ? 1.15 : 1.4); // première : la main part du garde-main, plus loin [à confirmer] ; durées différentes d'une cartouche à l'autre (0,85 à 1,2 proposé, [à confirmer])
+        const tV = t + per * 0.18, tP = t + per * 0.4, tGr = tP + per * 0.15, tA = tGr + per * 0.33, tIn = tA + per * 0.12;
+        L(tV, i ? { k: 'g', p: [port[0] - 0.09, port[1] - 0.16, port[2] + 0.06], r: [0.15, 0, Math.PI] } : via, 'open', { v: 1 });
+        L(tP, { k: 'body', dy: 0.04 }, 'lpinch', { open: 0.7 }); L(tGr, { k: 'body', dy: 0.1 }, 'lpinch');
+        L(tGr + per * 0.18, { k: 'g', p: [port[0] - 0.07, port[1] - 0.14, port[2] + 0.09], r: [0.15, 0, Math.PI] }, 'lpinch', { v: 1 });
+        L(tA, portA(0.03, 0.012), 'lpinch', { fx: 'sub', err: err() }); L(tIn, portA(-0.035), 'lthumb');
+        if (i === 0) E(tP, 'pouch', () => { const a = w.act; if (a && !a._sonPouch && SFX.fol) SFX.fol('pouch', 0.42); });
+        E(tGr - per * 0.05, 'grab' + i, () => { w.carry = true; w.carryKind = 'shell'; });
+        P.ev.push({ t: tIn, name: 'shellIn', i, au: tA, f: () => { w.carry = false; w.ammo++; SFX.shellIn(); } });
+        shells.push(tIn); t = tIn;
+      }
+      const ret = d('pumpBack'); let tEnd = t + ret; L(tEnd, { k: 'fore' }, lp);
+      if (!w.chamber && sp.action === 'pump') { const pb = d('pumpBack'), cl = d('close'), t1 = tEnd + pb, t2 = t1 + cl; P.mv = [{ t: 0, v: 0 }, { t: tEnd, v: 0 }, { t: t1, v: 1, e: 'io' }, { t: t2, v: 0, e: 'io' }]; L(t2, { k: 'fore' }, lp); tEnd = t2; }
+      E(tEnd, 'close', () => { if (!w.chamber && w.ammo > 0) { SFX.boltFwd(); w.ammo--; w.chamber = true; w.needCycle = false; } });
+      end = tEnd + 0.15;
+      P.gun = [{ t: 0 }, { t: tilt, w: 1, roll: -0.75, pitch: -0.8 * hp + 0.1, yaw: 0.15 }, { t: Math.max(tilt, t - 0.1), w: 1, roll: -0.8, pitch: -0.8 * hp + 0.12, yaw: 0.18 }, { t: t + ret * 0.8, w: 0.5, roll: -0.2, pitch: 0.05 }, { t: end }];
+      P.head = [{ t: 0, p: 0 }, { t: tilt, p: hp }, { t: t, p: hp }, { t: end, p: 0 }];
+    } else if (fam === 'rev') { // Colt Python, variante « main d'appui » : le revolver reste dans la main droite, la gauche fait tout (bluesheepdog)
+      const op = d('open'), ej = d('eject'), dn = d('down'), ld = d('loader'), al = d('align'), tw = d('twist'), cl = d('close'), back = d('back');
+      const cy = (o) => (C) => { // point du barillet (repère du barillet basculé)
+        const r = C.geo.cylRear ? C.geo.cylRear.clone() : V3(-0.02, 0, 0); const cg = C.w.cylG; const b = C.geo.cylB;
+        const len = b ? b.max.z - b.min.z : 0.04; const p = r.clone().add(V3(o[0], o[1], o[2] - (o[3] ? len : 0)));
+        const pos = cg ? cg.localToWorld(p) : C.G.vmGun.localToWorld(p); const q = (cg ? cg.getWorldQuaternion(new THREE.Quaternion()) : C.gq.clone()).multiply(Q(o[4] || 0, o[5] || 0, o[6] || 0));
+        return { pos, q };
+      };
+      const tO = op * 0.7, tE0 = op + ej * 0.55, tE = op + ej, tD = tE + dn, tP = tD + ld, tA = tP + al, tR = tA + tw, tC = tR + cl;
+      L(0, GRIP, lp); L(op * 0.6, { k: 'fn', f: cy([0.03, -0.012, -0.012, 1, 0, 0, Math.PI / 2]) }, 'lthumb', { open: 0.4 }); L(tO + 0.05, { k: 'fn', f: cy([0.012, -0.02, -0.01, 1, 0, 0, Math.PI / 2]) }, 'lpush');
+      L(tE0, { k: 'fn', f: cy([0.0, -0.01, -0.06, 1, 0, 0, Math.PI]) }, 'lpalm'); L(tE, { k: 'fn', f: cy([0.0, -0.005, -0.03, 1, 0, 0, Math.PI]) }, 'lpalm', { fx: 'os' });
+      L(tE + dn * 0.5, via, 'open', { v: 1 }); L(tP - ld * 0.3, { k: 'body' }, 'lgrab', { open: 0.8 }); L(tP, { k: 'body', dy: 0.08 }, 'lgrab');
+      // main derrière le chargeur rapide, doigts vers la bouche (axe du barillet) ; le chargeur est tenu dans cet axe (RL.carry)
+      L(tP + al * 0.5, { k: 'fn', f: cy([-0.02, 0.01, 0.13, 0]) }, 'lgrab', { v: 1 }); L(tA, { k: 'fn', f: cy([-0.012, 0.004, 0.066, 0]) }, 'lgrab', { fx: 'sub', err: err() });
+      L(tR, { k: 'fn', f: cy([-0.012, 0.004, 0.062, 0, 0, 0, 0.5]) }, 'lgrab'); L(tR + cl * 0.5, { k: 'fn', f: cy([0.03, -0.012, -0.012, 1, 0, 0, Math.PI / 2]) }, 'open'); L(tC, { k: 'fn', f: cy([0.012, -0.02, -0.01, 1, 0, 0, Math.PI / 2]) }, 'lpush');
+      end = tC + back; L(end, GRIP, lp);
+      R(0, { k: 'rg' }, rp, { rt: 0 }); R(op * 0.4, { k: 'rg', off: [0, 0.004, 0.004] }, 'rthumb', { rt: 0 }); R(tO, { k: 'rg', off: [0, 0.004, 0.006] }, 'rpush', { rt: 0 }); R(tO + 0.15, { k: 'rg' }, rp, { rt: 0 }); R(end, { k: 'rg' }, rp, { rt: 0 });
+      E(tO, 'cylOpen', () => { w.cylTarget = 1; SFX.cylinder(true); SFX.scrape(0.12, 0.2); });
+      E(tE, 'eject', () => { G.revolverEject(w); w.ammo = 0; SFX.clack(0.7); });
+      E(tP - ld * 0.3, 'pouch', () => { const a = w.act; if (a && !a._sonPouch && SFX.fol) SFX.fol('pouch', 0.42); });
+      E(tP - ld * 0.15, 'grab', () => { w.carry = true; w.carryKind = 'speed'; SFX.click(0.4, 1300, 0.03); });
+      E(tA + tw * 0.5, 'rounds', () => { w.ammo = w.cap; SFX.magIn(); });
+      E(tR, 'loaderOff', () => { w.carry = false; G.dropSpeedloader && G.dropSpeedloader(w); });
+      E(tR + cl * 0.6, 'cylClose', () => { w.cylTarget = 0; SFX.cylinder(false); });
+      P.mk.align0 = tP + al * 0.5; P.mk.align1 = tR;
+      P.wMax = 1; P.wz = [0.0, -0.14, -0.4];
+      P.gun = [{ t: 0 }, { t: op, w: 1, roll: 0.25, pitch: 0.2, yaw: -0.08 }, { t: tE0, w: 1, roll: 0.15, pitch: 0.6, yaw: -0.05 }, { t: tE + 0.03, w: 1, roll: 0.15, pitch: 0.55 }, { t: tD, w: 1, roll: 0.25, pitch: 0.1, yaw: -0.08 }, { t: tP, w: 1, roll: 0.35, pitch: -0.25 - 0.8 * hp, yaw: 0.15 }, { t: tR, w: 1, roll: 0.35, pitch: -0.22 - 0.8 * hp, yaw: 0.15 }, { t: tC, w: 1, roll: 0.2, pitch: 0.1 }, { t: end }]; // canon en haut pour éjecter, en bas pour charger (angles : réglages, [à confirmer])
+      P.head = [{ t: 0, p: 0 }, { t: op, p: hp }, { t: tD, p: hp + 0.08 }, { t: tA - 0.2, p: hp + 0.1 }, { t: tA - 0.17, p: hp + 0.15 }, { t: tC, p: hp }, { t: end, p: 0 }];
+    } else if (fam === 'brk') { // juxtaposé : pouce sur la clé, main gauche qui casse l'arme, main droite qui charge deux cartouches
+      const B = sp.breakOpen, op = d('open'), ej = d('eject'), gr = d('grab'), ld = d('load'), cl = d('close'), back = d('back');
+      const spent = w.cap - w.ammo, ang = () => (w._brk && w._brk.inner.length ? w._brk.inner[0].rotation.x : 0);
+      const rot = (p) => { const a = ang(), hy = B.hinge[0], hz = B.hinge[1], y = p[1] - hy, z = p[2] - hz, c = Math.cos(a), s2 = Math.sin(a); return [p[0], hy + y * c - z * s2, hz + y * s2 + z * c]; };
+      const fore = (C) => { const r = C.anc({ p: rot(H.l.p), r: H.l.r }); r.q = C.gq.clone().multiply(qAx(X, ang())).multiply(Q(H.l.r[0], H.l.r[1], H.l.r[2])); return r; };
+      const ch = (i, back2, up) => (C) => { const bx = B.bores[i], a = ang(), p = rot([bx, 0.0, 0.015]), o = V3(0.012, 0.008 + (up || 0), 0.06 + (back2 || 0)).applyAxisAngle(X, a); const pos = C.G.vmGun.localToWorld(V3(p[0] + o.x, p[1] + o.y, p[2] + o.z)); return { pos, q: C.gq.clone().multiply(qAx(X, a)).multiply(Q(-0.15, 0, -0.25)) }; };
+      const tO0 = op * 0.3, tO = op, tEj = op + ej * 0.3, tR0 = op + ej * 0.4, tP = tR0 + gr * 0.88, tG = tP + gr * 0.2, tS1 = tG + ld * 0.8 + 0.06, tS2 = tS1 + ld * 0.35, tC = tS2 + cl, tC0 = tS2 + 0.04; // trajet ceinture → chambre : 80 % de « chargement » (répartition [à confirmer])
+      P.carry = 'R';
+      L(0, GRIP, lp); L(tO0, { k: 'fn', f: fore }, lp); L(tO, { k: 'fn', f: fore }, lp); L(tC, { k: 'fn', f: fore }, lp); L(tC + back, GRIP, lp);
+      R(0, { k: 'rg' }, rp, { rt: 0 }); R(0.04, { k: 'rg', off: [0, 0.012, 0.004] }, 'rthumb', { rt: 0 }); R(tO0, { k: 'rg', off: [0, 0.014, 0.006] }, 'rpush', { rt: 0 }); R(tR0, { k: 'rg' }, rp, { rt: 0 });
+      R(tR0 + gr * 0.35, { k: 'g', p: [H.r.p[0] + 0.1, H.r.p[1] - 0.16, H.r.p[2] + 0.06], r: H.r.r }, 'open', { v: 1 }); R(tP, { k: 'body', side: 'R' }, 'rpinch', { open: 0.7, arcDir: [0.5, -0.7, 0.3] }); R(tG, { k: 'body', side: 'R', dy: 0.08 }, 'rpinch');
+      R(tG + ld * 0.45, { k: 'fn', f: ch(0, 0.08, -0.06) }, 'rpinch', { v: 1 }); R(tS1 - 0.06, { k: 'fn', f: ch(0, 0.03) }, 'rpinch', { fx: 'sub', err: err() }); R(tS1, { k: 'fn', f: ch(0, -0.02) }, 'rpinch');
+      R(tS2 - 0.06, { k: 'fn', f: ch(1, 0.03) }, 'rpinch'); R(tS2, { k: 'fn', f: ch(1, -0.02) }, 'rthumb'); R(tC, { k: 'rg' }, rp, { rt: 0 }); R(tC + back, { k: 'rg' }, rp, { rt: 0 });
+      if (B.lever && w.parts[B.lever]) { const lb = new THREE.Box3().setFromObject(w.parts[B.lever].g), lc = G.vmGun.worldToLocal(lb.getCenter(V3())); aim(0, tO0 + 0.05, 'DEF-thumb.01.R', lc); }
+      P.brk = [{ t: 0, v: 0 }, { t: tO0, v: 0 }, { t: tO, v: 1, e: 'io' }, { t: tC0, v: 1 }, { t: tC, v: 0, e: 'in' }];
+      P.lever = [{ t: 0, v: 0 }, { t: 0.03, v: 0 }, { t: tO0, v: 1, e: 'io' }, { t: tC, v: 1 }, { t: tC + 0.04, v: 0, e: 'lin' }];
+      E(0.04 + tO0 * 0.4, 'brkPress', () => SFX.click(0.55, 1500, 0.04));
+      E(tO, 'brkOpen', () => { SFX.clack(0.8); SFX.scrape(0.12, 0.3); });
+      E(tEj, 'shellOut', () => { if (typeof NewArms !== 'undefined') NewArms.ejectShells(G, w, spent); });
+      E(tP, 'pouch', () => { const a = w.act; if (a && !a._sonPouch && SFX.fol) SFX.fol('pouch', 0.42); });
+      E(tP + gr * 0.1, 'grab', () => { w.carry = true; w.carryKind = 'shell'; if (G.carryObj) G.carryObj.children.forEach((c) => (c.visible = true)); });
+      E(tS1, 'shell1', () => { SFX.shellIn(); if (G.carryObj && G.carryObj.children[0]) G.carryObj.children[0].visible = false; });
+      E(tS2, 'shell2', () => { SFX.shellIn(); w.carry = false; w.ammo = w.cap; HUD.ammo(w); });
+      E(tC, 'brkClose', () => SFX.clack(1));
+      end = tC + back; P.wMax = 0.75; P.wz = [-0.04, -0.26, -0.44]; // arme descendue devant la poitrine pour charger par la culasse : le bras droit vient d'en bas (réglage)
+      P.gun = [{ t: 0 }, { t: tO, w: 1, roll: 0.2, pitch: -0.05, yaw: -0.06 }, { t: tEj + 0.1, w: 1, roll: 0.15, pitch: 0.22, yaw: -0.05 }, { t: tG, w: 1, roll: 0.2, pitch: -0.12, yaw: -0.1 }, { t: tS2, w: 1, roll: 0.22, pitch: -0.1, yaw: -0.1 }, { t: tC, w: 0.7, roll: 0.1, pitch: 0.05 }, { t: end }];
+      P.head = [{ t: 0, p: 0 }, { t: tO, p: hp }, { t: tS1 - 0.2, p: hp + 0.03 }, { t: tS1 - 0.17, p: hp + 0.08 }, { t: tS2, p: hp + 0.06 }, { t: end, p: 0 }];
+    } else if (fam === 'clip') { // SKS : main droite qui va chercher la lame, l'engage dans le guide, pouce qui pousse les cartouches
+      const open = w.slideLock, CA = sp.clipAt || [0, 0.058, 0.086], pu = d('pouch'), en = d('engage'), ps = d('push'), sr = d('strip'), rl2 = d('release'), back = d('back');
+      const hA = (C) => { const b = g.chB; const p2 = b ? V3(b.max.x, (b.min.y + b.max.y) / 2, b.max.z - 0.02) : V3(0.03, 0.03, 0.1); return C.anc({ p: [p2.x + 0.034, p2.y - 0.004, p2.z + 0.05], r: [0, 0, -1.5708] }); };
+            const ENG = { p: [CA[0] + 0.004, CA[1] + 0.045, CA[2] + 0.075], r: [-0.55, 0, -0.2] }; // main au-dessus et en arrière du guide, doigts vers l'avant et le bas
+      P.carry = 'R'; P.carryRel = { hand: M4().compose(V3().fromArray(ENG.p), Q(ENG.r[0], ENG.r[1], ENG.r[2]), V3(1, 1, 1)).invert(), obj: M4().makeTranslation(CA[0], CA[1], CA[2]) };
+      let t = 0; R(0, { k: 'rg' }, rp, { rt: 0 });
+      if (!open) { const c2 = SP.ak.charge, chg = clamp(c2[1] * gf * rr(0.94, 1.06), c2[0], c2[2]); R(chg * 0.5, { k: 'fn', f: hA }, 'lrake', { open: 0.5, arcDir: [0.6, 0.6, 0.3] }); R(chg, { k: 'fn', f: (C) => { const r = hA(C); r.pos.add(V3(0, 0, w.travel ? w.travel.z : 0.07).applyQuaternion(C.gq)); return r; } }, 'fist'); P.mv = [{ t: 0, v: 0 }, { t: chg * 0.5, v: 0 }, { t: chg, v: 1, e: 'io' }]; E(chg, 'boltBack', () => { SFX.boltBack(); if (w.chamber) { w.chamber = false; G.ejectLiveRound && G.ejectLiveRound(w); HUD.ammo(w); } }); t = chg; }
+      else P.mv = [{ t: 0, v: 1 }];
+      const tP = t + pu * (open ? 1.1 : 1.45), tE = tP + en, tPu = tE + ps, tS = tPu + sr, tRel = tS + rl2; // depuis le levier : trajet plus long [à confirmer]
+      R(t + pu * 0.4, { k: 'g', p: [H.r.p[0] + 0.1, H.r.p[1] - 0.16, H.r.p[2] + 0.06], r: H.r.r }, 'open', { v: 1 }); R(tP, { k: 'body', side: 'R' }, 'rpinch', { open: 0.7 }); R(tP + 0.06, { k: 'body', side: 'R', dy: 0.08 }, 'rpinch');
+      R(tP + en * 0.55, { k: 'g', p: [ENG.p[0] + 0.06, ENG.p[1] - 0.02, ENG.p[2] + 0.1], r: ENG.r }, 'rpinch', { v: 1 }); R(tE - en * 0.12, { k: 'g', p: [ENG.p[0], ENG.p[1] + 0.03, ENG.p[2]], r: ENG.r }, 'rpinch', { fx: 'sub', err: err() }); R(tE, { k: 'g', p: ENG.p, r: ENG.r }, 'rpinch');
+      R(tE + ps * 0.2, { k: 'g', p: [ENG.p[0], ENG.p[1] + 0.01, ENG.p[2] - 0.035], r: [-0.9, 0, -0.2] }, 'rthumb'); R(tPu, { k: 'g', p: [ENG.p[0], ENG.p[1] - 0.04, ENG.p[2] - 0.035], r: [-0.9, 0, -0.2] }, 'rpush');
+      R(tS - sr * 0.5, { k: 'g', p: ENG.p, r: ENG.r }, 'rpinch'); R(tS, { k: 'g', p: [ENG.p[0] + 0.06, ENG.p[1] + 0.07, ENG.p[2] + 0.03], r: ENG.r }, 'open');
+      R(tRel - rl2 * 0.4, { k: 'fn', f: (C) => { const r = hA(C); r.pos.add(V3(0, 0, w.travel ? w.travel.z : 0.07).applyQuaternion(C.gq)); return r; } }, 'lrake'); R(tRel, { k: 'fn', f: (C) => { const r = hA(C); r.pos.add(V3(0.01, 0, (w.travel ? w.travel.z : 0.07) * 1.05).applyQuaternion(C.gq)); return r; } }, 'open');
+      aim(tE, tPu, 'DEF-thumb.01.R', V3(CA[0], CA[1] + 0.03, CA[2] - 0.02));
+      P.mv.push({ t: tRel, v: 1 }, { t: tRel + 0.06, v: 0, e: 'out' });
+      E(tP, 'pouch', () => { const a = w.act; if (a && !a._sonPouch && SFX.fol) SFX.fol('pouch', 0.42); });
+      E(tP + 0.03, 'grab', () => { w.carry = true; w.carryKind = 'clip'; SFX.click(0.35, 1500, 0.03); });
+      E(tE, 'engage', () => { SFX.scrape(0.1, 0.3); });
+      E(tE + ps * 0.6, 'shellIn', () => SFX.shellIn());
+      E(tPu, 'rounds', () => { SFX.shellIn(); w.ammo = w.cap; HUD.ammo(w); });
+      E(tS, 'clipOff', () => { w.carry = false; SFX.click(0.3, 900, 0.03); });
+      E(tRel, 'boltRelease', () => { SFX.boltFwd(); w.slideLock = false; w.cycT = 1; if (!w.chamber && w.ammo > 0) { w.ammo--; w.chamber = true; } HUD.ammo(w); });
+      P.mk.push0 = tE + ps * 0.2; P.mk.push1 = tPu;
+      end = tRel + back; R(end, { k: 'rg' }, rp, { rt: 0 }); L(0, GRIP, lp); L(end, GRIP, lp);
+      P.wMax = 0.75; P.wz = [-0.03, -0.25, -0.43]; // arme descendue devant la poitrine pour charger par le dessus (réglage)
+      P.gun = [{ t: 0 }, { t: Math.min(0.3, t + 0.2), w: 1, roll: -0.3, pitch: 0.05, yaw: 0.06 }, { t: tE, w: 1, roll: -0.35, pitch: 0.08, yaw: 0.08 }, { t: tS, w: 1, roll: -0.3, pitch: 0.06, yaw: 0.06 }, { t: tRel, w: 0.7, roll: -0.15 }, { t: end }]; // roulis vers la droite : guide et fenêtre visibles pour la main droite (réglage)
+      P.head = [{ t: 0, p: 0 }, { t: tP, p: hp }, { t: tE - 0.2, p: hp }, { t: tE - 0.17, p: hp + 0.06 }, { t: tS, p: hp + 0.04 }, { t: end, p: 0 }];
+    } else end = 1;
+    return finish(P, end);
+  }
+  function finish(P, T) {
+    const nu = (x) => { x.u = clamp(x.t / T, 0, 1); return x; };
+    ['L', 'R', 'gun', 'head', 'ev', 'aims'].forEach((k) => P[k].forEach(nu));
+    P.aims.forEach((a) => { a.u0 = clamp(a.t0 / T, 0, 1); a.u1 = clamp(a.t1 / T, 0, 1); });
+    ['mv', 'mag', 'rock', 'rot', 'brk', 'lever'].forEach((k) => { if (P[k]) P[k].forEach(nu); });
+    ['L', 'R', 'gun', 'head'].forEach((k) => P[k].sort((a, b) => a.u - b.u));
+    P.T = T;
+    // repères nommés pour le son : instants où les pièces visibles franchissent les seuils de son.js
+    const first = (K, pred, from = 0) => { if (!K) return null; let prev = curve(K, from); for (let u = from + 0.0005; u <= 1; u += 0.0005) { const v = curve(K, u); if (pred(v, prev)) return u; prev = v; } return null; };
+    P.ev.forEach((e) => { P.mk[e.name] = e.u; });
+    if (P.mag) { const uIn = P.mk.magIn || 0; P.mk.seat = first(P.mag, (v, p) => p < THR.seat && v >= THR.seat, uIn); }
+    if (P.mv) { P.mk.rear = first(P.mv, (v, p) => p < THR.rear && v >= THR.rear); const ul = first(P.mv, (v, p) => p > 0.98 && v <= 0.98); P.mk.front = first(P.mv, (v, p) => p > THR.front && v <= THR.front, ul != null ? ul - 0.0005 : 0); }
+    return P;
+  }
+  /* ---------- action de rechargement ---------- */
+  function make(w, G, kind) {
+    const fam = famOf(w), P = build(G, w, fam);
+    const ev = P.ev.map((e) => ({ u: e.u, name: e.name, f: e.f }));
+    return { type: 'reload', kind, t: 0, dur: P.T, ev, empty: w.slideLock || !w.chamber, rl: P, mk: P.mk };
+  }
+  /* ---------- pièces (appelé par Weapon.applyPose, avant que son.js lise l'image) ---------- */
+  function pose(w, u, m) {
+    const P = w.act.rl; if (!P) return m;
+    if (P.mv) m = curve(P.mv, u); else if (P.fam === 'tube') m = 0;
+    const g = w._rlg;
+    if (w.magG && P.mag) {
+      const y = curve(P.mag, u), a = P.rock ? curve(P.rock, u) : 0; w.magIns = y;
+      w.magG.rotation.x = a; w.magG.position.set(0, y, 0);
+      if (a && g && g.pvP) { const pv = g.pvP, c = Math.cos(a), s = Math.sin(a); w.magG.position.y += pv.y - (pv.y * c - pv.z * s); w.magG.position.z += pv.z - (pv.y * s + pv.z * c); }
+    }
+    if (w.boltG && P.rot) w.boltG.rotation.z = curve(P.rot, u);
+    return m;
+  }
+  /* ---------- arme, tête, buste (Game.updateViewmodel, après l'inertie) ---------- */
+  function gun(G, w, act) {
+    const P = act.rl, u = act.t / act.dur, gv = (f) => spline(P.gun, u, f);
+    const hp = spline(P.head, u, 'p'), hy = spline(P.head, u, 'y');
+    const qh = qAx(X, hp).multiply(qAx(Y, -hy)); P.qh = qh; P.hp = hp;
+    G.cam.quaternion.multiply(qAx(Y, hy).multiply(qAx(X, -hp))); G.cam.updateMatrixWorld();
+    const g = G.vmGun, qa = g.quaternion.clone(), qw = qa.clone().multiply(Q(gv('pitch'), gv('yaw'), gv('roll')));
+    const K = (w._rlg || geo(G, w)).K, pw = V3().fromArray(P.wz).sub(K.clone().applyQuaternion(qw));
+    const pb = g.position.clone().lerp(pw, gv('w') * P.wMax);
+    const t = act.t, tr = 0.0006 * Math.sin(t * 59.7 + 1.3) + 0.0004 * Math.sin(t * 71.3 + P.ph), br = 0.0018 * Math.sin(t * 1.57 + P.ph); // tremblement ≈ 9,5 Hz, respiration : réglages de jeu
+    qw.multiply(Q(br + tr, tr * 0.7, tr * 0.5));
+    g.position.copy(pb.applyQuaternion(qh)); g.quaternion.copy(qh.clone().multiply(qw));
+  }
+  /* ---------- mains ---------- */
+  function hands(G, w, act, LG, anchor, R) {
+    const P = act.rl, u = act.t / act.dur, gq = G.vmGun.getWorldQuaternion(new THREE.Quaternion());
+    const C = { G, w, H: w.spec.hands, geo: w._rlg || geo(G, w), LG, qh: P.qh || new THREE.Quaternion(), gq, anc: (cfg) => anchor(cfg) };
+    const out = { L: track(P.L, u, C) };
+    if (P.R.length) {
+      const r = track(P.R, u, C);
+      if (r) { R.root.position.copy(G.vmGun.worldToLocal(r.pos.clone())); R.root.quaternion.copy(gq.clone().invert().multiply(r.q)); out.R = r; }
+    }
+    // doigts qui visent (pouce sur l'arrêtoir, index sur le bouton)
+    const aims = [];
+    P.aims.forEach((a) => { const k = smooth(a.u0, a.u0 + 0.05, u) * (1 - smooth(a.u1 - 0.05, a.u1, u)); if (k > 0.01) aims.push({ b: a.b, t: G.vmGun.localToWorld(a.p.clone()), k }); });
+    out.aims = aims;
+    // buste et épaules (fparms.js) : tête, torsion vers la main qui descend à la ceinture
+    FPArms.rl = { qh: C.qh };
+    return out;
+  }
+  // chargeur porté : double exact du chargeur de l'arme, fixé à la main par la prise calculée
+  function carry(G, w, obj, Lh, R) {
+    const g = w._rlg || geo(G, w);
+    if (w.carryKind === 'mag') {
+      const M = M4().compose(Lh.root.position, Lh.root.quaternion, V3(1, 1, 1)).multiply(g.HOLDi).multiply(g.Mp);
+      M.decompose(obj.position, obj.quaternion, obj.scale); return true;
+    }
+    const P = w.act && w.act.rl;
+    if (P && P.carryRel && P.carry === 'R') { R.root.updateMatrixWorld(true); const M = M4().copy(R.root.matrixWorld).multiply(P.carryRel.hand).multiply(P.carryRel.obj); M.decompose(obj.position, obj.quaternion, obj.scale); return true; }
+    if (P && P.carry === 'R' && w.carryKind === 'shell') { R.root.updateMatrixWorld(true); R.root.matrixWorld.decompose(obj.position, obj.quaternion, obj.scale); obj.translateZ(-0.05); obj.translateY(-0.014); return true; }
+    if (w.carryKind === 'speed') { obj.position.copy(Lh.root.position); obj.quaternion.copy(Lh.root.quaternion); obj.translateZ(-0.05); obj.quaternion.multiply(qAx(X, Math.PI / 2)); return true; } // balles vers les doigts, bouton vers la paume
+    if (w.carryKind === 'shell') { obj.position.copy(Lh.root.position); obj.quaternion.copy(Lh.root.quaternion); obj.translateZ(-0.05); obj.translateY(-0.012); return true; }
+    return false;
+  }
+  return { make, pose, gun, hands, carry, famOf, geo, curve, spline, mj, SP, track };
+})();
+
+/* ============================================================
    V21 : accessoires de la famille AK montés comme sur une vraie AK
    (pas de rail d'origine : montage latéral, rail sur le tube de gaz, garde-main à rails,
    bouche filetée 14x1 à gauche, chargeurs AK). Uniquement des enveloppes autour du code existant.
@@ -14672,9 +15157,9 @@ SEL.hk416 = { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 0.785 
   Weapon.prototype.applyPose = function (dt, G) {
     ap.call(this, dt, G);
     const B = this.spec.breakOpen; if (!B || !this._brk) return;
-    const a = this.act, u = a && a.type === 'reload' && a.kind === 'break' ? a.t / a.dur : -1, open = u < 0 ? 0 : curve(u);
+    const a = this.act, u = a && a.type === 'reload' && a.kind === 'break' ? a.t / a.dur : -1, rl = u >= 0 && a.rl, open = u < 0 ? 0 : rl ? RL.curve(rl.brk, u) : curve(u); // fiche de gestes (hands.js)
     this._brk.inner.forEach((g) => (g.rotation.x = B.ang * open));
-    if (this._brk.lever) this._brk.lever.rotation.y = 0.5 * (u < 0 ? 0 : u < 0.04 ? 0 : u < 0.1 ? Ease.io((u - 0.04) / 0.06) : u < 0.86 ? 1 : u < 0.9 ? 1 - (u - 0.86) / 0.04 : 0);
+    if (this._brk.lever) this._brk.lever.rotation.y = 0.5 * (u < 0 ? 0 : rl ? RL.curve(rl.lever, u) : u < 0.04 ? 0 : u < 0.1 ? Ease.io((u - 0.04) / 0.06) : u < 0.86 ? 1 : u < 0.9 ? 1 - (u - 0.86) / 0.04 : 0);
   };
   const ml = Weapon.prototype.muzzleLocal;
   Weapon.prototype.muzzleLocal = function () { const v = ml.call(this), B = this.spec.breakOpen; if (B && B.bores) v.x = this.ammo % 2 === 1 ? B.bores[0] : B.bores[1]; return v; };
@@ -14684,17 +15169,9 @@ SEL.hk416 = { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 0.785 
     const B = this.spec.breakOpen; if (!B) return sr.apply(this, arguments);
     if (this.act) return;
     if (this.ammo >= this.cap) { G.toast('Les deux canons sont chargés'); return; }
-    if (SFX.fol) setTimeout(() => SFX.fol('pouch', 0.42), 1300);
-    const spent = this.cap - this.ammo;
-    this.act = { type: 'reload', kind: 'break', t: 0, dur: 3.1, ev: [
-      { u: 0.05, f: () => SFX.click(0.55, 1500, 0.04) },
-      { u: 0.16, f: () => { SFX.clack(0.8); SFX.scrape(0.12, 0.3); } },
-      { u: 0.27, f: () => { NewArms.ejectShells(G, this, spent); } },
-      { u: 0.5, f: () => { this.carry = true; this.carryKind = 'shell'; } },
-      { u: 0.66, f: () => SFX.shellIn() },
-      { u: 0.74, f: () => { SFX.shellIn(); this.carry = false; this.ammo = this.cap; HUD.ammo(this); } },
-      { u: 0.86, f: () => SFX.clack(1) },
-    ] };
+    // gestes : pouce sur la clé, main gauche qui casse, main droite qui va chercher deux cartouches (hands.js, famille « brk »)
+    // événements nommés : brkPress, brkOpen, shellOut, pouch, grab, shell1, shell2, brkClose
+    this.act = RL.make(this, G, 'break');
     this.act.ev.forEach((e) => (e.done = false));
     G.onReloadStart && G.onReloadStart(this);
   };
@@ -14732,17 +15209,9 @@ SEL.hk416 = { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 0.785 
     if (!this.spec.clip) return sr.apply(this, arguments);
     if (this.act) return;
     if (this.ammo >= this.cap) { G.toast('Le magasin est plein'); return; }
-    if (SFX.fol) setTimeout(() => SFX.fol('pouch', 0.42), 1400);
-    const open = this.slideLock;
-    this.act = { type: 'reload', kind: 'clip', t: 0, dur: 3.2, open, ev: [
-      // culasse tirée : la cartouche chambrée est éjectée (elle n'irait pas dans le magasin)
-      { u: 0.07, f: () => { if (open) return; SFX.boltBack(); if (this.chamber) { this.chamber = false; G.ejectLiveRound && G.ejectLiveRound(this); HUD.ammo(this); } } },
-      { u: 0.6, f: () => { this.carry = true; this.carryKind = 'clip'; SFX.click(0.35, 1500, 0.03); } },
-      { u: 0.7, f: () => { SFX.scrape(0.1, 0.3); SFX.shellIn(); } },
-      { u: 0.76, f: () => { SFX.shellIn(); this.ammo = this.cap; HUD.ammo(this); } },
-      { u: 0.83, f: () => { this.carry = false; SFX.click(0.3, 900, 0.03); } },
-      { u: 0.89, f: () => { SFX.boltFwd(); this.slideLock = false; this.cycT = 1; if (!this.chamber && this.ammo > 0) { this.ammo--; this.chamber = true; } HUD.ammo(this); } },
-    ] };
+    // main droite : levier tiré (sauf culasse déjà ouverte), lame prise à la ceinture, engagée dans le guide, pouce qui pousse les cartouches,
+    // lame retirée, culasse relâchée (hands.js, famille « clip ») ; événements : boltBack, pouch, grab, engage, shellIn, rounds, clipOff, boltRelease
+    this.act = RL.make(this, G, 'clip'); this.act.open = !!this.slideLock;
     this.act.ev.forEach((e) => (e.done = false));
     G.onReloadStart && G.onReloadStart(this);
   };
@@ -14750,7 +15219,7 @@ SEL.hk416 = { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 0.785 
   const ap = Weapon.prototype.applyPose;
   Weapon.prototype.applyPose = function (dt, G) {
     ap.call(this, dt, G);
-    const a = this.act; if (!this.spec.clip || !a || a.kind !== 'clip' || !this.moverG) return;
+    const a = this.act; if (!this.spec.clip || !a || a.kind !== 'clip' || !this.moverG || a.rl) return; // avec la fiche, la culasse suit RL.pose
     const u = a.t / a.dur, m = u < 0.07 ? (a.open ? 1 : Ease.io(u / 0.07)) : u < 0.89 ? 1 : u < 0.93 ? 1 - Ease.in((u - 0.89) / 0.04) : 0;
     this.moverG.position.copy(this.travel).multiplyScalar(m); this.followG.forEach((g) => g.position.copy(this.travel).multiplyScalar(m));
   };
@@ -14770,8 +15239,9 @@ SEL.hk416 = { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 0.785 
   const uv = Game.updateViewmodel;
   Game.updateViewmodel = function (dt, w) {
     const r = uv.apply(this, arguments);
-    if (w && w.spec.clip && w.carry && w.act && w.act.kind === 'clip' && this.carryObj) {
-      const u = w.act.t / w.act.dur, C = w.spec.clipAt || [0, 0.06, 0.08], down = u < 0.66 ? 0 : Math.min(1, (u - 0.66) / 0.1);
+    const mk = w && w.act && w.act.rl ? w.act.rl.mk : null, uu = w && w.act ? w.act.t / w.act.dur : 0;
+    if (w && w.spec.clip && w.carry && w.act && w.act.kind === 'clip' && this.carryObj && (!mk || (uu >= mk.engage && uu < mk.clipOff))) { // avec la fiche : posée dans le guide entre l'engagement et le retrait, sinon dans la main
+      const u = uu, C = w.spec.clipAt || [0, 0.06, 0.08], down = mk ? clamp((u - mk.push0) / Math.max(1e-3, mk.push1 - mk.push0), 0, 1) : u < 0.66 ? 0 : Math.min(1, (u - 0.66) / 0.1);
       this.vmGun.updateMatrixWorld(true);
       this.carryObj.position.copy(this.vmGun.localToWorld(V3(C[0], C[1], C[2])));
       this.vmGun.getWorldQuaternion(this.carryObj.quaternion);
