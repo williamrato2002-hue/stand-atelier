@@ -9226,7 +9226,7 @@ Game.dropMag = function (w) {
   W.ray.set(wrap.position, V3(0, -1, 0)); W.ray.far = 3;
   const hit = W.ray.intersectObjects(W.colliders, false).find((h) => h.object.visible !== false && !(h.object.material && h.object.material.visible === false) && !h.object.userData.owner);
   const v = V3(rnd(-0.15, 0.15), 0, rnd(-0.1, 0.15)).applyQuaternion(this.cam.quaternion); v.y = -0.5;
-  (W.floorMags = W.floorMags || []).push({ m: wrap, v, av: V3(rnd(-6, 6), rnd(-3, 3), rnd(-6, 6)), floorY: hit ? hit.point.y : 0, hy: sz.y / 2, hx: Math.min(sz.x, sz.z) / 2, rest: false, b: 0 });
+  (W.floorMags = W.floorMags || []).push({ m: wrap, v, av: V3(rnd(-6, 6), rnd(-3, 3), rnd(-6, 6)), floorY: hit ? hit.point.y : 0, surf: (hit && hit.object.userData && hit.object.userData.surface) || 'concrete', hy: sz.y / 2, hx: Math.min(sz.x, sz.z) / 2, rest: false, b: 0 });
   if (W.floorMags.length > 14) { const o = W.floorMags.shift(); W.scene.remove(o.m); }
 };
 (() => {
@@ -9239,8 +9239,8 @@ Game.dropMag = function (w) {
       d.m.rotation.x += d.av.x * sdt; d.m.rotation.y += d.av.y * sdt; d.m.rotation.z += d.av.z * sdt;
       if (d.m.position.y - d.hy * 0.6 <= d.floorY) {
         const sp = Math.abs(d.v.y), dist = d.m.position.distanceTo(this.player.pos), pan = this.pan(d.m.position);
-        if (sp > 1.1 && d.b < 2) { d.m.position.y = d.floorY + d.hy * 0.6; d.v.y = sp * 0.26; d.v.x *= 0.45; d.v.z *= 0.45; d.av.multiplyScalar(0.4); d.b++; SFX.impact('metal', dist * 1.6, pan); SFX.thud(0.1, 280); }
-        else { d.rest = true; d.m.quaternion.setFromEuler(new THREE.Euler(0, rnd(0, TAU), (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2, 'YXZ')); d.m.position.y = d.floorY + d.hx; SFX.thud(0.07, 320); }
+        if (sp > 1.1 && d.b < 2) { d.m.position.y = d.floorY + d.hy * 0.6; d.v.y = sp * 0.26; d.v.x *= 0.45; d.v.z *= 0.45; d.av.multiplyScalar(0.4); d.b++; SFX.magLand(d.surf, dist, pan, d.b === 1 ? 1 : 0.55); }
+        else { d.rest = true; d.m.quaternion.setFromEuler(new THREE.Euler(0, rnd(0, TAU), (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2, 'YXZ')); d.m.position.y = d.floorY + d.hx; SFX.magLand(d.surf, dist, pan, 0.3); }
       }
     }
   };
@@ -10233,6 +10233,31 @@ RangeWorld.prototype.realGround = function () {
   const a0 = RangeWorld.prototype.applyRealTex;
   RangeWorld.prototype.applyRealTex = function () { a0.call(this); try { this.realGround(); } catch (e) { console.warn('sol', e); } };
 })();
+
+/* ---------- chargeur qui tombe : claquement sec selon le sol, jamais une cloche ----------
+   Avant : SFX.impact('metal') = résonance longue de métal libre, qui sonnait comme une cloche. Un chargeur est une boîte mince,
+   cabossée de cartouches, qui rebondit : un claquement très bref (2 à 4 ms de transitoire, corps éteint en moins de 40 ms),
+   des cartouches qui cliquettent, un coup sourd. Sur la terre ou l'herbe : seulement le coup sourd, sans claquement.
+   S : outils audio de test (OfflineAudioContext) ; en jeu, ceux du moteur. */
+SFX.magLand = (surface = 'concrete', dist = 2, pan = 0, k = 1, S) => {
+  S = S || (SFX.tools && SFX.tools()); if (!S || !S.ctx) return;
+  const { ctx, noise, envG, route, stopAt } = S, t = ctx.currentTime;
+  const hard = /concrete|metal|steel|slab|tile/.test(surface), wood = /wood|plank|bench/.test(surface);
+  const air = clamp(1 - dist / 45, 0.2, 1), vol = 0.36 * k / (1 + dist / 5), nodes = [];   // niveau visé : environ 20 dB sous un coup de feu, comme les douilles
+  const burst = (f, q, dur, peak, delay = 0) => { const n = noise(), bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * (0.6 + 0.4 * air); bp.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; envG(g, t + delay, 0.0008, dur, peak * vol); n.connect(bp); bp.connect(g); route(g, 1, 0.5, pan); nodes.push(n); };
+  const ping = (f, dur, peak, delay = 0) => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f * rnd(0.97, 1.03); const g = ctx.createGain(); g.gain.value = 0; envG(g, t + delay, 0.0006, dur, peak * vol); o.connect(g); route(g, 1, 0.4, pan); o.start(t + delay); o.stop(t + delay + dur + 0.05); };
+  const thump = (f, dur, peak) => { const n = noise(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f; const g = ctx.createGain(); envG(g, t, 0.002, dur, peak * vol); n.connect(lp); lp.connect(g); route(g, 1, 0.4, pan); nodes.push(n); };
+  if (hard) {
+    burst(3200, 1.1, 0.012, 1.0); burst(1500, 0.9, 0.03, 0.6, 0.003);
+    ping(1850, 0.022, 0.2, 0.001); ping(2950, 0.016, 0.12, 0.002);       // coque de chargeur : deux sons très brefs, aucune résonance qui dure
+    thump(300, 0.07, 0.8);
+    if (k > 0.5) for (let i = 0; i < 3; i++) burst(4200, 2.2, 0.006, 0.28, 0.02 + i * rnd(0.02, 0.05)); // cartouches qui cliquettent
+  } else if (wood) {
+    burst(1300, 0.9, 0.025, 0.9); ping(1050, 0.03, 0.12, 0.001); thump(220, 0.09, 0.9);
+    if (k > 0.5) for (let i = 0; i < 2; i++) burst(3200, 2.0, 0.006, 0.18, 0.025 + i * rnd(0.03, 0.06));
+  } else { thump(240, 0.1, 0.9); burst(900, 0.8, 0.02, 0.25); }
+  stopAt(nodes, t + 0.3);
+};
 
 'use strict';
 /* V20 : sensations de présence. Paramètres artistiques, pas un modèle de mesure.
