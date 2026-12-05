@@ -7447,13 +7447,13 @@ const MODES = {
     id: 'paper', name: 'Cible papier', icon: '🎯', maps: ['indoor'], hint: 'Cible papier sur chariot : approche-la ou éloigne-la avec les boutons, vois tes impacts et la taille de ton groupement.',
     setup(G, W) { W.lanes[2].dist = 15; W.lanes[2].cmd('stop'); W.lanes[2].setTarget('bullseye'); HUD.panel(W.lanes[2]); },
     onHit(G, h) { if (h.kind === 'paper') { const gs = h.target.groupSize(5, h.dist); HUD.group(gs); } },
-    tick(G) { const L = G.world.lanes[2]; HUD.objective(`Distance cible : ${L.dist.toFixed(1)} m${L.mode !== 'idle' ? ' (en mouvement)' : ''}`); },
+    tick(G) { const L = G.world.lanes[2]; HUD.objective(`Distance cible : ${L.dist.toFixed(1).replace('.', ',')} m${L.mode !== 'idle' ? ' (en mouvement)' : ''}`); },
     reset(G) { G.world.lanes[2].cmd('clear'); G.world.session.reset(); HUD.group(null); G.toast('Nouvelle cible en place'); },
   },
   moving: {
     id: 'moving', name: 'Cible mobile', icon: '⇄', maps: ['indoor'], hint: 'La cible glisse sur son rail : touche-la en mouvement. Pilote vitesse, direction et profil avec le pupitre (boutons du banc ou bouton Pupitre).',
     setup(G, W) { const L = W.lanes[2]; L.dist = 12; L.setTarget('silhouette'); L.speed = 2; L.cmd('auto'); HUD.panel(L); },
-    tick(G) { const L = G.world.lanes[2]; HUD.objective(`Distance : ${L.dist.toFixed(0)} m · vitesse ${L.speed} m/s${L.auto ? ' · AUTO' : ''}`); },
+    tick(G) { const L = G.world.lanes[2]; HUD.objective(`Distance : ${L.dist.toFixed(0)} m · vitesse ${String(L.speed).replace('.', ',')} m/s${L.auto ? ' · AUTO' : ''}`); },
     reset(G) { G.world.lanes[2].cmd('clear'); G.world.session.reset(); },
   },
   popup: {
@@ -7468,7 +7468,7 @@ const MODES = {
     tick(G, dt) {
       const S = G.modeState;
       if (!S.run) { return; }
-      S.time -= dt; HUD.objective(`⏱ ${Math.max(0, S.time).toFixed(1)} s · Points : ${S.pts}`);
+      S.time -= dt; HUD.objective(`Chrono ${Math.max(0, S.time).toFixed(1).replace('.', ',')} s · Points : ${S.pts}`);
       if (S.time <= 0) { S.run = false; const best = BEST.get('popup'); const nb = S.pts > best; if (nb) BEST.set('popup', S.pts); G.toast(`Terminé : ${S.pts} points${nb ? ' — record !' : ''}`, 4500); S.list.forEach((t) => (t.fallen = true)); S.up = null; return; }
       if (S.up) { S.upT -= dt; if (S.upT <= 0) { S.up.fallen = true; S.up = null; S.next = rnd(0.2, 0.7); } }
       else { S.next -= dt; if (S.next <= 0) { const c = S.list.filter((t) => t.fallen); S.up = pick(c); S.up.fallen = false; S.upT = Math.max(0.9, 1.7 - (60 - S.time) * 0.01); } }
@@ -7483,7 +7483,7 @@ const MODES = {
       [100].forEach((d) => new PaperTarget(W, { type: 'bullseye', x: 0, y: 1.4, z: -d, scale: 2.4 }));
       W.windBase = 3.2; W.opts.windMul = 1;
     },
-    tick(G) { const W = G.world; const ws = W.windSpeed || 0; const dir = W.wind.x > 0 ? '→' : '←'; HUD.objective(`Vent : ${ws.toFixed(1)} m/s ${dir}${G.aimDist ? '  ·  Distance : ' + G.aimDist.toFixed(0) + ' m' : ''}`); },
+    tick(G) { const W = G.world; const ws = W.windSpeed || 0; const dir = W.wind.x > 0 ? '→' : '←'; HUD.objective(`Vent : ${ws.toFixed(1).replace('.', ',')} m/s ${dir}${G.aimDist ? '  ·  Distance : ' + G.aimDist.toFixed(0) + ' m' : ''}`); },
     reset(G) { G.modeState.list.forEach((t) => t.reset()); G.toast('Gongs remis'); },
   },
   clay: {
@@ -16845,7 +16845,993 @@ const Forces = (() => {
   // les boutons CIBLES et PUPITRE n'ont pas de sens ici
   const uv0 = HUD.updateVisibility;
   HUD.updateVisibility = function () { uv0.apply(this, arguments); if (Game.modeCfg && Game.modeCfg.id === 'forces') ['walk', 'panel'].forEach((id) => { const el = $(`[data-b="${id}"]`); if (el) el.style.display = 'none'; }); };
+  // repasse des modes (05/12) : la barre des niveaux et le bilan restaient affichés dans les autres modes après un passage ici
+  const st0 = Game.start;
+  Game.start = function () { const r = st0.apply(this, arguments); if (!this.modeCfg || this.modeCfg.id !== 'forces') ['#fcLv', '#fcRep'].forEach((q) => { const el = $(q); if (el) el.hidden = true; }); return r; };
   return API;
+})();
+
+/* ============================================================
+   V25 : mode « Destruction d'objets » (MODES.destroy) — chaque matière casse à sa façon selon l'énergie de la balle.
+   Inclus seulement avec BUILD_WITH=destruction tant qu'il n'est pas validé.
+
+   Énergie au point d'impact : E = ½ m v², masse de la table GB de dummy.js (sinon AMMO), vitesse restante de la balle
+   (la traînée de world.js la réduit avec la distance). Les seuils d'absorption et de rupture ci-dessous sont des
+   RÉGLAGES DE JEU indicatifs, pas des mesures : ils donnent l'ordre attendu (un 9 mm écaille un parpaing sans le
+   briser, une .308 le casse ; une balle de pistolet blindée traverse une pastèque, une balle de fusil la fait éclater).
+   Fragments : quatre lots InstancedMesh plafonnés (éclats de verre, éclats opaques, morceaux, échardes), chute simple
+   avec collision sur le sol et sur les plateaux ; ils restent au sol jusqu'à REMETTRE. Pas de moteur physique.
+   Sons : vrais enregistrements Freesound (planche assets/audio/s_destr.mp3, crédits dans assets/manifest.json).
+   ============================================================ */
+const Destr = (() => {
+  const G9 = 9.81, AIR_LP = [[12, 20000], [25, 8000], [100, 3300], [300, 2000]];
+  /* ---------- énergie et nature de la balle ---------- */
+  const massG = (b) => { const k = b.ammoKey + ':' + (b.type ? b.type.id : ''); const o = typeof GB !== 'undefined' ? GB[k] : null; if (o && o.m) return o.m; if (b.ammoKey === '12ga') return b.pellet ? 3.5 : 28.35; return (AMMO[b.ammoKey] || AMMO['9x19']).g; };
+  const energy = (b) => 0.5 * (massG(b) / 1000) * b.speed * b.speed;
+  const expands = (b) => !!(b.type && (b.type.id === 'jhp' || b.type.id === 'sp' || b.type.id === 'jsp'));
+  const rifle = (b) => ['5.56', '7.62x39', '.308'].includes(b.ammoKey);
+  const calM = (b) => (b.pellet ? (b.type && b.type.id === 'bird' ? 2.4 : 8.4) : (AMMO[b.ammoKey] || AMMO['9x19']).cal) / 1000;
+
+  /* ---------- sons : planche décodée ici (lecture d'un extrait, retard du son, air qui coupe les aigus) ---------- */
+  const Snd = {
+    buf: null, clips: null, loading: false, last: {}, voices: 0,
+    load() {
+      if (this.buf || this.loading || !SFX.ready()) return; this.loading = true;
+      const ctx = SFX.tools().ctx;
+      (async () => {
+        try {
+          const j = await (await fetch(Assets.base + 'audio/s_destr.json')).json();
+          const ab = await (await fetch(Assets.base + j.file)).arrayBuffer();
+          const b = await new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej));
+          this.clips = j.clips; this.buf = b;
+        } catch (e) { this.loading = false; }
+      })();
+    },
+    airLP(d) { const P = AIR_LP; if (d <= P[0][0]) return 20000; if (d >= 300) return 2000; for (let i = 1; i < P.length; i++) if (d <= P[i][0]) { const k = Math.log(d / P[i - 1][0]) / Math.log(P[i][0] / P[i - 1][0]); return P[i - 1][1] * Math.pow(P[i][1] / P[i - 1][1], k); } return 2000; },
+    /* o : vol, rate, delay, part ([début relatif, durée] pour un morceau de l'extrait), fade */
+    play(name, pos, o = {}) {
+      const T = SFX.tools(), ctx = T.ctx; if (!ctx || ctx.state !== 'running' || App.paused) return false;
+      const W = Game.world, cam = W && W.camera; const dist = cam ? cam.position.distanceTo(pos) : 10, pan = W ? W.pan(pos) : 0;
+      if (!this.buf || !this.clips[name]) { // repli : synthèse du moteur
+        const fb = { glass: () => SFX.shatter(dist, pan), bulb: () => SFX.shatter(dist, pan), neon: () => SFX.shatter(dist, pan), ceramic: () => SFX.shatter(dist, pan), can: () => SFX.impact('can', dist, pan), wood_hit: () => SFX.impact('wood', dist, pan), wood_break: () => SFX.impact('wood', dist, pan), stone_hit: () => SFX.impact('concrete', dist, pan), stone_break: () => SFX.impact('concrete', dist, pan), melon: () => SFX.impact('dirt', dist, pan), jug: () => SFX.impact('dirt', dist, pan) }[name];
+        if (fb) fb(); return false;
+      }
+      if (this.voices > 22 && !o.must) return false;
+      const L = this.clips[name]; let i = (Math.random() * L.length) | 0; if (L.length > 1 && i === this.last[name]) i = (i + 1) % L.length; this.last[name] = i;
+      let [off, dur] = L[i]; if (o.part) { off += o.part[0]; dur = Math.min(dur - o.part[0], o.part[1]); }
+      const t0 = ctx.currentTime + dist / 343 + (o.delay || 0);
+      const src = ctx.createBufferSource(); src.buffer = this.buf; src.playbackRate.value = (o.rate || 1) * rnd(0.96, 1.04);
+      let node = src; const lp = Math.min(o.lp || 20000, this.airLP(dist));
+      if (lp < 16000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.6; node.connect(f); node = f; }
+      const g = ctx.createGain(); const v = (o.vol ?? 1) * 0.62 / (1 + dist / 9) * rnd(0.85, 1.08);
+      if (o.fade) { g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(v, t0 + o.fade); g.gain.setValueAtTime(v, t0 + Math.max(o.fade, dur - o.fade)); g.gain.linearRampToValueAtTime(0.0001, t0 + dur); } else g.gain.value = v;
+      node.connect(g); T.route(g, 1, o.rev ?? 0.2, pan);
+      src.start(t0, off, dur + 0.01); this.voices++; src.onended = () => { this.voices--; };
+      return true;
+    },
+  };
+
+  /* ---------- géométries et matériaux partagés ---------- */
+  let M = null;
+  function mats() {
+    if (M) return M;
+    const std = (o) => new THREE.MeshStandardMaterial(o);
+    const tex = (w, h, f) => { const t = canvasTex(w, h, f); return t; };
+    M = {
+      glass: (c) => std({ color: C(c), transparent: true, opacity: 0.58, roughness: 0.06, metalness: 0.15, depthWrite: false }),
+      shardGlass: std({ color: 0xffffff, transparent: true, opacity: 0.62, roughness: 0.05, metalness: 0.2, depthWrite: false }),
+      shardOpaque: std({ color: 0xffffff, roughness: 0.45, metalness: 0.0, emissive: 0x2a2a2a }),
+      chunk: std({ color: 0xffffff, roughness: 0.92, emissive: 0x2e2c2a }),
+      splinter: std({ color: 0xffffff, roughness: 0.85, emissive: 0x2a2014 }),
+      hole: new THREE.MeshBasicMaterial({ color: 0x0b0b0b, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false, transparent: true, opacity: 0.92 }),
+      holeLight: new THREE.MeshBasicMaterial({ color: 0x8f8f8f, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false, transparent: true, opacity: 0.8 }),
+      crater: new THREE.MeshBasicMaterial({ color: 0xb9b2a6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false, transparent: true, opacity: 0.85 }),
+      puddle: std({ color: 0x15130f, transparent: true, opacity: 0.38, roughness: 0.04, metalness: 0.1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
+      lid: std({ color: 0xc8ccd0, metalness: 0.9, roughness: 0.3 }),
+      metal: std({ color: 0xb8bcc0, metalness: 0.9, roughness: 0.35 }),
+      wire: std({ color: 0x222222, roughness: 0.6 }),
+      wood: RealTex.mat('planks', 0xc9a77c), post: RealTex.mat('planks', 0xc4a47e),
+      block: std({ map: T.concrete(), color: 0xf0ece4, roughness: 0.95, emissive: 0x262420 }), brick: std({ color: 0xa24a2c, roughness: 0.95 }),
+      ceramic: std({ color: 0xf2efe8, roughness: 0.18, metalness: 0.0 }),
+      clay: std({ color: 0xff6a1a, roughness: 0.8 }),
+      plastic: std({ color: 0xe8ecef, transparent: true, opacity: 0.62, roughness: 0.4, depthWrite: false }),
+      water: std({ color: 0x9ab8cc, transparent: true, opacity: 0.45, roughness: 0.05, depthWrite: false }),
+      beer: std({ color: 0xb87818, transparent: true, opacity: 0.6, roughness: 0.05, depthWrite: false }),
+      cola: std({ color: 0x2a0d05, transparent: true, opacity: 0.75, roughness: 0.05, depthWrite: false }),
+      pulp: std({ color: 0xd8344a, roughness: 0.55, side: THREE.BackSide }),
+      melon: std({ map: tex(256, 128, (g, w, h) => { g.fillStyle = '#5d9a3a'; g.fillRect(0, 0, w, h); for (let i = 0; i < 16; i++) { g.fillStyle = '#1f4d1a'; const x = (i / 16) * w; g.beginPath(); for (let y = 0; y <= h; y += 4) g.lineTo(x + Math.sin(y * 0.13 + i) * 4 + 5, y); for (let y = h; y >= 0; y -= 4) g.lineTo(x + Math.sin(y * 0.13 + i) * 4 - 5, y); g.fill(); } }), roughness: 0.45 }),
+      orange: std({ color: 0xf08a12, roughness: 0.62 }), apple: std({ color: 0xa8201a, roughness: 0.35 }),
+      neon: std({ color: 0xf4f7f6, emissive: 0x9aa3a0, emissiveIntensity: 0.35, roughness: 0.3 }),
+      label: (col) => std({ map: tex(128, 64, (g, w, h) => { g.fillStyle = col; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(0, h * 0.42, w, h * 0.12); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, h * 0.62, w, h * 0.05); }), metalness: 0.75, roughness: 0.32 }),
+      gTet: new THREE.TetrahedronGeometry(1, 0).scale(1, 1, 0.09), gIco: new THREE.IcosahedronGeometry(1, 0), gBox: new THREE.BoxGeometry(0.16, 1, 0.1), gDisc: new THREE.CircleGeometry(1, 10),
+    };
+    return M;
+  }
+
+  /* ---------- lots de fragments instanciés ---------- */
+  class FragPool {
+    constructor(D, geo, mat, max, flat, thick) {
+      this.D = D; this.max = max; this.n = 0; this.i = 0; this.flat = flat; this.thick = thick; // demi-épaisseur / échelle
+      this.m = new THREE.InstancedMesh(geo, mat, max); this.m.count = 0; this.m.frustumCulled = false; this.m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.m.castShadow = false; this.m.receiveShadow = false; D.W.scene.add(this.m);
+      this.P = new Float32Array(max * 3); this.V = new Float32Array(max * 3); this.R = new Float32Array(max * 3); this.AV = new Float32Array(max * 3); this.S = new Float32Array(max * 3); this.act = new Uint8Array(max);
+      this._o = new THREE.Object3D(); this._c = new THREE.Color(1, 1, 1); this.dirty = false;
+      this.m.setColorAt(0, this._c); // couleur par éclat dès la compilation du shader
+    }
+    spawn(p, v, sx, sy, sz, col, spin = 18) {
+      // échelle d'instance presque uniforme (la forme aplatie est dans la géométrie : normales justes, éclairage correct)
+      if (this.flat && this.thick < 0.08) { sx = sz = sy; } else if (this.flat) { sy = clamp(sy, sx * 0.6, sx * 1.6); sz = Math.max(sx, sy); } else { sy = Math.max(sy, sx * 0.7); sz = Math.max(sz, sx * 0.7); }
+      const i = this.i; this.i = (this.i + 1) % this.max; this.n = Math.min(this.max, this.n + 1); this.m.count = this.n;
+      const o = i * 3; this.P[o] = p.x; this.P[o + 1] = p.y; this.P[o + 2] = p.z; this.V[o] = v.x; this.V[o + 1] = v.y; this.V[o + 2] = v.z;
+      this.R[o] = rnd(0, TAU); this.R[o + 1] = rnd(0, TAU); this.R[o + 2] = rnd(0, TAU); this.AV[o] = rnd(-spin, spin); this.AV[o + 1] = rnd(-spin, spin); this.AV[o + 2] = rnd(-spin, spin);
+      this.S[o] = sx; this.S[o + 1] = sy; this.S[o + 2] = sz; this.act[i] = 1;
+      this._c.setRGB(col[0], col[1], col[2]); this.m.setColorAt(i, this._c); if (this.m.instanceColor) this.m.instanceColor.needsUpdate = true;
+      this.write(i); this.dirty = true; this.D.moving++;
+    }
+    write(i) { const o = i * 3, ob = this._o; ob.position.set(this.P[o], this.P[o + 1], this.P[o + 2]); ob.rotation.set(this.R[o], this.R[o + 1], this.R[o + 2]); ob.scale.set(this.S[o], this.S[o + 1], this.S[o + 2]); ob.updateMatrix(); this.m.setMatrixAt(i, ob.matrix); }
+    update(dt) {
+      let any = false; const P = this.P, V = this.V, R = this.R, AV = this.AV, S = this.S;
+      for (let i = 0; i < this.n; i++) {
+        if (!this.act[i]) continue; any = true; const o = i * 3;
+        V[o + 1] -= G9 * dt; const k = Math.exp(-0.25 * dt); V[o] *= k; V[o + 2] *= k;
+        const y0 = P[o + 1]; P[o] += V[o] * dt; P[o + 1] += V[o + 1] * dt; P[o + 2] += V[o + 2] * dt;
+        R[o] += AV[o] * dt; R[o + 1] += AV[o + 1] * dt; R[o + 2] += AV[o + 2] * dt;
+        const half = Math.min(S[o], S[o + 1], S[o + 2]) * this.thick + 0.0015, floor = this.D.support(P[o], P[o + 2], y0 + 0.01, null);
+        if (P[o + 1] - half < floor) {
+          P[o + 1] = floor + half;
+          if (Math.abs(V[o + 1]) > 1.2) { V[o + 1] *= -0.22; V[o] *= 0.5; V[o + 2] *= 0.5; AV[o] *= 0.5; AV[o + 1] *= 0.5; AV[o + 2] *= 0.5; }
+          else { this.act[i] = 0; this.D.moving--; if (this.flat) { R[o] = -Math.PI / 2 + rnd(-0.12, 0.12); R[o + 2] = rnd(-0.12, 0.12); P[o + 1] = floor + half; } V[o] = V[o + 1] = V[o + 2] = 0; }
+        }
+        this.write(i);
+      }
+      if (any || this.dirty) { this.m.instanceMatrix.needsUpdate = true; this.dirty = false; }
+    }
+    clear() { this.n = 0; this.i = 0; this.m.count = 0; this.act.fill(0); }
+  }
+
+  /* ---------- liquides et poussières : particules avec sol et plateaux ---------- */
+  class Drops extends Particles {
+    constructor(D, max) { super(D.W.scene, max, false); this.D = D; }
+    update(dt) {
+      let any = false;
+      for (let i = 0; i < this.max; i++) {
+        const p = this.p[i], o = i * 3;
+        if (p.life <= 0) { this.alpha[i] = 0; continue; }
+        any = true; p.life = Math.max(0, p.life - dt);
+        const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy = p.vy * k - p.grav * dt; p.vz *= k;
+        const y0 = p.y; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.grav > 1) { const f = this.D.support(p.x, p.z, y0 + 0.01, null); if (p.y < f + 0.005) { p.y = f + 0.005; p.vx *= 0.2; p.vz *= 0.2; p.vy = 0; p.life = Math.min(p.life, 0.12); } }
+        const t = 1 - p.life / p.max;
+        this.pos[o] = p.x; this.pos[o + 1] = p.y; this.pos[o + 2] = p.z; this.size[i] = lerp(p.s0, p.s1, t); this.alpha[i] = p.a0 * (1 - t * t);
+        this.col[o] = p.r; this.col[o + 1] = p.g; this.col[o + 2] = p.b;
+      }
+      if (any) { const g = this.geo.attributes; g.position.needsUpdate = g.color.needsUpdate = g.size.needsUpdate = g.alpha.needsUpdate = true; }
+    }
+    clear() { this.p.forEach((p) => (p.life = 0)); }
+  }
+  const LIQ = { water: [0.62, 0.72, 0.86], beer: [0.85, 0.62, 0.22], cola: [0.32, 0.16, 0.08], juice: [0.86, 0.22, 0.28], orange: [0.98, 0.62, 0.12], apple: [0.95, 0.92, 0.75] };
+
+  /* ---------- pièces rigides (goulot, haut de planche, morceaux de parpaing, demi-pastèque…) ---------- */
+  class Piece {
+    constructor(D, mesh, vel, av, hh, rr) { this.D = D; this.m = mesh; this.vel = vel; this.av = av; this.hh = hh; this.rr = rr; this.rest = false; D.W.scene.add(mesh); D.moving++; }
+    update(dt) {
+      if (this.rest) return; const m = this.m; this.vel.y -= G9 * dt; const y0 = m.position.y;
+      m.position.addScaledVector(this.vel, dt); m.rotation.x += this.av.x * dt; m.rotation.y += this.av.y * dt; m.rotation.z += this.av.z * dt;
+      const up = V3(0, 1, 0).applyEuler(m.rotation), c = Math.abs(up.y), bottom = c * this.hh + Math.sqrt(Math.max(0, 1 - c * c)) * this.rr;
+      const floor = this.D.support(m.position.x, m.position.z, y0 - bottom + 0.02, null);
+      if (m.position.y - bottom < floor) {
+        m.position.y = floor + bottom;
+        if (Math.abs(this.vel.y) > 1.0) { this.vel.y *= -0.25; this.vel.x *= 0.55; this.vel.z *= 0.55; this.av.multiplyScalar(0.55); }
+        else { this.rest = true; this.D.moving--; this.vel.set(0, 0, 0); this.av.set(0, 0, 0); if (c < 0.7) { const yaw = m.rotation.y; m.rotation.set(Math.PI / 2, 0, 0); m.rotation.order = 'YXZ'; m.rotation.y = yaw; m.position.y = floor + this.rr; } }
+      }
+    }
+  }
+
+  /* ============================================================
+     OBJETS
+     ============================================================ */
+  let SEQ = 0;
+  class DObj {
+    constructor(D, kind, x, y, z) {
+      this.D = D; this.W = D.W; this.kind = kind; this.id = ++SEQ; this.alive = true; this.done = false; this.hits = 0; this.sid = -1; this.eShot = 0;
+      this.group = new THREE.Group(); this.group.position.set(x, y, z); this.group.rotation.order = 'YXZ'; this.hitMeshes = []; this.vel = V3(); this.av = V3(); this.rest = true; this.hh = 0.05; this.rr = 0.03; this.solid = null;
+    }
+    reg() { this.hitMeshes.forEach((m) => { m.userData.surface = 'prop'; m.userData.owner = this; }); this.W.addTarget(this, false); this.D.objs.push(this); }
+    point(hit) { return hit.point.clone(); }
+    onHit(hit, b) {
+      if (!this.alive) return false;
+      const E = energy(b), sid = this.W.session.shots, first = sid !== this.sid; if (first) { this.sid = sid; this.eShot = 0; } this.eShot += E; this.hits++;
+      this.hit(hit, b, E, first);
+      return true;
+    }
+    /* trou collé à la pièce touchée (il suit l'objet qui bouge ou tombe) */
+    hole(mesh, p, n, r, mat) { const d = new THREE.Mesh(M.gDisc, mat || M.hole); d.position.copy(p).addScaledVector(n, 0.0015); d.lookAt(p.clone().add(n)); d.scale.setScalar(r); mesh.attach(d); return d; }
+    /* point de sortie : rayon lancé depuis l'arrière vers l'entrée */
+    exitOf(hit, b, len) { const ray = new THREE.Raycaster(hit.point.clone().addScaledVector(b.dir, len), b.dir.clone().negate(), 0, len - 0.002); const h = ray.intersectObjects(this.hitMeshes, false)[0]; if (!h) return null; const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : b.dir.clone(); if (n.dot(b.dir) < 0) n.negate(); return { point: h.point, normal: n, object: h.object }; }
+    /* la balle continue derrière l'objet, ralentie */
+    pass(b, from, keep) { if (keep <= 0.05 || b.speed * keep < 40) return; this.W.fire(from.clone().addScaledVector(b.dir, 0.006), b.dir.clone(), b.ammoKey, { mv: b.speed * keep, pellet: b.pellet, type: b.type }); }
+    score(label, fresh) {
+      const dist = this.group.position.distanceTo(this.W.player.pos), h = { score: fresh ? 1 : 0, label, kind: 'prop', dist, target: this, fresh: !!fresh }, sid = this.W.session.shots;
+      // une balle qui traverse plusieurs objets, ou une gerbe de plombs, ne compte qu'une touche (la précision reste ≤ 100 %)
+      if (this.D.hitSid === sid) { const S = this.W.session; S.score += h.score; S.last = h; HUD.hit(h); HUD.stats(Game); if (Game.modeCfg && Game.modeCfg.onHit) Game.modeCfg.onHit(Game, h); }
+      else { this.D.hitSid = sid; this.W.session.hit(h); }
+    }
+    finish(label) { if (this.done) { this.score(label, false); return; } this.done = true; this.D.destroyed++; this.score(label, true); this.D.check(); }
+    vanish() { this.alive = false; this.W.removeTarget(this); }
+    update(dt) {
+      if (!this.alive || this.rest) return;
+      const g = this.group; this.vel.y -= G9 * dt; const y0 = g.position.y;
+      g.position.addScaledVector(this.vel, dt); g.rotation.x += this.av.x * dt; g.rotation.y += this.av.y * dt; g.rotation.z += this.av.z * dt;
+      const up = V3(0, 1, 0).applyEuler(g.rotation), c = Math.abs(up.y), bottom = c * this.hh + Math.sqrt(Math.max(0, 1 - c * c)) * this.rr;
+      const floor = this.D.support(g.position.x, g.position.z, y0 - bottom + 0.02, this);
+      if (g.position.y - bottom < floor) {
+        g.position.y = floor + bottom;
+        if (Math.abs(this.vel.y) > 1.1) { this.vel.y *= -0.3; this.vel.x *= 0.6; this.vel.z *= 0.6; this.av.multiplyScalar(0.6); if (this.land) this.land(Math.abs(this.vel.y)); }
+        else {
+          this.vel.set(0, 0, 0); this.av.set(0, 0, 0); this.rest = true;
+          const yaw = g.rotation.y; if (c < 0.6) { g.rotation.set(Math.PI / 2, yaw, 0); g.position.y = floor + this.rr; this.lying = true; } else { g.rotation.set(0, yaw, 0); g.position.y = floor + this.hh; }
+        }
+      }
+    }
+    kick(v, av) { this.vel.add(v); this.av.add(av); this.rest = false; this.D.wake(this); }
+  }
+
+  /* ---------- bouteille en verre : éclats, goulot qui saute, cul qui reste, liquide ---------- */
+  const BOTTLE = { beer: [[0, 0], [0.031, 0], [0.032, 0.012], [0.032, 0.15], [0.027, 0.172], [0.015, 0.2], [0.0128, 0.238], [0.0145, 0.243], [0.0145, 0.25], [0, 0.25]], wine: [[0, 0], [0.036, 0], [0.037, 0.01], [0.037, 0.2], [0.03, 0.235], [0.0145, 0.26], [0.0135, 0.29], [0.015, 0.3], [0, 0.3]] };
+  class Bottle extends DObj {
+    constructor(D, x, y, z, o) {
+      super(D, 'bottle', x, y, z); mats(); const prof = BOTTLE[o.shape || 'beer'], H = prof[prof.length - 1][1], R = prof[1][0];
+      this.H = H; this.R = R; this.col = o.col || 0x2b7a46; this.fill = o.fill || 0; this.liq = o.liq || 'water'; this.hh = H / 2; this.rr = R;
+      const pts = prof.map((p) => new THREE.Vector2(p[0], p[1] - H / 2));
+      this.mat = M.glass(this.col); this.body = new THREE.Mesh(new THREE.LatheGeometry(pts, 14), this.mat); this.group.add(this.body); this.hitMeshes.push(this.body);
+      if (this.fill > 0) { const h = H * 0.62 * this.fill; this.liqM = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.86, R * 0.86, h, 10), M[this.liq] || M.water); this.liqM.position.y = -H / 2 + 0.006 + h / 2; this.group.add(this.liqM); }
+      this.neckProf = prof.filter((p) => p[1] >= H * 0.66); this.reg();
+    }
+    hit(hit, b, E) {
+      const W = this.W, p = hit.point, dir = b.dir, H = this.H, R = this.R, k = clamp(Math.log10(Math.max(2, E)) / 3.3, 0.25, 1.15);
+      const gc = new THREE.Color(this.col), col = [gc.r * 1.15 + 0.08, gc.g * 1.15 + 0.08, gc.b * 1.15 + 0.08];
+      const c0 = this.group.position, yHit = W.scene && this.group.worldToLocal(p.clone()).y + H / 2;
+      this.vanish(); this.group.visible = false;
+      // éclats : surtout vers l'avant (sens de la balle) et en couronne autour du point d'impact
+      const n = b.pellet ? 22 : 34;
+      for (let i = 0; i < n; i++) {
+        const a = rnd(0, TAU), y = rnd(0.012, H * 0.66), q = V3(c0.x + Math.cos(a) * R, c0.y - H / 2 + y, c0.z + Math.sin(a) * R);
+        const out = V3(Math.cos(a), rnd(0.1, 0.6), Math.sin(a)), v = out.multiplyScalar(rnd(0.6, 2.6) * k).addScaledVector(dir, rnd(0.8, 4.5) * k); v.y += rnd(0.4, 2.2) * k;
+        const s = rnd(0.008, 0.026); this.D.glass.spawn(q, v, s, s * rnd(0.6, 1.6), 0.0025, col, 26);
+      }
+      // goulot : il saute entier quand la balle frappe le corps (vrai pour la plupart des tirs filmés)
+      if (yHit < H * 0.66 && Math.random() < 0.85) {
+        const pts = this.neckProf.map((q) => new THREE.Vector2(q[0], q[1] - H * 0.83)), neck = new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(R * 0.9, -H * 0.17)].concat(pts), 12), this.mat);
+        neck.position.set(c0.x, c0.y + H * 0.33, c0.z); this.D.piece(neck, dir.clone().multiplyScalar(rnd(1, 3) * k).add(V3(rnd(-0.6, 0.6), rnd(1.5, 3.2) * k, 0)), V3(rnd(-14, 14), rnd(-6, 6), rnd(-14, 14)), H * 0.17, R * 0.6);
+      }
+      // cul de bouteille : un anneau reste souvent debout sur la table
+      if (Math.random() < 0.6) { const base = new THREE.Mesh(new THREE.CylinderGeometry(R, R, rnd(0.012, 0.03), 12, 1, true), this.mat); base.position.set(c0.x, c0.y - H / 2 + 0.012, c0.z); this.D.statics.push(base); W.scene.add(base); }
+      if (this.fill > 0) this.D.splash(V3(c0.x, c0.y - H / 2 + H * 0.2 * this.fill, c0.z), dir, LIQ[this.liq] || LIQ.water, 0.33 * this.fill, k);
+      W.puff(p, dir.clone().negate(), 0.18, [0.85, 0.88, 0.9], 2);
+      Snd.play('glass', p, { vol: 1 }); if (this.fill > 0) Snd.play('squirt', p, { vol: 0.5, delay: 0.02 });
+      this.pass(b, p.clone().addScaledVector(dir, R * 2), 0.92);
+      this.finish('Bouteille !');
+    }
+  }
+
+  /* ---------- canette : trous d'entrée et de sortie, bosse, saut et rotation ; pleine : jets puis éclatement au fusil ---------- */
+  class Can extends DObj {
+    constructor(D, x, y, z, o) {
+      super(D, 'can', x, y, z); mats(); this.full = !!o.full; this.hh = 0.061; this.rr = 0.033; this.lvl = this.full ? 1 : 0; this.jets = []; this.t = 0;
+      const geo = new THREE.CylinderGeometry(0.033, 0.033, 0.122, 18); this.body = new THREE.Mesh(geo, [M.label(o.col || '#b8261f'), M.lid, M.lid]); this.group.add(this.body); this.hitMeshes.push(this.body); this.reg();
+    }
+    hit(hit, b, E, first) {
+      const p = hit.point, dir = b.dir, W = this.W, cal = calM(b), birdshot = b.pellet && b.type && b.type.id === 'bird';
+      const perf = !birdshot || E > 6; // grenaille de loin : simple bosse
+      if (perf) { this.hole(this.body, p, hit.normal, cal * 0.6); }
+      const ex = perf && !birdshot ? this.exitOf(hit, b, 0.09) : null;
+      if (ex) this.hole(this.body, ex.point, ex.normal, cal * (rifle(b) ? 1.5 : 0.85), rifle(b) ? M.holeLight : M.hole);
+      W.sparks(p, hit.normal, 2, 0.3);
+      if (this.full && this.lvl > 0.3 && E > 1200 && !b.pellet) { // choc hydraulique : la canette pleine s'ouvre
+        this.body.scale.set(1.35, 0.78, 1.25); this.lvl = 0; this.jets = []; this.D.splash(this.group.position.clone(), dir, LIQ.cola, 0.33, 1);
+        this.kick(dir.clone().multiplyScalar(rnd(2, 4)).add(V3(0, rnd(3, 5.5), 0)), V3(rnd(-20, 20), rnd(-10, 10), rnd(-20, 20)));
+        Snd.play('can', p, { vol: 1, rate: 0.8 }); Snd.play('squirt', p, { vol: 0.8 });
+      } else {
+        // une canette vide (15 g) part loin ; pleine (370 g), elle bouge à peine (réglage)
+        const m = this.full && this.lvl > 0.3 ? 0.37 : 0.015, dv = clamp(Math.sqrt(E) * (b.pellet ? 0.015 : 0.05) / Math.sqrt(m * 30), 0.1, 6);
+        this.kick(dir.clone().multiplyScalar(dv).add(V3(rnd(-0.3, 0.3), dv * rnd(0.6, 1.1), 0)), V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(dv * 6));
+        if (first) Snd.play('can', p, { vol: birdshot ? 0.55 : 1 });
+        if (this.full && perf) { this.jets.push({ l: this.body.worldToLocal(p.clone()), n: hit.normal.clone().transformDirection(this.body.matrixWorld.clone().invert()), a: Math.PI * (cal / 2) ** 2 }); if (ex) this.jets.push({ l: this.body.worldToLocal(ex.point.clone()), n: ex.normal.clone().transformDirection(this.body.matrixWorld.clone().invert()), a: Math.PI * (cal * 0.6) ** 2 }); this.t = 0; }
+      }
+      if (ex) this.pass(b, ex.point, 0.95);
+      if (perf) this.finish(this.full ? 'Canette percée' : 'Canette !'); else this.score('Bosse', false);
+    }
+    tick(dt) {
+      if (!this.jets.length || this.lvl <= 0) return; this.t += dt;
+      const hIn = 0.115 * this.lvl, up = V3(0, 1, 0).applyEuler(this.group.rotation).y;
+      let flow = 0;
+      for (const j of this.jets) {
+        const yl = j.l.y + 0.061; if (up < 0.6 || yl > hIn) continue;
+        const v = Math.sqrt(2 * G9 * (hIn - yl)) + 3.2 * Math.exp(-this.t / 0.7); // gaz carbonique : jet plus fort au début (réglage)
+        flow += 0.61 * j.a * v; this.D.jet(this.body, j, v, LIQ.cola, dt);
+      }
+      this.lvl = Math.max(0, this.lvl - flow * dt / 0.00033); this.D.flow += flow;
+    }
+  }
+
+  /* ---------- fruits : trous ou éclatement selon l'énergie déposée ---------- */
+  class Fruit extends DObj {
+    constructor(D, x, y, z, o) {
+      super(D, o.kind, x, y, z); mats(); this.k = o.kind;
+      const S = { melon: [0.15, 0.115, 0.115], orange: [0.04, 0.038, 0.04], apple: [0.038, 0.036, 0.038] }[o.kind];
+      this.sz = S; this.hh = S[1]; this.rr = S[0];
+      this.body = new THREE.Mesh(new THREE.SphereGeometry(1, o.kind === 'melon' ? 18 : 12, o.kind === 'melon' ? 12 : 9), M[o.kind]); this.body.scale.set(S[0], S[1], S[2]); this.body.rotation.y = rnd(-0.3, 0.3) + Math.PI / 2; this.group.add(this.body); this.hitMeshes.push(this.body);
+      this.reg();
+    }
+    hit(hit, b, E, first) {
+      const p = hit.point, dir = b.dir, melon = this.k === 'melon';
+      // énergie efficace : une pointe creuse ou molle, une balle qui se fragmente ou une gerbe de plombs déposent plus (réglage)
+      const ex = expands(b) ? 1.8 : (b.ammoKey === '5.56' ? 1.5 : 1) * (b.pellet ? 1.3 : 1), Ee = this.eShot * ex;
+      const burstAt = melon ? 1100 : 140, crackAt = melon ? 450 : 60;
+      if (Ee > burstAt || (Ee > crackAt && Math.random() < (Ee - crackAt) / (burstAt - crackAt) * 0.5)) return this.burst(p, dir, Ee);
+      // trous : petit à l'entrée, plus gros à la sortie avec un jet de jus
+      this.hole(this.body, p, hit.normal, calM(b) * 0.6, M.hole);
+      const exi = !b.pellet ? this.exitOf(hit, b, this.sz[0] * 2.4) : null;
+      if (exi) { this.hole(this.body, exi.point, exi.normal, calM(b) * (melon ? 2.2 : 1.4), M.hole); for (let i = 0; i < (melon ? 26 : 10); i++) { const v = dir.clone().multiplyScalar(rnd(1.5, 5)).add(V3(rnd(-0.8, 0.8), rnd(-0.2, 1.2), rnd(-0.8, 0.8))); const c = melon ? LIQ.juice : LIQ[this.k]; this.D.liq.spawn(exi.point.x, exi.point.y, exi.point.z, v.x, v.y, v.z, rnd(0.6, 1.2), 0.045, 0.025, 0.9, c[0], c[1], c[2], 0.4, G9); } this.pass(b, exi.point, melon ? 0.55 : 0.85); }
+      this.kick(dir.clone().multiplyScalar(melon ? 0.12 : clamp(E / 400, 0.3, 2.5)).add(V3(0, melon ? 0.05 : 0.8, 0)), V3(rnd(-2, 2), rnd(-2, 2), rnd(-2, 2)));
+      if (first) Snd.play('melon', p, { vol: melon ? 0.7 : 0.45, rate: melon ? 1.05 : 1.35, part: [0, 0.35] });
+      this.score(melon ? 'Pastèque percée' : 'Fruit percé', false);
+    }
+    burst(p, dir, Ee) {
+      const c0 = this.group.position.clone(), melon = this.k === 'melon', S = this.sz, k = clamp(Math.log10(Ee) / 3.2, 0.5, 1.25);
+      this.vanish(); this.group.visible = false;
+      const rind = melon ? [[0.22, 0.42, 0.14], [0.36, 0.6, 0.23]] : this.k === 'orange' ? [[0.95, 0.5, 0.06]] : [[0.62, 0.1, 0.08]], flesh = melon ? [0.86, 0.2, 0.25] : this.k === 'orange' ? [1, 0.65, 0.2] : [0.95, 0.92, 0.75];
+      const nR = melon ? 16 : 6, nF = melon ? 34 : 10;
+      for (let i = 0; i < nR + nF; i++) {
+        const isR = i < nR, a = rnd(0, TAU), el = rnd(-0.6, 1.2), q = V3(c0.x + Math.cos(a) * S[0] * 0.8, c0.y + el * S[1] * 0.6, c0.z + Math.sin(a) * S[2] * 0.8);
+        const v = V3(Math.cos(a), Math.max(0.1, el), Math.sin(a)).multiplyScalar(rnd(0.8, 3.2) * k).addScaledVector(dir, rnd(1, 5) * k); v.y += rnd(0.5, 2.5) * k;
+        const s = (isR ? rnd(0.025, 0.06) : rnd(0.012, 0.035)) * (melon ? 1 : 0.4), c = isR ? pick(rind) : flesh;
+        if (isR) this.D.shard.spawn(q, v, s * 1.4, s, s * 0.35, c, 12); else this.D.chunk.spawn(q, v, s, s * rnd(0.6, 1), s * rnd(0.6, 1), c, 10);
+      }
+      this.D.splash(c0, dir, melon ? LIQ.juice : LIQ[this.k], melon ? 0.6 : 0.08, k, melon ? 90 : 25);
+      if (melon && Math.random() < 0.7) { // le fond de la pastèque reste souvent sur la table
+        const g = new THREE.SphereGeometry(1, 16, 8, 0, TAU, Math.PI * 0.62, Math.PI * 0.38), shell = new THREE.Mesh(g, M.melon), inner = new THREE.Mesh(g, M.pulp);
+        [shell, inner].forEach((m) => { m.scale.set(S[0] * 0.98, S[1], S[2] * 0.98); m.position.copy(c0); m.rotation.y = rnd(0, TAU); this.D.statics.push(m); this.W.scene.add(m); });
+      }
+      Snd.play('melon', p, { vol: melon ? 1 : 0.6, rate: melon ? 1 : 1.3 });
+      this.finish(melon ? 'Pastèque éclatée !' : 'Fruit éclaté !');
+    }
+  }
+
+  /* ---------- bois : planche et piquet ; trous, échardes à la sortie, rupture quand la section est trop entamée ---------- */
+  class Wood extends DObj {
+    constructor(D, x, y, z, o) {
+      super(D, o.post ? 'post' : 'plank', x, y, z); mats(); this.post = !!o.post;
+      this.w = this.post ? 0.1 : 0.2; this.t = this.post ? 0.1 : 0.022; this.h = this.post ? 1.2 : 1.0; this.bands = {}; this.hh = this.h / 2;
+      this.body = new THREE.Mesh(new THREE.BoxGeometry(this.w, this.h, this.t), this.post ? M.post : M.wood); RealTex.tileUV(this.body, 1); this.body.position.y = this.h / 2; this.group.add(this.body); this.hitMeshes.push(this.body); this.reg();
+      this.rest = true; this.fixed = true; // planté dans le sol
+    }
+    hit(hit, b, E, first) {
+      const p = hit.point, dir = b.dir, W = this.W, cal = calM(b), birdshot = b.pellet && b.type && b.type.id === 'bird';
+      this.hole(this.body, p, hit.normal, cal * 0.55, M.hole);
+      const ex = birdshot ? null : this.exitOf(hit, b, this.t + 0.05);
+      const back = ex ? ex.point : p, nOut = ex ? ex.normal : dir.clone();
+      if (ex) this.hole(this.body, back, nOut, cal * (rifle(b) ? 1.6 : 1.1), M.hole);
+      // échardes : côté sortie, plus nombreuses quand l'énergie est forte (le bois éclate en sortie)
+      const ns = birdshot ? 1 : Math.round(clamp(E / 250, 2, 12));
+      for (let i = 0; i < ns; i++) { const v = nOut.clone().multiplyScalar(rnd(1, 4)).add(V3(rnd(-1, 1), rnd(-0.5, 1.5), rnd(-1, 1))); const s = rnd(0.012, 0.05); this.D.splinter.spawn(back, v, s * 0.18, s, s * 0.12, [0.78, 0.62, 0.42], 20); }
+      W.chips(p, hit.normal, [0.74, 0.58, 0.38], 3); W.puff(back, nOut, 0.2, [0.7, 0.6, 0.45], 2);
+      if (first) Snd.play('wood_hit', p, { vol: birdshot ? 0.4 : 0.9 });
+      // section entamée : bande de 10 cm (planche) ou 15 cm (piquet) ; largeur retirée par coup (réglage)
+      const yl = this.group.worldToLocal(p.clone()).y, band = Math.floor(yl / (this.post ? 0.15 : 0.1));
+      const rem = birdshot ? 0.001 : (b.pellet ? 0.008 : rifle(b) ? (E > 3000 ? 0.04 : 0.025) : b.ammoKey === '12ga' ? 0.045 : 0.015) * (this.post ? 0.6 : 1);
+      this.bands[band] = (this.bands[band] || 0) + rem;
+      if (ex) this.pass(b, back, this.post ? 0.6 : 0.88);
+      if (this.bands[band] > this.w * (this.post ? 0.75 : 0.6) && yl > 0.08 && yl < this.h - 0.06) return this.split(yl, dir, p);
+      this.score(this.post ? 'Piquet touché' : 'Planche touchée', false);
+    }
+    split(yl, dir, p) {
+      const W = this.W, h1 = yl, h2 = this.h - yl, mat = this.body.material;
+      // bas : reste planté ; haut : bascule et tombe
+      // la pièce garde son repère (les trous collés restent en place) : la géométrie est décalée vers le bas
+      this.body.geometry.dispose(); this.body.geometry = new THREE.BoxGeometry(this.w, h1, this.t).translate(0, h1 / 2 - this.h / 2, 0); RealTex.tileUV(this.body, 1);
+      this.body.children.slice().forEach((c) => { if (c.position.y > h1 - this.h / 2) this.body.remove(c); });
+      this.hitMeshes.forEach((m) => (m.geometry.computeBoundingSphere(), m.geometry.computeBoundingBox()));
+      const top = new THREE.Mesh(new THREE.BoxGeometry(this.w, h2, this.t), mat); RealTex.tileUV(top, 1); const q = this.group.localToWorld(V3(0, h1 + h2 / 2, 0)); top.position.copy(q); top.rotation.y = this.group.rotation.y;
+      const sgn = dir.z < 0 ? -1 : 1; this.D.piece(top, dir.clone().multiplyScalar(rnd(0.6, 1.6)).add(V3(0, 0.4, 0)), V3(sgn * rnd(1.5, 3.5), rnd(-0.5, 0.5), rnd(-0.6, 0.6)), h2 / 2, this.t / 2);
+      for (let i = 0; i < 14; i++) { const v = dir.clone().multiplyScalar(rnd(1, 4)).add(V3(rnd(-1.5, 1.5), rnd(0, 2), rnd(-1.5, 1.5))); const s = rnd(0.02, 0.08); this.D.splinter.spawn(p, v, s * 0.16, s, s * 0.1, [0.8, 0.64, 0.44], 18); }
+      W.puff(p, dir, 0.4, [0.72, 0.62, 0.48], 4);
+      Snd.play('wood_break', p, { vol: 1 });
+      this.finish(this.post ? 'Piquet cassé !' : 'Planche cassée !');
+    }
+    update() {}
+  }
+
+  /* ---------- maçonnerie : parpaing creux et brique pleine ; énergie absorbée par coup, rupture au-delà ---------- */
+  class Masonry extends DObj {
+    constructor(D, x, y, z, o) {
+      super(D, o.brick ? 'brick' : 'block', x, y, z); mats(); this.brick = !!o.brick;
+      // parpaing 50 × 20 × 20 cm (alvéoles verticales), brique pleine 22 × 6,5 × 10,5 cm
+      const sx = this.brick ? 0.22 : 0.5, sy = this.brick ? 0.065 : 0.2, sz = this.brick ? 0.105 : 0.2; this.sx = sx; this.sy = sy; this.sz = sz; this.hh = sy / 2; this.rr = sz / 2;
+      this.absorb = this.brick ? 250 : 900; this.breakAt = this.brick ? 300 : 1500; this.dmg = 0; // réglages indicatifs (J)
+      const mat = this.brick ? M.brick : M.block; this.fixed = false; const add = (w, h, d, x2, z2) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x2, 0, z2); if (!this.brick) RealTex.tileUV(m, 0.6); this.group.add(m); this.hitMeshes.push(m); return m; };
+      if (this.brick) add(sx, sy, sz, 0, 0);
+      else { const wt = 0.032; add(sx, sy, wt, 0, sz / 2 - wt / 2); add(sx, sy, wt, 0, -sz / 2 + wt / 2); [-sx / 2 + wt / 2, 0, sx / 2 - wt / 2].forEach((x2) => add(wt, sy, sz - 2 * wt, x2, 0)); }
+      this.solid = true; this.reg();
+    }
+    top() { return this.group.position.y + this.sy / 2; }
+    contains(x, z) { const g = this.group.position, c = Math.cos(-this.group.rotation.y), s = Math.sin(-this.group.rotation.y), dx = x - g.x, dz = z - g.z, lx = dx * c - dz * s, lz = dx * s + dz * c; return Math.abs(lx) <= this.sx / 2 && Math.abs(lz) <= this.sz / 2; }
+    hit(hit, b, E, first) {
+      const p = hit.point, dir = b.dir, W = this.W, birdshot = b.pellet && b.type && b.type.id === 'bird';
+      const col = this.brick ? [0.62, 0.3, 0.2] : [0.62, 0.61, 0.58], dust = this.brick ? [0.7, 0.42, 0.32] : [0.72, 0.71, 0.68];
+      const d = Math.max(0, E - this.absorb); this.dmg += d;
+      // éclats et poussière à chaque coup, cratère proportionnel à l'énergie
+      const nc = birdshot ? 1 : Math.round(clamp(E / 180, 2, 14));
+      for (let i = 0; i < nc; i++) { const v = hit.normal.clone().multiplyScalar(rnd(1, 4)).add(V3(rnd(-1.4, 1.4), rnd(0, 2), rnd(-1.4, 1.4))); const s = rnd(0.006, 0.022); this.D.chunk.spawn(p, v, s, s * rnd(0.5, 1), s * rnd(0.5, 1), col, 16); }
+      W.puff(p, hit.normal, birdshot ? 0.15 : clamp(E / 2500, 0.25, 0.9), dust, birdshot ? 1 : 4);
+      if (!birdshot) this.hole(hit.object, p, hit.normal, clamp(0.006 + E / 60000, 0.008, 0.035), M.crater);
+      if (first) Snd.play('stone_hit', p, { vol: birdshot ? 0.35 : 0.9, rate: this.brick ? 1.15 : 1 });
+      if (this.dmg >= this.breakAt) return this.shatter(p, dir, E);
+      this.score(this.brick ? 'Brique écaillée' : (E < this.absorb ? 'Parpaing écaillé (trop peu d’énergie)' : 'Parpaing fissuré'), false);
+    }
+    shatter(p, dir, E) {
+      const W = this.W, c0 = this.group.position.clone(), mat = this.brick ? M.brick : M.block, col = this.brick ? [0.62, 0.3, 0.2] : [0.6, 0.59, 0.56];
+      this.vanish(); this.group.visible = false; const k = clamp(E / 3000, 0.4, 1.3);
+      const parts = this.brick ? [[0.1, 0.065, 0.105, -0.06], [0.09, 0.06, 0.1, 0.07]] : [[0.17, 0.2, 0.2, -0.165], [0.15, 0.13, 0.19, 0.0], [0.17, 0.2, 0.18, 0.165]];
+      parts.forEach(([w, h, d, ox]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w * rnd(0.85, 1), h * rnd(0.8, 1), d * rnd(0.85, 1)), mat); const q = this.group.localToWorld(V3(ox, 0, 0)); m.position.copy(q); m.rotation.y = this.group.rotation.y; this.D.piece(m, V3(ox * 6, rnd(0.5, 1.6), 0).addScaledVector(dir, rnd(0.4, 1.6) * k), V3(rnd(-4, 4), rnd(-2, 2), rnd(-4, 4)), h / 2, Math.min(w, d) / 2); });
+      for (let i = 0; i < (this.brick ? 18 : 34); i++) { const v = dir.clone().multiplyScalar(rnd(0.5, 3.5) * k).add(V3(rnd(-2, 2), rnd(0.3, 2.6), rnd(-2, 2))); const s = rnd(0.01, 0.045); this.D.chunk.spawn(c0.clone().add(V3(rnd(-this.sx / 2, this.sx / 2), rnd(-this.sy / 2, this.sy / 2), 0)), v, s, s * rnd(0.5, 1), s * rnd(0.5, 1), col, 12); }
+      for (let i = 0; i < 26; i++) { const v = V3(rnd(-0.8, 0.8), rnd(0.1, 0.9), rnd(-0.8, 0.8)).addScaledVector(dir, 0.6); const c = this.brick ? [0.68, 0.42, 0.32] : [0.74, 0.73, 0.7]; this.D.dust.spawn(c0.x, c0.y, c0.z, v.x, v.y, v.z, rnd(1.5, 3.2), 0.08, 0.5, 0.5, c[0], c[1], c[2], 1.4, -0.05); }
+      this.D.wakeAbove(this);
+      Snd.play('stone_break', p, { vol: 1 });
+      this.finish(this.brick ? 'Brique cassée !' : 'Parpaing cassé !');
+    }
+  }
+
+  /* ---------- vaisselle (assiette, bol, tasse) et argile : la céramique casse au moindre impact, gros éclats ---------- */
+  class Ceramic extends DObj {
+    constructor(D, x, y, z, o) {
+      super(D, o.kind, x, y, z); mats(); this.k = o.kind;
+      let geo, mat = M.ceramic;
+      if (o.kind === 'plate') { geo = new THREE.CylinderGeometry(0.13, 0.105, 0.016, 26); this.hh = 0.13; this.rr = 0.01; }
+      else if (o.kind === 'bowl') { geo = new THREE.LatheGeometry([[0, 0], [0.04, 0], [0.042, 0.004], [0.07, 0.035], [0.08, 0.065], [0.076, 0.066], [0.066, 0.036], [0.04, 0.008], [0, 0.008]].map((q) => new THREE.Vector2(q[0], q[1] - 0.033)), 18); this.hh = 0.033; this.rr = 0.08; }
+      else if (o.kind === 'mug') { geo = new THREE.CylinderGeometry(0.041, 0.038, 0.095, 16); this.hh = 0.0475; this.rr = 0.041; }
+      else { geo = new THREE.CylinderGeometry(0.055, 0.045, 0.026, 18); mat = M.clay; this.hh = 0.055; this.rr = 0.013; } // argile de 110 mm
+      this.body = new THREE.Mesh(geo, mat); this.group.add(this.body); this.hitMeshes.push(this.body);
+      if (o.kind === 'mug') { const h = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.007, 6, 12, Math.PI), mat); h.rotation.z = -Math.PI / 2; h.position.x = 0.041; this.group.add(h); this.hitMeshes.push(h); }
+      if (o.kind === 'plate' || o.kind === 'clay') { this.body.rotation.x = Math.PI / 2 - (o.lean || 0.18); }
+      if (o.col) this.body.material = new THREE.MeshStandardMaterial({ color: C(o.col), roughness: 0.2 });
+      this.reg();
+    }
+    hit(hit, b, E) {
+      const p = hit.point, dir = b.dir, c0 = this.group.position.clone(), clay = this.k === 'clay', k = clamp(Math.log10(Math.max(2, E)) / 3.2, 0.3, 1.1);
+      this.vanish(); this.group.visible = false;
+      const base = clay ? [1, 0.42, 0.1] : (this.body.material.color ? [this.body.material.color.r, this.body.material.color.g, this.body.material.color.b] : [0.95, 0.94, 0.9]);
+      const nBig = clay ? 7 : this.k === 'plate' ? rnd(6, 11) | 0 : 7, nSmall = clay ? 16 : 18, R = this.k === 'plate' ? 0.12 : clay ? 0.05 : 0.05;
+      for (let i = 0; i < nBig + nSmall; i++) {
+        const big = i < nBig, a = rnd(0, TAU), q = c0.clone().add(V3(Math.cos(a) * R * 0.6, Math.sin(a) * R * 0.6 * (this.k === 'plate' || clay ? 1 : 0.4), rnd(-0.01, 0.01)));
+        const v = V3(Math.cos(a), Math.sin(a) * 0.6 + 0.4, rnd(-0.3, 0.3)).multiplyScalar(rnd(0.6, 2.4) * k).addScaledVector(dir, rnd(0.6, 3.5) * k);
+        const s = big ? rnd(0.03, 0.07) * (clay ? 0.6 : 1) : rnd(0.006, 0.018), c = clay && Math.random() < 0.3 ? [0.12, 0.1, 0.09] : base;
+        this.D.shard.spawn(q, v, s, s * rnd(0.7, 1.2), big ? 0.006 : 0.004, c, big ? 12 : 22);
+      }
+      this.W.puff(p, dir, clay ? 0.35 : 0.25, clay ? [0.95, 0.55, 0.25] : [0.92, 0.92, 0.9], 3);
+      Snd.play('ceramic', p, { vol: clay ? 0.75 : 1, rate: clay ? 1.25 : this.k === 'plate' ? 1 : 1.1 });
+      this.pass(b, p.clone().addScaledVector(dir, 0.03), 0.95);
+      this.finish({ plate: 'Assiette !', bowl: 'Bol !', mug: 'Tasse !', clay: 'Argile !' }[this.k]);
+    }
+    update() {}
+  }
+
+  /* ---------- ampoule et tube néon : verre très fin, poudre blanche du tube ---------- */
+  class Lamp extends DObj {
+    constructor(D, x, y, z, o) {
+      super(D, o.neon ? 'neon' : 'bulb', x, y, z); mats(); this.neon = !!o.neon;
+      const wireL = o.wire || 0.4, wx = o.wx || 0.45;
+      if (this.neon) { // tube T8 de 1,20 m (26 mm de diamètre) pendu par deux fils
+        this.body = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 1.2, 10), M.neon); this.body.rotation.z = Math.PI / 2; this.group.add(this.body); this.hitMeshes.push(this.body);
+        this.caps = [-0.61, 0.61].map((x2) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.025, 10), M.metal); c.rotation.z = Math.PI / 2; c.position.x = x2; this.group.add(c); return c; });
+        [-wx, wx].forEach((x2) => { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.0015, 0.0015, wireL, 4), M.wire); w.position.set(x2, wireL / 2, 0); this.group.add(w); });
+      } else { // ampoule globe de 95 mm (G95), culot E27
+        this.glassM = M.glass(0xf6f4ee); this.body = new THREE.Mesh(new THREE.SphereGeometry(0.0475, 14, 10), this.glassM); this.group.add(this.body); this.hitMeshes.push(this.body);
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.026, 0.035, 12), this.glassM); neck.position.y = 0.052; this.group.add(neck); this.neckM = neck;
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.026, 12), M.metal); cap.position.y = 0.081; this.group.add(cap);
+        const fil = new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0007, 4, 10), new THREE.MeshBasicMaterial({ color: 0x3a3226 })); fil.position.y = 0.004; this.group.add(fil);
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.0015, 0.0015, wireL, 4), M.wire); w.position.y = 0.094 + wireL / 2; this.group.add(w);
+      }
+      this.reg();
+    }
+    hit(hit, b, E) {
+      const p = hit.point, dir = b.dir, c0 = this.group.position.clone();
+      this.alive = false; this.W.removeTarget(this); this.W.scene.add(this.group); // le culot et les fils restent pendus
+      this.body.visible = false; if (this.neckM) this.neckM.visible = false;
+      if (this.neon) {
+        for (let i = 0; i < 46; i++) { const x = rnd(-0.6, 0.6), q = this.group.localToWorld(V3(x, 0, 0)), v = V3(rnd(-0.6, 0.6), rnd(-0.2, 0.8), rnd(-0.6, 0.6)).addScaledVector(dir, Math.abs(x - this.group.worldToLocal(p.clone()).x) < 0.2 ? rnd(1, 3) : rnd(0, 0.8)); const s = rnd(0.008, 0.03); this.D.shard.spawn(q, v, s, s * rnd(0.5, 2), 0.0018, [0.93, 0.95, 0.94], 22); }
+        for (let i = 0; i < 34; i++) { const x = rnd(-0.6, 0.6), q = this.group.localToWorld(V3(x, 0, 0)); this.D.dust.spawn(q.x, q.y, q.z, rnd(-0.25, 0.25) + dir.x * 0.3, rnd(-0.05, 0.25), rnd(-0.25, 0.25) + dir.z * 0.3, rnd(2.2, 4), 0.06, 0.32, 0.55, 0.95, 0.96, 0.95, 1.2, 0.04); }
+        this.caps.forEach((c) => { const m = c.clone(); this.group.localToWorld(m.position.copy(c.position)); m.rotation.set(0, 0, Math.PI / 2); c.visible = false; this.D.piece(m, V3(rnd(-0.3, 0.3), 0, rnd(-0.3, 0.3)), V3(rnd(-6, 6), 0, rnd(-6, 6)), 0.0135, 0.0135); });
+        Snd.play('neon', p, { vol: 1 }); this.finish('Néon !');
+      } else {
+        for (let i = 0; i < 26; i++) { const a = rnd(0, TAU), el = rnd(-1, 1), q = c0.clone().add(V3(Math.cos(a) * 0.045, el * 0.045, Math.sin(a) * 0.045)), v = V3(Math.cos(a), el, Math.sin(a)).multiplyScalar(rnd(0.3, 1.5)).addScaledVector(dir, rnd(0.5, 2.5)); const s = rnd(0.004, 0.014); this.D.glass.spawn(q, v, s, s * rnd(0.6, 1.4), 0.0012, [0.98, 0.97, 0.94], 24); }
+        this.W.puff(c0, dir, 0.12, [0.95, 0.95, 0.95], 2); Snd.play('bulb', p, { vol: 0.9 }); this.finish('Ampoule !');
+      }
+    }
+    update() {}
+  }
+
+  /* ---------- bidon d'eau de 5 L : jets par les trous (Torricelli v = √(2 g h)), vidange, éclatement au fusil ---------- */
+  class Jug extends DObj {
+    constructor(D, x, y, z, o) {
+      super(D, 'jug', x, y, z); mats(); this.bx = 0.19; this.by = 0.27; this.bz = 0.12; this.hh = 0.15; this.rr = 0.08; this.lvl = o.lvl ?? 0.92; this.holes = [];
+      this.body = new THREE.Mesh(new THREE.BoxGeometry(this.bx, this.by, this.bz), M.plastic); this.body.position.y = -0.015; this.group.add(this.body); this.hitMeshes.push(this.body);
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.03, 10), M.plastic); neck.position.set(-0.05, 0.135, 0); this.group.add(neck);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.018, 10), new THREE.MeshStandardMaterial({ color: 0x2457a6, roughness: 0.5 })); cap.position.set(-0.05, 0.158, 0); this.group.add(cap);
+      const hd = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.02, 0.03), M.plastic); hd.position.set(0.045, 0.13, 0); this.group.add(hd);
+      this.water = new THREE.Mesh(new THREE.BoxGeometry(this.bx - 0.008, 1, this.bz - 0.008), M.water); this.group.add(this.water); this.setLvl();
+      this.reg();
+    }
+    setLvl() { const h = Math.max(0.001, (this.by - 0.01) * this.lvl); this.water.scale.y = h; this.water.position.y = -0.015 - this.by / 2 + 0.005 + h / 2; this.water.visible = this.lvl > 0.005; }
+    hit(hit, b, E, first) {
+      const p = hit.point, dir = b.dir, cal = calM(b), birdshot = b.pellet && b.type && b.type.id === 'bird';
+      const yl = this.body.worldToLocal(p.clone()).y + this.by / 2, wet = yl < (this.by - 0.01) * this.lvl;
+      if (wet && E > 1300 && !b.pellet) return this.burst(p, dir, E); // choc hydraulique : le bidon plein s'ouvre (réglage)
+      if (!birdshot || E > 4) { this.hole(this.body, p, hit.normal, cal * 0.55); this.holes.push({ l: this.body.worldToLocal(p.clone()), n: hit.normal.clone().transformDirection(this.body.matrixWorld.clone().invert()), a: Math.PI * (cal * 0.5) ** 2 }); }
+      const ex = !b.pellet ? this.exitOf(hit, b, this.bz + 0.1) : null;
+      if (ex) { this.hole(this.body, ex.point, ex.normal, cal * 0.8); this.holes.push({ l: this.body.worldToLocal(ex.point.clone()), n: ex.normal.clone().transformDirection(this.body.matrixWorld.clone().invert()), a: Math.PI * (cal * 0.65) ** 2 }); this.pass(b, ex.point, wet ? 0.45 : 0.9); }
+      // un bidon plein (5 kg) bouge à peine ; vide, il saute
+      const m = 0.2 + 5 * this.lvl, dv = clamp(Math.sqrt(E) * (b.pellet ? 0.01 : 0.03) / Math.sqrt(m * 8), 0.02, 3);
+      this.kick(dir.clone().multiplyScalar(dv).add(V3(0, dv * 0.5, 0)), V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(dv * 2));
+      if (first) { Snd.play('jug', p, { vol: 0.9 }); if (wet) Snd.play('squirt', p, { vol: 0.55, delay: 0.03 }); }
+      this.score('Bidon percé', false);
+    }
+    burst(p, dir, E) {
+      const c0 = this.group.position.clone(); this.vanish(); this.group.visible = false;
+      for (let i = 0; i < 12; i++) { const v = V3(rnd(-2, 2), rnd(0.5, 3), rnd(-2, 2)).addScaledVector(dir, rnd(1, 3)); const s = rnd(0.03, 0.08); this.D.shard.spawn(c0, v, s, s * rnd(0.6, 1.2), 0.004, [0.9, 0.92, 0.93], 14); }
+      this.D.splash(c0, dir, LIQ.water, 5 * this.lvl, 1.2, 160);
+      Snd.play('jug', p, { vol: 1, rate: 0.8 }); Snd.play('squirt', p, { vol: 1 }); Snd.play('melon', p, { vol: 0.5, rate: 0.7 });
+      this.finish('Bidon éclaté !');
+    }
+    tick(dt) {
+      if (!this.alive || !this.holes.length || this.lvl <= 0) return;
+      const up = V3(0, 1, 0).applyEuler(this.group.rotation).y, hW = (this.by - 0.01) * this.lvl; let flow = 0;
+      for (const j of this.holes) {
+        const yl = j.l.y + this.by / 2; if (yl > hW) continue;
+        const v = Math.sqrt(2 * G9 * (hW - yl)) * (up > 0.6 ? 1 : 0.5); flow += 0.61 * j.a * v; this.D.jet(this.body, j, v, LIQ.water, dt);
+      }
+      this.lvl = Math.max(0, this.lvl - flow * dt / ((this.bx - 0.008) * (this.bz - 0.008) * (this.by - 0.01))); this.setLvl(); this.D.flow += flow;
+      if (this.lvl < 0.15 && !this.done) this.finish('Bidon vidé');
+    }
+  }
+
+  /* ============================================================
+     LE MODE
+     ============================================================ */
+  const D = {
+    W: null, objs: [], pieces: [], statics: [], sup: [], puddles: [], moving: 0, destroyed: 0, flow: 0,
+    support(x, z, y, self) { // plus haute surface sous (x, z) à une hauteur inférieure à y
+      let f = 0;
+      for (let i = 0; i < this.sup.length; i++) { const s = this.sup[i]; if (s.y > f && s.y <= y && x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) f = s.y; }
+      for (let i = 0; i < this.objs.length; i++) { const o = this.objs[i]; if (!o.solid || !o.alive || o === self) continue; const t = o.top(); if (t > f && t <= y + 0.005 && o.contains(x, z)) f = t; }
+      return f;
+    },
+    wake(o) {},
+    wakeAbove(o) { this.objs.forEach((q) => { if (q.alive && q !== o && q.rest && !q.fixed && o.contains(q.group.position.x, q.group.position.z) && q.group.position.y > o.group.position.y) { q.rest = false; q.vel.set(rnd(-0.2, 0.2), 0, rnd(-0.2, 0.2)); } }); },
+    piece(mesh, vel, av, hh, rr) { if (this.pieces.length > 50) { const o = this.pieces.shift(); this.W.scene.remove(o.m); if (!o.rest) this.moving--; } this.pieces.push(new Piece(this, mesh, vel, av, hh, rr)); },
+    /* éclaboussure : vol (L) de liquide projeté, k = vigueur */
+    splash(p, dir, c, vol, k = 1, n) {
+      const N = n || Math.round(clamp(vol * 180, 12, 140));
+      for (let i = 0; i < N; i++) { const v = V3(rnd(-1, 1), rnd(0.2, 1.6), rnd(-1, 1)).multiplyScalar(rnd(0.6, 2.6) * k).addScaledVector(dir, rnd(0.5, 3) * k); this.liq.spawn(p.x + rnd(-0.03, 0.03), p.y + rnd(-0.03, 0.03), p.z + rnd(-0.03, 0.03), v.x, v.y, v.z, rnd(0.8, 1.6), rnd(0.04, 0.07), 0.025, 0.85, c[0], c[1], c[2], 0.3, G9); }
+      this.puddle(p.x + dir.x * 0.25, p.z + dir.z * 0.25, p.y, vol);
+    },
+    /* jet par un trou : particules lancées le long de la normale du trou à la vitesse v, flaque à l'arrivée */
+    jet(mesh, j, v, c, dt) {
+      const wp = mesh.localToWorld(j.l.clone()), n = j.n.clone().transformDirection(mesh.matrixWorld), rate = clamp(j.a / 6e-5, 0.4, 3) * 90 * clamp(v / 2, 0.3, 1.5);
+      j.acc = (j.acc || 0) + rate * dt;
+      while (j.acc >= 1) { j.acc -= 1; const vv = n.clone().multiplyScalar(v * rnd(0.92, 1.05)).add(V3(rnd(-0.08, 0.08), rnd(-0.05, 0.05), rnd(-0.08, 0.08))); this.liq.spawn(wp.x, wp.y, wp.z, vv.x, vv.y, vv.z, rnd(0.8, 1.4), 0.05, 0.03, 0.85, Math.min(1, c[0] + 0.12), Math.min(1, c[1] + 0.12), Math.min(1, c[2] + 0.1), 0.05, G9); }
+      // point d'arrivée du jet (chute libre) : la flaque grossit là
+      j.pt = (j.pt || 0) - dt; if (j.pt <= 0) { j.pt = 0.3; const hs = n.clone().multiplyScalar(v), floor = this.support(wp.x + hs.x * 0.2, wp.z + hs.z * 0.2, wp.y, null), h = Math.max(0.01, wp.y - floor), t = (hs.y + Math.sqrt(hs.y * hs.y + 2 * G9 * h)) / G9; this.puddle(wp.x + hs.x * t, wp.z + hs.z * t, wp.y, 0.61 * j.a * v * 0.3); }
+    },
+    puddle(x, z, yMax, vol) {
+      const y = this.support(x, z, yMax, null) + 0.003; let pd = this.puddles.find((q) => Math.hypot(q.x - x, q.z - z) < 0.25 && Math.abs(q.y - y) < 0.05);
+      if (!pd) { if (this.puddles.length >= 14) return; const m = new THREE.Mesh(M.gDisc, M.puddle); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.scale.setScalar(0.01); this.W.scene.add(m); pd = { x, z, y, m, v: 0 }; this.puddles.push(pd); }
+      pd.v += vol; pd.m.scale.setScalar(clamp(Math.sqrt(pd.v / 1000 / (Math.PI * 0.0015)), 0.03, 0.75)); // 1,5 mm d'épaisseur (réglage)
+    },
+    check() { if (this.destroyed >= this.objs.length && this.S && !this.S.end) { const S = this.S; S.end = true; const t = (performance.now() - S.t0) / 1000; const best = BEST.get('destroy'); const nb = !best || t < best; if (nb) BEST.set('destroy', t); Game.toast(`Tout est détruit en ${fmt(t)}${nb ? ' — record !' : ''}`, 4500); } },
+    clear() {
+      const W = this.W; if (!W) return;
+      this.objs.forEach((o) => { if (o.alive) W.removeTarget(o); else if (o.group.parent) o.group.parent.remove(o.group); }); this.objs = [];
+      this.pieces.forEach((p) => W.scene.remove(p.m)); this.pieces = []; this.statics.forEach((m) => W.scene.remove(m)); this.statics = [];
+      this.puddles.forEach((p) => W.scene.remove(p.m)); this.puddles = [];
+      [this.glass, this.shard, this.chunk, this.splinter].forEach((f) => f && f.clear()); this.liq && this.liq.clear(); this.dust && this.dust.p.forEach((p) => (p.life = 0));
+      this.moving = 0; this.destroyed = 0; this.hitSid = -1;
+    },
+  };
+  // positions des postes [x, z] (m) : tables à 5 et 8 m au centre, argiles à 20 m (distances de plinking au pistolet)
+  const LAY = { t1: -5, t2: -8, wood: [-4.2, -10], shelf: [-4.4, -14], mason: [4.2, -10.5], frame: [4.4, -14], clay: -20 };
+  const fmt = (t) => (t >= 60 ? Math.floor(t / 60) + ' min ' + Math.round(t % 60) + ' s' : t.toFixed(1).replace('.', ',') + ' s');
+
+  /* décor : tables, étagère, portique, avec leurs plateaux (surfaces d'appui) */
+  function scenery(W) {
+    mats(); const wood = M.wood, sup = D.sup;
+    const box = (w, h, d, x, y, z, mat, surf) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); RealTex.tileUV(m, 1); W.collider(m, surf || 'wood'); m.castShadow = true; m.receiveShadow = true; return m; };
+    const table = (x, z, w, d = 0.7, h = 0.9) => { box(w, 0.04, d, x, h - 0.02, z, wood); [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => box(0.06, h - 0.04, 0.06, x + sx * (w / 2 - 0.08), (h - 0.04) / 2, z + sz * (d / 2 - 0.08), M.post))); sup.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y: h }); return h; };
+    const T1 = table(0, LAY.t1, 3.4), T2 = table(0, LAY.t2, 4.4);
+    // étagère à vaisselle : deux planches, montants et rebord qui retient les assiettes debout
+    // trois allées pour que rien ne soit caché : au centre les tables puis les argiles, à gauche le bois devant l'étagère,
+    // à droite la maçonnerie (basse) devant le portique (haut)
+    const SX = LAY.shelf[0], SZ = LAY.shelf[1];
+    [-1.5, 1.5].forEach((sx) => box(0.05, 1.4, 0.4, SX + sx, 0.7, SZ, M.post));
+    [0.55, 1.15].forEach((y) => { box(3.0, 0.03, 0.4, SX, y, SZ, wood); sup.push({ x0: SX - 1.5, x1: SX + 1.5, z0: SZ - 0.2, z1: SZ + 0.2, y: y + 0.015 }); });
+    box(3.0, 0.03, 0.02, SX, 1.18, SZ + 0.17, M.post);
+    // portique pour ampoules et néons
+    const FX = LAY.frame[0], FZ = LAY.frame[1];
+    [-2.6, 2.6].forEach((sx) => box(0.1, 2.4, 0.1, FX + sx, 1.2, FZ, M.post)); box(5.4, 0.1, 0.1, FX, 2.35, FZ, M.post);
+    // rail pour les argiles
+    const CZ = LAY.clay;
+    [-2.4, 0, 2.4].forEach((sx) => box(0.05, 0.6, 0.05, sx, 0.3, CZ, M.post)); box(5.2, 0.05, 0.09, 0, 0.62, CZ, wood); sup.push({ x0: -2.6, x1: 2.6, z0: CZ - 0.045, z1: CZ + 0.045, y: 0.645 });
+    // butte de terre au fond (arrête les balles)
+    const berm = new THREE.Mesh(new THREE.BoxGeometry(17, 1.8, 2.5), RealTex.mat('dirt', 0xc9b79c)); berm.position.set(0, 0.9, CZ - 4); RealTex.tileUV(berm, 2); W.collider(berm, 'dirt');
+    return { T1, T2 };
+  }
+  function spawn(W) {
+    D.clear(); const { T1, T2 } = D.lay;
+    const add = (Cls, x, y, z, o) => new Cls(D, x, y, z, o || {});
+    // table 1 (5 m) : bouteilles et canettes
+    [[-1.4, 'beer', 0x2b7a46, 0.7, 'beer'], [-1.05, 'wine', 0x1d4a2a, 0, 0], [-0.7, 'beer', 0x6b3a12, 0.8, 'beer'], [-0.35, 'wine', 0xbfd4cc, 0.6, 'water'], [0, 'beer', 0x2b7a46, 0, 0]].forEach(([x, sh, col, fill, liq]) => add(Bottle, x, T1 + (sh === 'wine' ? 0.15 : 0.125), LAY.t1 - 0.05, { shape: sh, col, fill, liq }));
+    [[0.35, '#b8261f', false], [0.65, '#1f5fb8', true], [0.95, '#d0a020', false], [1.25, '#2e8b45', true], [1.5, '#b8261f', false]].forEach(([x, col, full]) => add(Can, x, T1 + 0.061, LAY.t1 - 0.05, { col, full }));
+    // table 2 (8 m) : fruits et bidons
+    add(Fruit, -1.6, T2 + 0.115, LAY.t2, { kind: 'melon' }); add(Fruit, -0.9, T2 + 0.115, LAY.t2 - 0.05, { kind: 'melon' });
+    add(Fruit, -0.35, T2 + 0.038, LAY.t2, { kind: 'orange' }); add(Fruit, -0.15, T2 + 0.038, LAY.t2 + 0.05, { kind: 'orange' }); add(Fruit, 0.1, T2 + 0.036, LAY.t2, { kind: 'apple' });
+    add(Jug, 0.75, T2 + 0.15, LAY.t2, { lvl: 0.95 }); add(Jug, 1.45, T2 + 0.15, LAY.t2, { lvl: 0.6 });
+    // étagère (14 m) : assiettes debout en haut, bols et tasses en bas
+    const [SX, SZ] = LAY.shelf, [FX, FZ] = LAY.frame, [WX, WZ] = LAY.wood, [MX, MZ] = LAY.mason;
+    [-1.1, -0.55, 0, 0.55, 1.1].forEach((x, i) => add(Ceramic, SX + x, 1.165 + 0.13 * Math.cos(0.18), SZ + 0.1, { kind: 'plate', col: i % 2 ? 0xe9eef2 : 0xf3efe6 }));
+    add(Ceramic, SX - 0.9, 0.565 + 0.033, SZ, { kind: 'bowl' }); add(Ceramic, SX - 0.3, 0.565 + 0.0475, SZ, { kind: 'mug', col: 0x2f5c8a }); add(Ceramic, SX + 0.3, 0.565 + 0.0475, SZ, { kind: 'mug' }); add(Ceramic, SX + 0.9, 0.565 + 0.033, SZ, { kind: 'bowl', col: 0xc9d8c0 });
+    // portique : ampoules et néons
+    [-1.9, -1.2, 1.2, 1.9].forEach((x, i) => add(Lamp, FX + x, 2.3 - 0.094 - [0.5, 0.35, 0.45, 0.3][i], FZ, { wire: [0.5, 0.35, 0.45, 0.3][i] }));
+    add(Lamp, FX, 1.65, FZ, { neon: true, wire: 0.65 }); add(Lamp, FX, 1.15, FZ, { neon: true, wire: 1.15, wx: 0.3 });
+    // bois : planches et piquets plantés
+    [[1.4, 0], [0.8, 1], [0.2, 0], [-0.4, 1], [-1.0, 0], [-1.6, 0]].forEach(([x, post]) => add(Wood, WX + x, 0, WZ, { post: !!post }));
+    // maçonnerie : parpaings au sol, briques posées dessus
+    add(Masonry, MX - 0.8, 0.1, MZ); add(Masonry, MX - 0.8, 0.3, MZ); add(Masonry, MX - 0.8, 0.4325, MZ, { brick: true });
+    add(Masonry, MX + 0.8, 0.1, MZ); add(Masonry, MX + 0.73, 0.2325, MZ, { brick: true }); add(Masonry, MX + 0.75, 0.2975, MZ - 0.01, { brick: true });
+    add(Masonry, MX - 1.8, 0.0325, MZ, { brick: true }); add(Masonry, MX + 1.8, 0.0325, MZ, { brick: true });
+    // argiles debout sur le rail
+    [-2.2, -1.4, -0.6, 0.6, 1.4, 2.2].forEach((x) => add(Ceramic, x, 0.645 + 0.055, LAY.clay, { kind: 'clay', lean: 0.05 }));
+  }
+
+  MODES.destroy = {
+    id: 'destroy', name: 'Destruction d’objets', icon: '✷', maps: ['outdoor'],
+    hint: 'Bouteilles, canettes, fruits, bidons, vaisselle, ampoules, néons, planches, piquets, parpaings, briques et argiles : chaque matière casse à sa façon selon le calibre. REMETTRE pour tout remettre en place.',
+    setup(G, W) {
+      D.W = W; D.objs = []; D.pieces = []; D.statics = []; D.puddles = []; D.sup = []; M = null; mats();
+      D.glass = new FragPool(D, M.gTet, M.shardGlass, 520, true, 0.09); D.shard = new FragPool(D, M.gTet, M.shardOpaque, 420, true, 0.09);
+      D.chunk = new FragPool(D, M.gIco, M.chunk, 420, false, 0.5); D.splinter = new FragPool(D, M.gBox, M.splinter, 260, true, 0.05);
+      D.liq = new Drops(D, 900); D.dust = new Particles(W.scene, 160, false);
+      D.lay = scenery(W); spawn(W); D.S = G.modeState; G.modeState.t0 = null; G.modeState.end = false; G.modeState.trT = 0;
+      Snd.load();
+    },
+    tick(G, dt) {
+      const W = G.world, S = G.modeState, sdt = W.slowmo ? dt * 0.12 : dt; Snd.load();
+      const ps = W.fxN.mat.uniforms.scale.value; D.liq.setScale(ps); D.dust.setScale(ps);
+      if (S.t0 == null && W.session.shots > 0) S.t0 = performance.now();
+      D.flow = 0;
+      for (let i = 0; i < D.objs.length; i++) { const o = D.objs[i]; if (o.tick) o.tick(sdt); }
+      for (let i = 0; i < D.pieces.length; i++) D.pieces[i].update(sdt);
+      D.glass.update(sdt); D.shard.update(sdt); D.chunk.update(sdt); D.splinter.update(sdt); D.liq.update(sdt); D.dust.update(sdt);
+      // filet d'eau : morceaux de l'enregistrement enchaînés tant qu'un jet coule
+      S.trT -= dt; if (D.flow > 1e-6 && S.trT <= 0) { S.trT = 0.42; const src = D.objs.find((o) => o.alive && ((o.holes && o.holes.length) || (o.jets && o.jets.length))); if (src) Snd.play('trickle', src.group.position, { vol: clamp(D.flow / 1.5e-4, 0.15, 0.8), part: [rnd(0.1, 1.8), 0.6], fade: 0.12 }); }
+      const t = S.t0 == null ? 0 : (S.end ? S.tEnd || (S.tEnd = (performance.now() - S.t0) / 1000) : (performance.now() - S.t0) / 1000);
+      HUD.objective(`Objets détruits : ${D.destroyed} / ${D.objs.length}${S.t0 == null ? ' · le chrono part au premier tir' : ' · ' + fmt(t)}`);
+    },
+    reset(G) { const S = G.modeState; spawn(G.world); S.t0 = null; S.end = false; S.tEnd = 0; G.world.session.reset(); G.toast('Objets remis en place'); },
+  };
+
+  return { D, Snd, energy, massG, classes: { Bottle, Can, Fruit, Wood, Masonry, Ceramic, Lamp, Jug } };
+})();
+
+/* ============================================================
+   V25 : mode « Tir aux oiseaux » (MODES.birds) — colverts qui décollent de l'étang, pigeons ramiers et tourterelles
+   qui sortent de la lisière. Inclus seulement avec BUILD_WITH=oiseaux tant qu'il n'est pas validé.
+
+   Faits mesurés (reports/Réalisme sonore des jeux vidéo.md) : colvert 55,7 km/h (15,5 m/s) en vol local et 8,4-8,9 Hz de
+   battement ; tourterelle des bois 7,1-7,9 Hz ; pigeon biset 8,7 Hz ; canards tirés entre 18 et 41 m (table de Roster).
+   Les clips des modèles libres battent trop lentement : leur cadence est MESURÉE au chargement (pics de la piste de l'aile)
+   et action.timeScale = cadence de l'espèce / cadence du clip.
+
+   Gerbe de cendrée : le moteur ne lance que 30 plombs visibles, alors qu'une charge de 28 g de n° 7,5 en compte environ 350
+   (table « pellets per ounce », Wikipedia Shotgun shell ; charge de 28 g supposée). La touche se calcule donc sur la
+   densité réelle de la gerbe : loi normale dont l'écart se déduit du choke (part des plombs dans un cercle de 76 cm à
+   36,6 m : cylindrique 40 %, quart 50 %, demi 60 %, full 70 % ; Wikipedia Choke), vitesse et énergie de chaque plomb au
+   moment où le nuage atteint l'oiseau (traînée du moteur). Énergie minimale par plomb et surface présentée : RÉGLAGES
+   indicatifs (ils donnent une portée utile d'environ 40 m sur le pigeon, un peu moins sur le colvert).
+   Chevrotine, balle slug, pistolet ou carabine : touche directe sur le volume de l'oiseau (moteur balistique).
+   Sobre : l'oiseau touché tombe (quelques plumes), sans sang. Un compteur montre les oiseaux blessés qui s'éloignent.
+   ============================================================ */
+const Oiseaux = (() => {
+  const G9 = 9.81, PELLETS_75 = 350, M_75 = 0.08 / 1000;
+  /* espèces : longueur, envergure (m), cadence (Hz), vitesse de croisière (m/s), virage max (rad/s), surface présentée (m²), énergie mini par plomb (J) */
+  const SP = {
+    duck: { name: 'Colverts', one: 'Colvert', len: 0.58, span: 0.9, hz: 8.6, speed: [14.5, 16.5], turn: 1.1, area: 0.06, emin: 2.6 },
+    pigeon: { name: 'Pigeons ramiers', one: 'Pigeon', len: 0.41, span: 0.72, hz: 8.7, speed: [15, 20], turn: 1.8, area: 0.035, emin: 2.0, model: 'pigeon', clip: 'fly', glide: 'Gliding' },
+    dove: { name: 'Tourterelles', one: 'Tourterelle', len: 0.3, span: 0.5, hz: 7.5, speed: [14, 18], turn: 2.6, area: 0.022, emin: 1.8, model: 'dove', clip: 'Wings Flapping' },
+  };
+  const POND = { x: 0, z: -22, rx: 7, rz: 4.5, y: 0.1 };
+  const SERIES = 10;
+
+  /* ---------- sons réels (planche assets/audio/s_birds.mp3) ---------- */
+  const Snd = {
+    buf: null, clips: null, loading: false, voices: 0, last: {},
+    load() { if (this.buf || this.loading || !SFX.ready()) return; this.loading = true; const ctx = SFX.tools().ctx; (async () => { try { const j = await (await fetch(Assets.base + 'audio/s_birds.json')).json(); const ab = await (await fetch(Assets.base + j.file)).arrayBuffer(); this.buf = await new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)); this.clips = j.clips; } catch (e) { this.loading = false; } })(); },
+    play(name, pos, o = {}) {
+      const T = SFX.tools(), ctx = T.ctx; if (!ctx || ctx.state !== 'running' || App.paused || !this.buf || !this.clips[name] || this.voices > 14) return false;
+      const W = Game.world, cam = W && W.camera, dist = cam ? cam.position.distanceTo(pos) : 20, pan = W ? W.pan(pos) : 0;
+      const L = this.clips[name]; let i = (Math.random() * L.length) | 0; if (L.length > 1 && i === this.last[name]) i = (i + 1) % L.length; this.last[name] = i;
+      const [off, dur] = L[i], t0 = ctx.currentTime + dist / 343 + (o.delay || 0), src = ctx.createBufferSource(); src.buffer = this.buf; src.playbackRate.value = (o.rate || 1) * rnd(0.96, 1.04);
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = clamp(20000 * Math.pow(0.5, Math.max(0, dist - 15) / 40), 1800, 20000);
+      const g = ctx.createGain(); g.gain.value = (o.vol ?? 1) * 0.55 / (1 + dist / 12); src.connect(f); f.connect(g); T.route(g, 1, o.rev ?? 0.25, pan);
+      src.start(t0, off, dur); this.voices++; src.onended = () => { this.voices--; }; return true;
+    },
+  };
+
+  /* ---------- modèles : chargement, orientation automatique, cadence mesurée ---------- */
+  const MOD = {}, FLIP = {};
+  function clipHz(clip) { // nombre de battements de la piste d'os qui bouge le plus, divisé par la durée du clip
+    let best = null, bestV = 0; const q0 = new THREE.Quaternion(), q = new THREE.Quaternion();
+    clip.tracks.forEach((t) => { if (!t.name.endsWith('.quaternion') || t.times.length < 4) return; q0.fromArray(t.values, 0); const a = []; for (let i = 0; i < t.times.length; i++) { q.fromArray(t.values, i * 4); a.push(q0.angleTo(q)); } const m = a.reduce((s, x) => s + x, 0) / a.length, v = a.reduce((s, x) => s + (x - m) ** 2, 0) / a.length; if (v > bestV) { bestV = v; best = { a, t: t.times }; } });
+    if (!best) return 0; const a = best.a, lo = Math.min(...a), hi = Math.max(...a), th = lo + (hi - lo) * 0.6; let peaks = 0;
+    for (let i = 0; i < a.length; i++) { const p = a[(i - 1 + a.length) % a.length], n = a[(i + 1) % a.length]; if (a[i] >= th && a[i] >= p && a[i] > n) peaks++; }
+    return Math.max(1, peaks) / clip.duration;
+  }
+  function load(id) {
+    if (MOD[id]) return MOD[id].p;
+    const m = MOD[id] = { ready: false };
+    m.p = new Promise((res) => {
+      new THREE.GLTFLoader().load(Assets.base + `web/bird_${id}/bird_${id}.json`, (g) => {
+        const sc = g.scene; sc.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(sc), size = box.getSize(V3()), c = box.getCenter(V3());
+        const span = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z';
+        let head = null; sc.traverse((n) => { if (!head && /head|face/i.test(n.name)) head = n; if (n.isMesh) { n.frustumCulled = false; n.castShadow = false; } });
+        // axe des ailes = plus grande dimension ; avant = côté de l'os de la tête ; haut = troisième axe (vers +Y du fichier)
+        const hp = head ? head.getWorldPosition(V3()) : c.clone().add(V3(0, 0, 1)), fwd = hp.sub(c), other = ['x', 'y', 'z'].filter((a) => a !== span);
+        const ax = Math.abs(fwd[other[0]]) >= Math.abs(fwd[other[1]]) ? other[0] : other[1], upAx = other.find((a) => a !== ax);
+        const F = V3(); F[ax] = Math.sign(fwd[ax]) || 1; const U = V3(); U[upAx] = FLIP[id] ? -1 : 1; const X = V3().crossVectors(U, F);
+        // base (X, U, F) du modèle -> (X, Y, Z) du jeu : l'oiseau regarde +Z, ailes sur X
+        const qm = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, U, F)).invert(); m.axes = span + ax + upAx;
+        if (id === 'pigeon') sc.traverse((n) => { if (n.isMesh && n.material) n.material.color.setHex(0x8e97a4); }); // texture d'origine très pâle : teinte gris bleuté du pigeon
+        m.scene = sc; m.anims = g.animations; m.q = qm; m.c = c; m.k = 1 / size[span]; m.head = !!head;
+        m.hz = {}; g.animations.forEach((a) => (m.hz[a.name] = clipHz(a)));
+        m.ready = true; res(m);
+      }, undefined, () => { m.failed = true; res(m); });
+    });
+    return m.p;
+  }
+  function cloneSkinned(src) { // copie qui partage géométries et matériaux, avec son propre squelette
+    const clone = src.clone(true), a = [], b = []; src.traverse((n) => a.push(n)); clone.traverse((n) => b.push(n));
+    const map = new Map(); a.forEach((n, i) => map.set(n, b[i]));
+    b.forEach((n, i) => { if (n.isSkinnedMesh) { const s = a[i]; const sk = s.skeleton.clone(); sk.bones = s.skeleton.bones.map((bn) => map.get(bn)); n.bind(sk, s.bindMatrix); } });
+    return clone;
+  }
+
+  /* ---------- colvert procédural (aucun colvert libre animé en vol) : fuseau, tête, bec, queue, ailes à deux segments ---------- */
+  let DM = null;
+  function duckMats() {
+    if (DM) return DM; const std = (c, r = 0.6, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: C(c), roughness: r }, o));
+    const wing = canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#7d7468'; g.fillRect(0, 0, w, h); g.fillStyle = '#5c5448'; for (let i = 0; i < 9; i++) g.fillRect(i * 14, h * 0.55, 3, h * 0.45); g.fillStyle = '#2a4fa8'; g.fillRect(w * 0.18, h * 0.62, w * 0.3, h * 0.2); g.fillStyle = '#f2f2ee'; g.fillRect(w * 0.18, h * 0.58, w * 0.3, h * 0.04); g.fillRect(w * 0.18, h * 0.82, w * 0.3, h * 0.04); });
+    const hen = canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#8a6a48'; g.fillRect(0, 0, w, h); for (let i = 0; i < 260; i++) { g.fillStyle = Math.random() < 0.5 ? '#4e3a26' : '#b8946a'; g.fillRect(Math.random() * w, Math.random() * h, 3, 2); } });
+    DM = { head: std(0x1a5a2c, 0.3, { metalness: 0.3 }), collar: std(0xf4f4f0), chest: std(0x6a3a24, 0.55), body: std(0x9e9c94, 0.7), tail: std(0x222222, 0.5), bill: std(0xd8b830, 0.5), billF: std(0xc87a28, 0.5), wing: std(0xffffff, 0.7, { map: wing, side: THREE.DoubleSide }), hen: std(0xffffff, 0.75, { map: hen }), henHead: std(0x6e5236, 0.7),
+      gBody: new THREE.SphereGeometry(1, 12, 9), gHead: new THREE.SphereGeometry(1, 10, 8), gBill: new THREE.BoxGeometry(0.035, 0.012, 0.055), gTail: new THREE.ConeGeometry(0.05, 0.1, 6), gWing: new THREE.PlaneGeometry(1, 1), gNeck: new THREE.CylinderGeometry(0.028, 0.04, 0.09, 8) };
+    return DM;
+  }
+  function buildDuck(drake) {
+    const M = duckMats(), g = new THREE.Group(); const add = (geo, mat, sx, sy, sz, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; };
+    add(M.gBody, drake ? M.body : M.hen, 0.12, 0.095, 0.25, 0, 0, 0); if (drake) add(M.gBody, M.chest, 0.105, 0.085, 0.12, 0, 0.005, 0.13);
+    add(M.gNeck, drake ? M.head : M.henHead, 1, 1, 1, 0, 0.045, 0.22, 1.1); if (drake) add(new THREE.TorusGeometry(0.033, 0.006, 5, 12), M.collar, 1, 1, 1, 0, 0.035, 0.205, 1.1);
+    add(M.gHead, drake ? M.head : M.henHead, 0.042, 0.04, 0.05, 0, 0.075, 0.275); add(M.gBill, drake ? M.bill : M.billF, 1, 1, 1, 0, 0.065, 0.33);
+    add(M.gTail, drake ? M.tail : M.hen, 1, 1, 1, 0, 0.01, -0.25, -Math.PI / 2);
+    const wings = [-1, 1].map((s) => { const sh = new THREE.Group(); sh.position.set(s * 0.07, 0.04, 0.04); g.add(sh); const inner = new THREE.Mesh(M.gWing, M.wing); inner.scale.set(0.2, 0.17, 1); inner.position.x = s * 0.1; inner.rotation.x = -Math.PI / 2; sh.add(inner); const el = new THREE.Group(); el.position.x = s * 0.2; sh.add(el); const outer = new THREE.Mesh(M.gWing, M.wing); outer.scale.set(0.23, 0.13, 1); outer.position.set(s * 0.115, 0, -0.02); outer.rotation.x = -Math.PI / 2; el.add(outer); return { sh, el, s }; });
+    g.userData.wings = wings; return g;
+  }
+
+  /* ---------- l'oiseau ---------- */
+  class Bird {
+    constructor(B, kind, pos, o = {}) {
+      this.B = B; this.W = B.W; this.kind = kind; this.sp = SP[kind]; this.alive = true; this.state = o.sit ? 'sit' : 'fly'; this.t = 0; this.ph = rnd(0, TAU);
+      this.root = new THREE.Group(); this.root.position.copy(pos); this.vel = o.vel ? o.vel.clone() : V3(); this.speed = rnd(this.sp.speed[0], this.sp.speed[1]); this.wp = o.wp || []; this.flare = 0; this.bank = 0;
+      this.body = new THREE.Group(); this.root.add(this.body);
+      if (kind === 'duck') { this.model = buildDuck(Math.random() < 0.6); this.body.add(this.model); this.wings = this.model.userData.wings; }
+      else if (!MOD[this.sp.model] || !MOD[this.sp.model].ready) { this.model = buildDuck(false); this.body.add(this.model); this.wings = this.model.userData.wings; }
+      else { const m = MOD[this.sp.model]; const inner = cloneSkinned(m.scene); const piv = new THREE.Group(); piv.quaternion.copy(m.q); inner.position.copy(m.c).negate(); piv.add(inner); piv.scale.setScalar(m.k * this.sp.span); this.body.add(piv); this.model = piv;
+        this.mixer = new THREE.AnimationMixer(inner); const clip = m.anims.find((a) => a.name === this.sp.clip) || m.anims[0]; this.act = this.mixer.clipAction(clip); this.act.play(); this.act.time = rnd(0, clip.duration); this.ts = this.sp.hz / (m.hz[clip.name] || this.sp.hz); this.act.timeScale = this.ts;
+        const gl = this.sp.glide && m.anims.find((a) => a.name.includes(this.sp.glide)); if (gl) { this.gAct = this.mixer.clipAction(gl); this.gAct.play(); this.gAct.weight = 0; } }
+      // volume touché par les balles et la chevrotine (invisible, toujours « visible » pour le moteur)
+      this.col = new THREE.Mesh(B.gCol, B.mCol); this.col.scale.set(this.sp.span * 0.42, this.sp.len * 0.22, this.sp.len * 0.5); this.root.add(this.col); this.hitMeshes = [this.col]; this.group = this.root;
+      this.col.userData.surface = 'prop'; this.W.addTarget(this, false); this.tgt = true; this.glideT = rnd(1.5, 4); this.gliding = 0;
+      if (this.state === 'fly' && this.vel.lengthSq() < 0.01) this.vel.set(0, 0, this.speed);
+    }
+    onHit(hit, b) {
+      if (!this.alive || this.state === 'fall' || this.state === 'down') return false;
+      if (b.pellet && b.type && b.type.id === 'bird') { this.W.fire(hit.point.clone().addScaledVector(b.dir, this.sp.span), b.dir.clone(), b.ammoKey, { mv: b.speed, pellet: true, type: b.type, cont: true }); return true; } // cendrée : calculée sur la gerbe réelle
+      const E = 0.5 * ((b.pellet ? 3.5 : (typeof GB !== 'undefined' && GB[b.ammoKey + ':' + (b.type ? b.type.id : '')] || AMMO[b.ammoKey] || { m: 8 }).m || 8) / 1000) * b.speed * b.speed;
+      this.B.down(this, E, 1, hit.point.distanceTo(this.W.player.pos), b.pellet ? 'chevrotine' : 'balle');
+      return true;
+    }
+    die(E, net) { // tué net : ailes repliées, il garde l'élan ; sinon (aile touchée) : spirale
+      this.state = 'fall'; this.net = net; if (this.tgt) { this.tgt = false; this.W.removeTarget(this); this.W.scene.add(this.root); } /* plus de collision : les balles suivantes passent */ this.spin = net ? V3(rnd(-3, 3), rnd(-2, 2), rnd(-6, 6)) : V3(0, rnd(2.5, 4) * (Math.random() < 0.5 ? -1 : 1), 0);
+      if (this.act) { this.act.timeScale = net ? 0 : this.ts * 0.35; if (this.gAct) this.gAct.weight = 0; }
+      const p = this.root.position; this.B.feathers(p, this.kind);
+    }
+    update() {} // la boucle des cibles du monde : rien, le mode fait avancer l'oiseau (step) une seule fois par image
+    step(dt) {
+      const p = this.root.position; this.t += dt;
+      if (this.mixer) this.mixer.update(dt);
+      if (this.state === 'sit' && this.goT != null) { this.goT -= dt; if (this.goT <= 0) { const away = this.away; this.goT = null; this.state = 'fly'; this.vel.copy(away).multiplyScalar(2.5); this.vel.y = 4; this.climb = rnd(1.8, 2.6); this.climbV = rnd(3.5, 4.5); const q = p.clone(); this.wp = [q.clone().add(away.clone().multiplyScalar(30)).setY(rnd(9, 14)), q.clone().add(away.clone().multiplyScalar(160)).setY(rnd(14, 22))]; this.B.feathers && this.B.splashUp(p); } }
+      if (this.state === 'sit') { p.y = POND.y + Math.sin(this.t * 1.6 + this.ph) * 0.01; this.body.rotation.z = Math.sin(this.t * 1.1 + this.ph) * 0.04; if (this.wings) this.flap(0, true); return; }
+      if (this.state === 'down') { this.downT += dt; if (this.onWater) p.y = POND.y + Math.sin(this.t * 1.4) * 0.006; return; }
+      if (this.state === 'fall') {
+        this.vel.y -= G9 * (this.net ? 1 : 0.55) * dt; const sp = this.vel.length(); this.vel.multiplyScalar(Math.exp(-0.18 * sp * dt / 4));
+        if (!this.net) { const a = this.spin.y * dt; this.vel.applyAxisAngle(V3(0, 1, 0), a); this.body.rotation.z = lerp(this.body.rotation.z, 0.9 * Math.sign(this.spin.y), 1 - Math.exp(-3 * dt)); }
+        else { this.body.rotation.x += this.spin.x * dt; this.body.rotation.z += this.spin.z * dt; }
+        p.addScaledVector(this.vel, dt); this.face(dt, !this.net);
+        if (this.wings) this.flap(this.net ? 0.15 : 0.6, this.net);
+        const wet = inPond(p.x, p.z), floor = wet ? POND.y : 0.05;
+        if (p.y <= floor) { p.y = floor; this.state = 'down'; this.downT = 0; this.onWater = wet; this.vel.set(0, 0, 0); this.body.rotation.set(wet ? 0 : rnd(-0.3, 0.3), 0, wet ? 0 : 1.3); this.B.landed(this, wet); }
+        return;
+      }
+      // vol : direction voulue vers le point suivant, virage limité, inclinaison du virage, vitesse de croisière
+      const sp = this.sp, tgt = this.wp[0];
+      if (tgt && p.distanceTo(tgt) < 7) this.wp.shift();
+      const want = (this.wp[0] ? this.wp[0].clone().sub(p) : this.vel.clone()).normalize();
+      if (this.kind === 'dove') want.applyAxisAngle(V3(0, 1, 0), Math.sin(this.t * 3.4 + this.ph) * 0.55); // vol en zigzag
+      if (this.fw > 0) this.fw -= dt; else if (this.flare > 0) { this.flare -= dt; want.y += 0.5; const away = p.clone().sub(this.W.player.pos).setY(0).normalize(); want.addScaledVector(away, 0.6).normalize(); }
+      const v = this.vel.length() || 1, cur = this.vel.clone().multiplyScalar(1 / v), ang = cur.angleTo(want), maxA = sp.turn * (this.flare > 0 ? 1.6 : 1) * dt;
+      const yawErr = Math.atan2(cur.x * want.z - cur.z * want.x, cur.x * want.x + cur.z * want.z);
+      const dir = ang > maxA ? cur.clone().lerp(want, maxA / ang).normalize() : want;
+      const vt = (this.state === 'hurt' ? 0.7 : 1) * this.speed * (this.flare > 0 ? 1.25 : 1) * (this.climb > 0 ? 0.75 : 1), nv = lerp(v, vt, 1 - Math.exp(-0.9 * dt));
+      this.vel.copy(dir).multiplyScalar(nv); if (this.state === 'hurt') this.vel.y -= 0.8;
+      if (this.climb > 0) { this.climb -= dt; this.vel.y = Math.max(this.vel.y, this.climbV); }
+      p.addScaledVector(this.vel, dt);
+      this.bank = lerp(this.bank, clamp(Math.atan(nv * clamp(yawErr, -1, 1) * sp.turn / G9), -1.0, 1.0), 1 - Math.exp(-4 * dt));
+      this.face(dt, true);
+      // phases de plané du pigeon (clip « Gliding »), sinon battement à la cadence de l'espèce
+      if (this.gAct) { this.glideT -= dt; if (this.glideT <= 0) { this.gliding = this.gliding > 0 ? 0 : rnd(0.5, 1.1); this.glideT = this.gliding || rnd(2, 4.5); } const w = this.gliding > 0 && this.vel.y < 1 && this.flare <= 0 ? 1 : 0; this.gAct.weight = lerp(this.gAct.weight, w, 1 - Math.exp(-6 * dt)); this.act.weight = 1 - this.gAct.weight; }
+      if (this.wings) this.flap(1, false);
+      if (p.length() > 170 || p.y > 70) this.B.leave(this);
+    }
+    face(dt, level) { const d = this.vel.clone(); if (d.lengthSq() < 1e-4) return; const yaw = Math.atan2(d.x, d.z), pitch = -Math.atan2(d.y, Math.hypot(d.x, d.z)); this.root.rotation.set(0, yaw, 0); if (level) { this.body.rotation.x = lerp(this.body.rotation.x, pitch * 0.8, 1 - Math.exp(-5 * dt)); if (this.state !== 'fall') this.body.rotation.z = -this.bank; } }
+    flap(k, fold) { // ailes du colvert : sinusoïde à la cadence mesurée, segment externe en retard de phase
+      const a = Math.sin(TAU * this.sp.hz * this.t + this.ph); this.wings.forEach((w) => { const s = w.s; if (fold) { w.sh.rotation.set(0, s * 1.35, s * -0.25); w.el.rotation.set(0, s * 1.6, 0); return; } w.sh.rotation.set(0, 0, s * (0.15 + 0.75 * a * k)); w.el.rotation.set(0, 0, s * (0.25 * Math.sin(TAU * this.sp.hz * this.t + this.ph - 0.9) * k)); });
+    }
+    remove() { this.alive = false; if (this.tgt) { this.tgt = false; this.W.removeTarget(this); } if (this.root.parent) this.root.parent.remove(this.root); }
+  }
+  const inPond = (x, z) => ((x - POND.x) / POND.rx) ** 2 + ((z - POND.z) / POND.rz) ** 2 < 1;
+
+  /* ---------- le mode ---------- */
+  const B = {
+    W: null, birds: [], clouds: [], pend: {}, S: null,
+    feathers(p, kind) { const c = kind === 'duck' ? [0.55, 0.48, 0.4] : kind === 'dove' ? [0.78, 0.68, 0.58] : [0.7, 0.72, 0.76]; for (let i = 0; i < 14; i++) this.fx.spawn(p.x, p.y, p.z, rnd(-1.2, 1.2), rnd(-0.3, 1), rnd(-1.2, 1.2), rnd(1.5, 3), 0.05, 0.04, 0.85, c[0], c[1], c[2], 2.2, 0.25); },
+    landed(b, wet) { if (wet) { const p = b.root.position; for (let i = 0; i < 26; i++) this.fx.spawn(p.x, POND.y + 0.02, p.z, rnd(-1.2, 1.2), rnd(1.5, 3.5), rnd(-1.2, 1.2), rnd(0.5, 0.9), 0.05, 0.03, 0.8, 0.85, 0.9, 0.95, 0.5, G9); this.ring(p); Snd.play('splash', p, { vol: 0.9 }); } else { SFX.impact('dirt', b.root.position.distanceTo(this.W.player.pos), this.W.pan(b.root.position)); } },
+    splashUp(p) { for (let i = 0; i < 10; i++) this.fx.spawn(p.x, POND.y + 0.03, p.z, rnd(-0.8, 0.8), rnd(0.8, 2), rnd(-0.8, 0.8), rnd(0.4, 0.8), 0.04, 0.025, 0.75, 0.85, 0.9, 0.95, 0.5, G9); this.ring(p); },
+    ring(p) { const m = new THREE.Mesh(this.gRing, this.mRing.clone()); m.rotation.x = -Math.PI / 2; m.position.set(p.x, POND.y + 0.01, p.z); m.userData.t = 0; this.W.scene.add(m); this.rings.push(m); },
+    /* oiseau atteint : n plombs (ou une balle) d'énergie E chacun */
+    down(b, E, n, dist, how) {
+      const S = this.S, net = E * n > 25 || how !== 'cendrée' || Math.random() < 0.55; b.die(E, net); S.down++; S.mDown++;
+      this.hit({ score: 1, label: `${b.sp.one} tombé · ${Math.round(dist)} m${how === 'cendrée' ? ' · ' + n + ' plomb' + (n > 1 ? 's' : '') : ''}`, kind: 'bird', dist, target: b, fresh: true });
+    },
+    /* une cartouche qui fait tomber deux oiseaux ne compte qu'une touche (précision ≤ 100 %), mais les deux points */
+    hit(h) { const Ss = this.W.session, sid = Ss.shots; if (this.hitSid === sid) { Ss.score += h.score; Ss.last = h; HUD.hit(h); HUD.stats(Game); } else { this.hitSid = sid; Ss.hit(h); } },
+    hurt(b, n, dist) { if (b.state === 'hurt') return; b.state = 'hurt'; b.flare = 2; this.feathers(b.root.position, b.kind); this.S.mHurt++; HUD.toast(`${b.sp.one} touché (${n} plomb${n > 1 ? 's' : ''}, ${Math.round(dist)} m) : il s'éloigne blessé`, 2200); },
+    leave(b) { if (b.state === 'hurt') this.S.hurt++; b.remove(); },
+    /* gerbe de cendrée : nuage qui avance à la vitesse des plombs (traînée k v²) et s'élargit selon le choke */
+    cloud(list) {
+      const o = V3(), d = V3(); list.forEach((x) => { o.add(x.o); d.add(x.d); }); o.multiplyScalar(1 / list.length); d.normalize();
+      const w = Game.weapon, ch = (w && w.st && w.st.choke) || 1, pct = ch >= 1.15 ? 0.4 : ch >= 0.9 ? 0.5 : ch >= 0.7 ? 0.6 : 0.7;
+      const sig = 0.381 / 36.6 / Math.sqrt(2 * Math.log(1 / (1 - pct))), x = list[0], k = (AMMO['12ga'].k) * (x.type.kK || 1);
+      this.clouds.push({ o, d, v0: x.mv, k, t: 0, sig, done: new Set(), shot: this.W.session.shots });
+      this.birds.forEach((b) => { if (b.state === 'fly' && b.root.position.distanceTo(o) < 70) { b.flare = 1.6; b.fw = 0.1 + b.root.position.distanceTo(o) / 343; } }); // envol en désordre au coup de feu
+    },
+    tickClouds(dt) {
+      for (let i = this.clouds.length - 1; i >= 0; i--) {
+        const c = this.clouds[i]; c.t += dt; const s = Math.log(1 + c.k * c.v0 * c.t) / c.k;
+        for (const b of this.birds) {
+          if (c.done.has(b) || (b.state !== 'fly' && b.state !== 'hurt' && b.state !== 'sit')) continue;
+          const rel = b.root.position.clone().sub(c.o), a = rel.dot(c.d); if (a > s || a < 1) continue; c.done.add(b);
+          const ta = (Math.exp(c.k * a) - 1) / (c.k * c.v0), ctr = c.d.clone().multiplyScalar(a); ctr.y -= 0.5 * G9 * ta * ta;
+          const r = rel.sub(ctr).length(), sl = c.sig * a + 0.01, v = c.v0 * Math.exp(-c.k * a), E = 0.5 * M_75 * v * v;
+          const lam = PELLETS_75 * b.sp.area / (TAU * sl * sl) * Math.exp(-r * r / (2 * sl * sl)), n = poisson(lam);
+          if (Game.modeState) Game.modeState.lastCloud = { a: +a.toFixed(1), r: +r.toFixed(2), lam: +lam.toFixed(2), n, E: +E.toFixed(2) };
+          if (!n) continue;
+          const pv = E >= b.sp.emin ? 0.3 : 0.04 * E / b.sp.emin, pk = 1 - Math.pow(1 - pv, n); // part de plombs qui touchent un organe vital : réglage
+          if (Math.random() < pk) this.down(b, E, n, a, 'cendrée'); else this.hurt(b, n, a);
+        }
+        if (c.t > 0.6) this.clouds.splice(i, 1);
+      }
+    },
+    /* une manche : un vol d'une espèce */
+    launch() {
+      const S = this.S; if (S.n >= SERIES) { S.n = 0; S.down = 0; S.hurt = 0; S.shots0 = this.W.session.shots; S.done = false; }
+      this.birds.forEach((b) => { if (b.state !== 'down' && b.state !== 'sit') b.remove(); }); this.birds = this.birds.filter((b) => b.alive);
+      S.n++; S.mDown = 0; S.mHurt = 0; S.active = true; S.wait = 0;
+      const kinds = ['duck', 'pigeon', 'dove'], kind = S.forceKind || kinds[(S.n - 1) % 3 === 0 ? 0 : Math.random() < 0.5 ? 1 : 2]; S.kind = kind;
+      const P = this.W.player.pos;
+      if (kind === 'duck') { // les colverts posés sur l'étang décollent : saut, montée raide, puis fuite
+        this.birds.filter((b) => b.state === 'sit').forEach((b, i) => {
+          const away = V3(rnd(-0.8, 0.8), 0, -1).normalize(); if (Math.random() < 0.4) away.set(Math.sign(b.root.position.x - P.x || 1), 0, rnd(-0.6, -0.2)).normalize();
+          b.away = away; b.goT = i * rnd(0.06, 0.18); // décollage décalé de quelques dixièmes
+        });
+        Snd.play('duck_takeoff', V3(POND.x, 0.3, POND.z), { vol: 1 }); Snd.play('duck_call', V3(POND.x, 3, POND.z - 4), { vol: 0.8, delay: 0.6 });
+      } else { // pigeons ou tourterelles sortent de la lisière et traversent devant le poste
+        const n = kind === 'pigeon' ? (3 + Math.random() * 5) | 0 : (1 + Math.random() * 3) | 0, side = Math.random() < 0.5 ? -1 : 1, incoming = Math.random() < 0.3;
+        const z0 = -rnd(70, 78), x0 = incoming ? rnd(-10, 10) : side * rnd(15, 35), y0 = rnd(10, 14), dz = -rnd(18, 34), alt = kind === 'pigeon' ? rnd(10, 18) : rnd(6, 12);
+        for (let i = 0; i < n; i++) {
+          const off = V3(rnd(-3, 3), rnd(-1.2, 1.2), rnd(-4, 4)), p0 = V3(x0, y0, z0).add(off);
+          const wp = incoming ? [V3(x0 * 0.3, alt + 4, dz).add(off), V3(rnd(-6, 6), alt + 6, 30).add(off), V3(rnd(-20, 20), alt + 10, 160)] : [V3(x0 * 0.4, alt, dz).add(off), V3(-side * 40, alt + 2, dz + rnd(-6, 6)).add(off), V3(-side * 160, alt + 6, dz - 20)];
+          const b = new Bird(this, kind, p0, { wp, vel: wp[0].clone().sub(p0).normalize().multiplyScalar(14) }); b.root.visible = true; this.birds.push(b);
+          if (i === 0) Snd.play('pigeon_takeoff', p0, { vol: 1.2, rate: kind === 'dove' ? 1.2 : 1 });
+        }
+        S.passSnd = false;
+      }
+      G_toast(`Manche ${S.n} / ${SERIES} : ${SP[kind].name}`);
+    },
+    endRound() {
+      const S = this.S; S.active = false; S.wait = 3.2;
+      G_toast(`Manche ${S.n} : ${S.mDown} tombé(s)${S.mHurt ? ', ' + S.mHurt + ' blessé(s)' : ''}`, 2200);
+      if (S.n >= SERIES && !S.done) { S.done = true; const best = BEST.get('birds'); const nb = S.down > best; if (nb) BEST.set('birds', S.down); setTimeout(() => G_toast(`Série terminée : ${S.down} oiseaux tombés, ${S.hurt} blessés perdus, ${this.W.session.shots - S.shots0} cartouches${nb ? ' — record !' : ''}`, 5000), 2300); S.wait = 8; }
+    },
+    sitDucks() { this.birds.filter((b) => b.kind === 'duck' && b.state === 'sit').forEach((b) => b.remove()); this.birds = this.birds.filter((b) => b.alive); const n = 3 + (Math.random() * 4 | 0); for (let i = 0; i < n; i++) { const a = rnd(0, TAU), r = Math.sqrt(Math.random()) * 0.7; const b = new Bird(this, 'duck', V3(POND.x + Math.cos(a) * POND.rx * r, POND.y, POND.z + Math.sin(a) * POND.rz * r), { sit: true }); b.root.rotation.y = rnd(0, TAU); this.birds.push(b); } },
+  };
+  const G_toast = (m, ms) => Game.toast(m, ms || 1800);
+  function poisson(l) { if (l <= 0) return 0; if (l > 30) return Math.max(0, Math.round(l + Math.sqrt(l) * gaussN())); const L = Math.exp(-l); let k = 0, p = 1; do { k++; p *= Math.random(); } while (p > L); return k - 1; }
+
+  /* décor : étang avec roseaux, lisière d'arbres derrière la butte */
+  function scenery(W) {
+    const sc = W.scene;
+    // herbe en relief, cailloux et douilles du sol : retirés de l'étang (sinon ils percent l'eau)
+    const mt = new THREE.Matrix4(), pp = V3(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    sc.traverse((m) => { if (!m.isInstancedMesh || m.count < 50) return; let ch = false; for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, mt); pp.setFromMatrixPosition(mt); if (((pp.x - POND.x) / (POND.rx * 1.08)) ** 2 + ((pp.z - POND.z) / (POND.rz * 1.08)) ** 2 < 1) { m.setMatrixAt(i, zero); ch = true; } } if (ch) m.instanceMatrix.needsUpdate = true; });
+    const water = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshStandardMaterial({ color: 0x2c4246, roughness: 0.06, metalness: 0.5, envMapIntensity: 0.9 }));
+    water.scale.set(POND.rx, POND.rz, 1); water.rotation.x = -Math.PI / 2; water.position.set(POND.x, POND.y, POND.z); W.collider(water, 'dirt');
+    const bank = new THREE.Mesh(new THREE.RingGeometry(1, 1.12, 40), new THREE.MeshStandardMaterial({ color: 0x5b4a33, roughness: 1 })); bank.scale.set(POND.rx, POND.rz, 1); bank.rotation.x = -Math.PI / 2; bank.position.set(POND.x, POND.y - 0.005, POND.z); sc.add(bank);
+    const reedG = new THREE.ConeGeometry(0.02, 1, 4), reeds = new THREE.InstancedMesh(reedG, new THREE.MeshStandardMaterial({ color: 0x6f7a3a, roughness: 0.9 }), 260), o = new THREE.Object3D();
+    for (let i = 0; i < 260; i++) { const a = rnd(0, TAU), r = rnd(0.98, 1.18), h = rnd(0.6, 1.5); o.position.set(POND.x + Math.cos(a) * POND.rx * r, h / 2, POND.z + Math.sin(a) * POND.rz * r); o.rotation.set(rnd(-0.15, 0.15), 0, rnd(-0.15, 0.15)); o.scale.set(1, h, 1); o.updateMatrix(); reeds.setMatrixAt(i, o.matrix); } sc.add(reeds);
+    const crownG = new THREE.ConeGeometry(1, 1, 7), trunkG = new THREE.CylinderGeometry(0.15, 0.22, 1, 5), ballG = new THREE.IcosahedronGeometry(1, 1);
+    const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshStandardMaterial({ color: 0x1e3019, roughness: 0.95, envMapIntensity: 0.4 }), 40), balls = new THREE.InstancedMesh(ballG, new THREE.MeshStandardMaterial({ color: 0x2a3d1e, roughness: 0.95, envMapIntensity: 0.4 }), 40), trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 }), 80);
+    for (let i = 0; i < 80; i++) { const x = -70 + i * 1.75 + rnd(-0.6, 0.6), z = -rnd(74, 86), h = rnd(9, 16); o.rotation.set(0, 0, 0); o.position.set(x, h * 0.2, z); o.scale.set(1, h * 0.4, 1); o.updateMatrix(); trunks.setMatrixAt(i, o.matrix); if (i % 2) { o.position.set(x, h * 0.62, z); o.scale.set(h * 0.22, h * 0.8, h * 0.22); o.updateMatrix(); crowns.setMatrixAt(i >> 1, o.matrix); } else { o.position.set(x, h * 0.66, z); o.scale.set(h * 0.28, h * 0.3, h * 0.28); o.updateMatrix(); balls.setMatrixAt(i >> 1, o.matrix); } }
+    [crowns, balls, trunks].forEach((m) => sc.add(m));
+  }
+
+  MODES.birds = {
+    id: 'birds', name: 'Tir aux oiseaux', icon: '⋎', maps: ['outdoor'],
+    hint: 'Colverts qui décollent de l’étang, pigeons ramiers et tourterelles qui sortent de la lisière : 10 manches. Au fusil, la cendrée n° 7,5 porte utilement à environ 40 m ; donne de l’avance aux oiseaux qui traversent. REMETTRE lance la manche suivante.',
+    setup(G, W) {
+      B.W = W; B.birds = []; B.clouds = []; B.pend = {}; B.rings = []; B.hitSid = -1; B.S = G.modeState; const S = B.S; Object.assign(S, { n: 0, down: 0, hurt: 0, mDown: 0, mHurt: 0, active: false, wait: 2.5, shots0: 0, done: false });
+      B.gCol = new THREE.SphereGeometry(1, 8, 6); B.mCol = new THREE.MeshBasicMaterial({ visible: false }); B.gRing = new THREE.RingGeometry(0.85, 1, 24); B.mRing = new THREE.MeshBasicMaterial({ color: 0xdfe8ea, transparent: true, opacity: 0.6, depthWrite: false });
+      B.fx = new Particles(W.scene, 300, false); scenery(W); W.windBase = Math.min(W.windBase || 0, 2);
+      // la cendrée est la munition du tir aux oiseaux
+      const w = G.weapon; if (w && w.spec.ammo === '12ga' && w.L) { w.L.ammoType = 'bird'; G.toast('Munition : grenaille n° 7,5 (cendrée)', 2200); }
+      // les plombs de cendrée d'un même coup de feu forment un nuage calculé sur la gerbe réelle
+      const f0 = W.fire.bind(W); W.fire = (o, d, k, opts = {}) => { const b = f0(o, d, k, opts); if (opts.pellet && opts.type && opts.type.id === 'bird' && !opts.cont) { const key = W.session.shots; (B.pend[key] = B.pend[key] || []).push({ o: o.clone(), d: d.clone(), mv: opts.mv || 400, type: opts.type }); } return b; };
+      Snd.load(); B.ready = Promise.all([load('pigeon'), load('dove')]).then(() => { B.sitDucks(); });
+    },
+    onHit() {},
+    tick(G, dt) {
+      const W = G.world, S = G.modeState, sdt = W.slowmo ? dt * 0.12 : dt; Snd.load(); B.fx.setScale(W.fxN.mat.uniforms.scale.value);
+      for (const k in B.pend) { B.cloud(B.pend[k]); delete B.pend[k]; }
+      B.tickClouds(sdt); for (let i = 0; i < B.birds.length; i++) B.birds[i].step(sdt); B.fx.update(sdt);
+      for (let i = B.rings.length - 1; i >= 0; i--) { const m = B.rings[i]; m.userData.t += sdt; m.scale.setScalar(0.15 + m.userData.t * 0.9); m.material.opacity = 0.6 * Math.max(0, 1 - m.userData.t / 1.6); if (m.userData.t > 1.6) { W.scene.remove(m); B.rings.splice(i, 1); } }
+      // bruit d'ailes quand le vol passe près du poste
+      if (S.active && !S.passSnd) { const near = B.birds.find((b) => b.state === 'fly' && b.root.position.distanceTo(W.player.pos) < 22); if (near) { S.passSnd = true; Snd.play(near.kind === 'duck' ? 'duck_wings' : 'pigeon_wings', near.root.position, { vol: 0.9, rate: near.kind === 'dove' ? 1.2 : 1 }); } }
+      // fin de manche : plus aucun oiseau en vol
+      if (S.active) { const flying = B.birds.some((b) => b.state === 'fly' || b.state === 'hurt' || b.state === 'fall'); if (!flying && B.birds.every((b) => b.state !== 'sit' || S.kind !== 'duck')) B.endRound(); }
+      else if (MOD.pigeon && MOD.pigeon.ready && MOD.dove && MOD.dove.ready) { S.wait -= dt; if (S.wait <= 0 && !(S.done && S.n >= SERIES)) { if (!B.birds.some((b) => b.state === 'sit')) B.sitDucks(); B.launch(); } }
+      // oiseaux tombés : retirés après 10 s ; colverts de nouveau posés pour les manches suivantes
+      B.birds.forEach((b) => { if (b.state === 'down' && b.downT > 10) b.remove(); }); B.birds = B.birds.filter((b) => b.alive);
+      const at = ammoTypeOf(G.weapon);
+      HUD.objective(`Manche ${S.n} / ${SERIES}${S.kind ? ' · ' + SP[S.kind].name : ''} · tombés ${S.down} · blessés perdus ${S.hurt}${at ? ' · ' + at.name : ''}`);
+    },
+    reset(G) { const S = G.modeState; if (!MOD.pigeon || !MOD.pigeon.ready) return; if (S.done && S.n >= SERIES) { S.n = SERIES; } if (!B.birds.some((b) => b.state === 'sit')) B.sitDucks(); B.launch(); },
+  };
+
+  /* probabilité de faire tomber un oiseau centré à r (m) de l'axe de la gerbe, à la distance a (m) : pour les tests et la notice */
+  function proba(kind, a, r = 0, choke = 1) {
+    const sp = SP[kind], pct = choke >= 1.15 ? 0.4 : choke >= 0.9 ? 0.5 : choke >= 0.7 ? 0.6 : 0.7, sig = 0.381 / 36.6 / Math.sqrt(2 * Math.log(1 / (1 - pct))), at = AMMO_TYPES['12ga'].find((x) => x.id === 'bird');
+    const k = AMMO['12ga'].k * (at.kK || 1), v0 = 410 * (at.mvK || 1), v = v0 * Math.exp(-k * a), E = 0.5 * M_75 * v * v, sl = sig * a + 0.01;
+    const lam = PELLETS_75 * sp.area / (TAU * sl * sl) * Math.exp(-r * r / (2 * sl * sl)), pv = E >= sp.emin ? 0.3 : 0.04 * E / sp.emin;
+    return { lam: +lam.toFixed(2), E: +E.toFixed(2), v: Math.round(v), pKill: +(1 - Math.exp(-lam * pv)).toFixed(3) };
+  }
+  return { B, SP, MOD, load, clipHz, POND, proba };
 })();
 
 /* ============================================================
