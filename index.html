@@ -10008,7 +10008,7 @@ class GelDummy {
     // 10. continuation : la balle ressort avec l'énergie restante
     if (tr.through && vOut > 60 && depth < 3) { const exW = exitP.clone().applyMatrix4(M), dW = exitD.clone().transformDirection(M), nb = w.fire(exW.addScaledVector(dW, 0.012), dW, b.ammoKey, { mv: Math.max(40, vOut), pellet: b.pellet, type: b.type }); if (nb) nb.depth = depth + 1; }
     // 11. trace du tir pour les tests, et résumé lisible
-    const rec = this.lastShot = { v: 2, id: ++this.shotCount, entry: hit.point.clone(), dir: b.dir.clone().normalize(), pts: null, L: tr.L, pen: B.pen, through: tr.through, exit: exitP ? exitP.clone().applyMatrix4(M) : null, exitDir: exitD ? exitD.clone().transformDirection(M) : null, kind: B.kind, key: B.key, E0: B.E0, Edep, Eout, vOut, m: B.m, speed: B.v, slot: slot.k, Tc, maxRt, neck: B.neck, dfsp: B.dfsp, dev: B.dev, parts: hitParts, frag: fragN, rEnt, rExit, dp, omegaAdd: dw, tcv0: slot.tcv[0], tcv: Array.from(slot.tcv), rp: Array.from(slot.rp), rt: Array.from(slot.rt), ta: Array.from(slot.ta), segs: tr.segs.map((sg) => ({ a: sg.a.clone(), d: sg.d.clone(), len: sg.len })), p0, d0, depth, bones: tr.bones.map((x) => x.part) };
+    const rec = this.lastShot = { v: 2, id: ++this.shotCount, entry: hit.point.clone(), dir: b.dir.clone().normalize(), pts: null, L: tr.L, pen: B.pen, through: tr.through, exit: exitP ? exitP.clone().applyMatrix4(M) : null, exitDir: exitD ? exitD.clone().transformDirection(M) : null, kind: B.kind, key: B.key, E0: B.E0, Edep, Eout, vOut, m: B.m, speed: B.v, slot: slot.k, Tc, maxRt, neck: B.neck, dfsp: B.dfsp, dev: B.dev, parts: hitParts, frag: fragN, rEnt, rExit, fragBullet: this._fb, fragBone: this._fo, dp, omegaAdd: dw, tcv0: slot.tcv[0], tcv: Array.from(slot.tcv), rp: Array.from(slot.rp), rt: Array.from(slot.rt), ta: Array.from(slot.ta), segs: tr.segs.map((sg) => ({ a: sg.a.clone(), d: sg.d.clone(), len: sg.len })), p0, d0, depth, bones: tr.bones.map((x) => x.part) };
     if (this.log.length > 80) this.log.shift(); this.log.push(rec);
     if (depth === 0) {
       const pr = ['skull', 'cœur', 'spine', 'poumon', 'foie', 'estomac', 'intestins', 'rib', 'clavicle', 'jaw'], all = tr.bones.map((x) => x.part).concat(burst.map((m) => m.userData.part)), top = pr.find((k) => all.includes(k));
@@ -10046,9 +10046,9 @@ class GelDummy {
   }
   /* éclats le long de trajectoires secondaires : balle qui se brise (bascule + cannelure), esquilles d'os, balle restante dans le gel */
   makeFragments(tr, B, slot, p0, d0) {
-    let n = 0; const at = (s) => { let i = 0; while (i < tr.segs.length - 1 && s > tr.segs[i].s0 + tr.segs[i].len) i++; const sg = tr.segs[i], t = clamp(s - sg.s0, 0, sg.len); return { p: sg.a.clone().addScaledVector(sg.d, t), d: sg.d.clone() }; };
+    let n = 0; this._fb = 0; this._fo = 0; const at = (s) => { let i = 0; while (i < tr.segs.length - 1 && s > tr.segs[i].s0 + tr.segs[i].len) i++; const sg = tr.segs[i], t = clamp(s - sg.s0, 0, sg.len); return { p: sg.a.clone().addScaledVector(sg.d, t), d: sg.d.clone() }; };
     const spread = (d, half) => { const a = V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).cross(d).normalize(), v = d.clone().applyAxisAngle(a, rnd(0, half)); return v.normalize(); };
-    const track = (p, dv, ln, r, col) => { let L = 0; const st = 0.005; while (L < ln && gelClear(p.x + dv.x * (L + st), p.y + dv.y * (L + st), p.z + dv.z * (L + st)) > 0.003) L += st; if (L < 0.006) return; this.addFragTrack(p.x, p.y, p.z, p.x + dv.x * L, p.y + dv.y * L, p.z + dv.z * L, r * 0.25, r, col); n++; };
+    const track = (p, dv, ln, r, col) => { let L = 0; const st = 0.005; while (L < ln && gelClear(p.x + dv.x * (L + st), p.y + dv.y * (L + st), p.z + dv.z * (L + st)) > 0.003) L += st; if (L < 0.006) return; this.addFragTrack(p.x, p.y, p.z, p.x + dv.x * L, p.y + dv.y * L, p.z + dv.z * L, r * 0.25, r, col); n++; if (col[0] > 0.9) this._fo++; else this._fb++; };
     if (B.nfrag && tr.L > B.dfsp + 0.01) {
       const { p, d } = at(B.dfsp), cnt = Math.round(rnd(B.nfrag[0], B.nfrag[1]) * clamp(B.vr, 0.5, 1));    // nombre et cône des éclats : [à confirmer], indicatifs
       for (let i = 0; i < cnt; i++) track(p, spread(d, rnd(8, 30) * DEG), rnd(0.03, 0.12), rnd(0.0011, 0.002), [0.4, 0.4, 0.44]);
@@ -10136,7 +10136,7 @@ class GelDummy {
     this.tilt.set(0, 0, 0); this.om.set(0, 0, 0); this.fallen = 0; this.pivot.position.set(0, this.tableTop, 0); this.pivot.rotation.set(0, 0, 0); this.body.scale.set(1, 1, 1); this.lastShot = null; this.log = []; this.shotCount = 0; this.stainIdx = 0;
   }
   /* mesure de test : rayon courant de l'anneau i du canal `slot`, lu dans le maillage de la cavité (m) */
-  cavRadius(slotK, i) { const a = this.cavGeo.attributes.position.array, sl = this.slots[slotK], o = (slotK * (GS.NS + 1) * GS.NRT + i * GS.NRT) * 3; return Math.hypot(a[o] - sl.cen[i * 3], a[o + 1] - sl.cen[i * 3 + 1], a[o + 2] - sl.cen[i * 3 + 2]); }
+  cavRadius(slotK, i) { const a = this.cavGeo.attributes.position.array, sl = this.slots[slotK], o = (slotK * (GS.NS + 1) * GS.NRT + i * GS.NRT) * 3; if (a[o] === 0 && a[o + 1] === 0 && a[o + 2] === 0) return 0; return Math.hypot(a[o] - sl.cen[i * 3], a[o + 1] - sl.cen[i * 3 + 1], a[o + 2] - sl.cen[i * 3 + 2]); }
   stats() { let n = 0; this.group.traverse(() => n++); return { objects: n, wounds: this.wounds.children.length, leaks: this.leaks.length, stains: this.stains.length, emitters: this.emit.filter((e) => e.on).length, anim: this.anim.length, activeSlots: this.slots.filter((s) => s.anim).length }; }
   update(dt) {
     this.t += dt; const P = this.pivot, dms = (dt * 1000) / GEL_SLOW;
@@ -11038,6 +11038,893 @@ SFX.ring = (kind = 'plate', freq = 490, dist = 10, pan = 0, vol = 1) => {
   };
 })();
 
+/* ============================================================
+   V21 : accessoires de la famille AK montés comme sur une vraie AK
+   (pas de rail d'origine : montage latéral, rail sur le tube de gaz, garde-main à rails,
+   bouche filetée 14x1 à gauche, chargeurs AK). Uniquement des enveloppes autour du code existant.
+   - AK-47, AK-47 polymère et RPK réalistes (modèles glTF) : la carcasse est découpée au chargement
+     (garde-mains, crosse, poignée, bec de bouche) pour masquer la pièce d'origine qu'un accessoire remplace.
+   - Repère de l'arme : canon vers -Z, haut +Y, axe du canon à y = 0, mètres, éjection en +X.
+   ============================================================ */
+
+/* ---------- matières propres (sans grain) pour les pièces ajoutées ---------- */
+const AKMAT = (() => {
+  const m = (c, r, mt, key) => { const x = new THREE.MeshStandardMaterial({ color: C(c), roughness: r, metalness: mt }); x.userData.key = key; return x; };
+  const glass = new THREE.MeshPhysicalMaterial({ color: C(0x9fc2d6), metalness: 0.2, roughness: 0.03, transparent: true, opacity: 0.2, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false });
+  glass.userData.key = 'glass';
+  return {
+    alu: m(0x1a1b1d, 0.5, 0.55, 'alu'),       // aluminium anodisé noir mat
+    steel: m(0x2b2d30, 0.42, 0.85, 'steel'),  // acier phosphaté
+    blued: m(0x1d1f22, 0.34, 0.9, 'steel'),   // acier bruni (canon, frein)
+    poly: m(0x1c1d1f, 0.74, 0.03, 'poly'),    // polymère noir
+    rubber: m(0x111111, 0.95, 0, 'rubber'),
+    dark: MAT('dark'), red: MAT('red'), white: MAT('white'), lens: MAT('lens'), glass,
+  };
+})();
+
+/* ---------- petits outils de géométrie ---------- */
+// section (x, y) extrudée le long de z, de z0 à z1
+function akSection(g, mat, pts, z0, z1, holes) {
+  const sh = new THREE.Shape(); pts.forEach((p, i) => (i ? sh.lineTo(p[0], p[1]) : sh.moveTo(p[0], p[1])));
+  (holes || []).forEach((h) => sh.holes.push(h));
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: Math.abs(z1 - z0), bevelEnabled: false, curveSegments: 10 });
+  geo.translate(0, 0, Math.min(z0, z1));
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); return m;
+}
+const akArc = (cx, cy, r, a0, a1, n = 8) => { const o = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return o; };
+const akCircle = (cx, cy, r) => { const p = new THREE.Path(); p.absarc(cx, cy, r, 0, TAU, false); return p; };
+// tube creux le long de z (de z0 à z1) : anneau complet, ou secteur d'anneau de a0 à a1 (radians, 0 = côté droit +x, PI/2 = dessus)
+function akTube(g, mat, rOut, rIn, z0, z1, a0, a1) {
+  if (a0 === undefined) return akSection(g, mat, akArc(0, 0, rOut, 0, TAU, 28).slice(0, -1), z0, z1, [akCircle(0, 0, rIn)]);
+  const n = Math.max(3, Math.ceil(Math.abs(a1 - a0) / 0.2));
+  return akSection(g, mat, akArc(0, 0, rOut, a0, a1, n).concat(akArc(0, 0, rIn, a1, a0, n)), z0, z1);
+}
+// trou rond vu de l'extérieur (disque sombre posé à plat sur la surface d'un tube de rayon r, à l'angle a)
+function akHole(g, r, a, z, rh) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(rh, 12), AKHoleMat()); m.position.set(Math.cos(a) * (r + 0.00008), Math.sin(a) * (r + 0.00008), z);
+  m.quaternion.setFromUnitVectors(V3(0, 0, 1), V3(Math.cos(a), Math.sin(a), 0)); g.add(m); return m;
+}
+function AKHoleMat() { return AKHoleMat.m || (AKHoleMat.m = Object.assign(new THREE.MeshBasicMaterial({ color: 0x050505, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { userData: { key: 'dark' } })); }
+// construit dans un groupe provisoire puis fusionne par matière : beaucoup moins d'appels de dessin sur téléphone
+function akMerge(g, build) {
+  const t = new THREE.Group(); build(t); t.updateMatrixWorld(true);
+  const byMat = new Map();
+  t.traverse((o) => { if (!o.isMesh) return; const q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); q.applyMatrix4(o.matrixWorld); if (!byMat.has(o.material)) byMat.set(o.material, []); byMat.get(o.material).push(q); o.geometry.dispose(); });
+  byMat.forEach((list, mat) => {
+    let n = 0; list.forEach((q) => { n += q.attributes.position.count; });
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let k = 0;
+    list.forEach((q) => { pos.set(q.attributes.position.array, k * 3); nor.set(q.attributes.normal.array, k * 3); k += q.attributes.position.count; q.dispose(); });
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; g.add(m);
+  });
+}
+// rail Picatinny le long de z : base posée sur y = 0, dents jusqu'à +5,6 mm ; rot = rotation autour de z (0 dessus, PI dessous, -PI/2 côté droit, PI/2 côté gauche)
+function akRail(g, len, x, y, z, rot = 0, mat = AKMAT.alu) {
+  const r = new THREE.Group(); r.position.set(x, y, z); r.rotation.z = rot; g.add(r);
+  box(r, mat, 0.0156, 0.0032, len, 0, 0.0016, 0);
+  const n = Math.max(1, Math.floor((len - 0.003) / 0.01)), z0 = -(n - 1) * 0.005;
+  for (let i = 0; i < n; i++) box(r, mat, 0.0212, 0.0024, 0.0052, 0, 0.0044, z0 + i * 0.01);
+  return r;
+}
+
+/* ---------- repères communs aux trois modèles (relevés sur les maillages) ---------- */
+const AKG = {
+  ironY: 0.0405,                         // ligne de visée hausse / guidon
+  gasY: 0.021,                           // axe du tube à gaz
+  gtFront: -0.237, gtRear: -0.083,       // tube à gaz à rail : du bloc d'emprunt de gaz au bloc de hausse
+  gtTop: 0.0296, gtRail: 0.0322,         // dessus du corps, dessus des dents du rail
+  smRail: 0.0461,                        // dessus du rail du montage latéral (au-dessus du couvre-culasse)
+  side: { x0: -0.0190, x1: -0.0226, y0: -0.0180, y1: -0.0040, z0: 0.020, z1: 0.122 }, // rail en queue d'aronde, côté gauche
+  lowerY: -0.037, lowerX: 0.0235,        // garde-main à rails : dessous et flancs du corps
+};
+AKG.dotY = AKG.gtRail + 0.0135;          // axe du point rouge compact : un peu au-dessus de la ligne de visée (co-témoin bas)
+AKG.holoY = AKG.gtRail + 0.016;          // axe du viseur holographique
+
+/* ============================================================
+   FAMILLE AK : découpe de la carcasse, emplacements, synchronisation
+   ============================================================ */
+const AKF = {
+  ids: { ak47: 1, ak47poly: 1, rpk: 1 },
+  A: {},                // repères mesurés par arme (filetage, garde-main…)
+  split: new Map(),     // uuid de géométrie → index par groupe
+  subGeo: new Map(),    // géométries partielles déjà créées
+  is(sp) { return !!(sp && sp.akFam && sp.akFam === sp.id); }, // marque = identifiant : buildSpec recopie la fiche de base (AK-47) dans le RPK et l'AK polymère
+  key(L) { return L ? [L.optic, L.under, L.muzzle, L.stockR, L.pgripR, L.bipodR, L.mag, (L.paint && (L.paint.frame || L.paint['*'])) ? 1 : 0].join('|') : ''; },
+  rawOf(id) { const e = Assets.entries[id]; return (e && e.meta && e.meta.raw) || [0, 0.0412, 0]; },
+  /* îlots de géométrie (sommets confondus soudés) */
+  islands(geo, P) {
+    const n = geo.attributes.position.count, idx = geo.index ? geo.index.array : null, T = idx ? idx.length : n;
+    const par = new Int32Array(n); for (let i = 0; i < n; i++) par[i] = i;
+    const f = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+    const u = (a, b) => { a = f(a); b = f(b); if (a !== b) par[a] = b; };
+    const key = new Map();
+    for (let i = 0; i < n; i++) { const k = Math.round(P[i * 3] * 1e5) + ',' + Math.round(P[i * 3 + 1] * 1e5) + ',' + Math.round(P[i * 3 + 2] * 1e5); const j = key.get(k); if (j === undefined) key.set(k, i); else u(i, j); }
+    const I = (t) => (idx ? idx[t] : t);
+    for (let t = 0; t < T; t += 3) { u(I(t), I(t + 1)); u(I(t), I(t + 2)); }
+    const comp = new Map();
+    for (let t = 0; t < T; t += 3) { const r = f(I(t)); let c = comp.get(r); if (!c) { c = { tris: [], min: [1, 1, 1], max: [-1, -1, -1] }; comp.set(r, c); } c.tris.push(t); for (let k = 0; k < 3; k++) { const v = I(t + k); for (let a = 0; a < 3; a++) { const x = P[v * 3 + a]; if (x < c.min[a]) c.min[a] = x; if (x > c.max[a]) c.max[a] = x; } } }
+    return { list: [...comp.values()], I };
+  },
+  gunPos(geo, M) { const p = geo.attributes.position, P = new Float32Array(p.count * 3), v = V3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z; } return P; },
+  /* classe chaque triangle de la carcasse : garde-main supérieur / inférieur, crosse, poignée, bec de bouche, reste */
+  classify(geo, M, sp, A) {
+    const P = this.gunPos(geo, M), { list, I } = this.islands(geo, P), G = { rest: [] };
+    const add = (k, t) => { (G[k] = G[k] || []).push(I(t), I(t + 1), I(t + 2)); };
+    const cen = (t, a) => (P[I(t) * 3 + a] + P[I(t + 1) * 3 + a] + P[I(t + 2) * 3 + a]) / 3;
+    const vmax = (t, a) => Math.max(P[I(t) * 3 + a], P[I(t + 1) * 3 + a], P[I(t + 2) * 3 + a]), vmin = (t, a) => Math.min(P[I(t) * 3 + a], P[I(t + 1) * 3 + a], P[I(t + 2) * 3 + a]);
+    const mz = sp.muzzle[2];
+    list.forEach((c) => {
+      const mn = c.min, mx = c.max, n = c.tris.length;
+      if (mn[2] < mz + 0.01 && mx[2] - mn[2] < 0.06 && Math.max(-mn[0], mx[0]) < 0.0135) { // bec de bouche oblique
+        c.tris.forEach((t) => add('brake', t)); A.thread = Math.max(A.thread || -9, mx[2]); A.brakeR = Math.max(-mn[0], mx[0]);
+      } else if (mn[2] > 0.205 && mn[1] < -0.015) { c.tris.forEach((t) => add('stock', t)); A.stockZ = Math.min(A.stockZ || 9, mn[2]); }
+      else if (mn[1] < -0.12 && mn[2] > 0.06 && mx[2] < 0.24 && n > 200) { // poignée pistolet + pontet d'un seul tenant : coupe derrière le pontet
+        c.tris.forEach((t) => add(vmax(t, 2) > 0.177 || vmin(t, 1) < -0.09 || (cen(t, 2) > 0.1448 && Math.max(vmax(t, 0), -vmin(t, 0)) > 0.0068) ? 'grip' : 'rest', t)); // le pontet est une bande étroite
+      } else if (mn[2] > -0.26 && mx[2] < -0.02 && mn[1] < -0.03 && mx[1] > 0.03 && n > 400) { // garde-mains supérieur et inférieur d'une seule coque
+        let front = 0; c.tris.forEach((t) => { if (cen(t, 1) < -0.015) front = Math.min(front, cen(t, 2)); });
+        A.lowerFront = front; A.hgRear = mx[2]; A.hgFront = mn[2];
+        c.tris.forEach((t) => add(cen(t, 2) < front - 0.0005 || cen(t, 1) > 0.0115 ? 'hgU' : 'hgL', t));
+      } else c.tris.forEach((t) => add('rest', t));
+    });
+    return G;
+  },
+  /* analyse du modèle au premier chargement (repères + découpe en cache) */
+  analyze(sp) {
+    const gl = Import.gltfs[sp.id]; if (!gl) return null;
+    const A = this.A[sp.id] = { thread: null };
+    gl.scene.updateMatrixWorld(true);
+    const M0 = Import.normMatrix(gl, sp.meta || { raw: this.rawOf(sp.id) });
+    const body = gl.scene.getObjectByName('Body');
+    if (body) body.traverse((o) => { if (!o.isMesh || !o.geometry || this.split.has(o.geometry.uuid)) return; this.split.set(o.geometry.uuid, this.classify(o.geometry, new THREE.Matrix4().multiplyMatrices(M0, o.matrixWorld), sp, A)); });
+    if (A.thread == null) A.thread = sp.muzzle[2] + 0.017;
+    A.lowerFront = A.lowerFront || -0.177; A.hgRear = A.hgRear || -0.030;
+    const bip = gl.scene.getObjectByName('Bipod');
+    if (bip) bip.traverse((o) => { if (!o.isMesh || this.split.has(o.geometry.uuid)) return; this.split.set(o.geometry.uuid, this.legs(o.geometry, new THREE.Matrix4().multiplyMatrices(M0, o.matrixWorld))); });
+    return A;
+  },
+  /* bipied du RPK : collier (fixe) et deux jambes qui pivotent */
+  legs(geo, M) {
+    const P = this.gunPos(geo, M), { list, I } = this.islands(geo, P), G = { base: [], legL: [], legR: [] }, hinge = {};
+    list.forEach((c) => {
+      const k = c.max[2] > -0.47 ? ((c.min[0] + c.max[0]) < 0 ? 'legL' : 'legR') : 'base';
+      c.tris.forEach((t) => G[k].push(I(t), I(t + 1), I(t + 2)));
+      if (k !== 'base') { const h = hinge[k] = hinge[k] || { x: 0, y: -9, z: 9 }; if (c.min[2] < h.z) { h.z = c.min[2]; h.x = (c.min[0] + c.max[0]) / 2; h.y = (c.min[1] + c.max[1]) / 2; } }
+    });
+    G.hinge = hinge; return G;
+  },
+  sub(geo, name, idx) { // géométrie partielle qui partage les attributs de l'originale
+    const k = geo.uuid + name; let g = this.subGeo.get(k); if (g) return g;
+    g = new THREE.BufferGeometry(); Object.keys(geo.attributes).forEach((a) => g.setAttribute(a, geo.attributes[a]));
+    g.setIndex(idx); g.computeBoundingSphere(); this.subGeo.set(k, g); return g;
+  },
+  /* remplace les maillages de la carcasse par leurs morceaux nommés */
+  applySplit(g) {
+    const out = []; const todo = [];
+    g.traverse((o) => { if (o.isMesh && this.split.has(o.geometry.uuid) && !this.split.get(o.geometry.uuid).hinge) todo.push(o); });
+    todo.forEach((o) => {
+      const S = this.split.get(o.geometry.uuid), geo = o.geometry;
+      Object.keys(S).forEach((k) => {
+        if (!S[k].length) return;
+        const m = k === 'rest' ? o : new THREE.Mesh(geo, o.material);
+        m.geometry = this.sub(geo, k, S[k]);
+        if (m !== o) { m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale); m.frustumCulled = false; o.parent.add(m); }
+        m.userData.akGroup = k; out.push(m);
+      });
+    });
+    return out;
+  },
+  /* rail latéral en queue d'aronde riveté sur le côté gauche de la boîte de culasse (AKMN et suivantes) */
+  sideRail(g) {
+    const S = AKG.side, n0 = g.children.length;
+    akMerge(g, (t) => {
+      akSection(t, AKMAT.steel, [[S.x0, S.y0 + 0.0015], [S.x0, S.y1 - 0.0015], [S.x1, S.y1], [S.x1, S.y0]], S.z0, S.z1);
+      [0.033, 0.071, 0.109].forEach((z) => sph(t, AKMAT.steel, 0.0021, S.x1, (S.y0 + S.y1) / 2, z, { sx: 0.35, sy: 1, sz: 1 }));
+      box(t, AKMAT.dark, 0.0006, 0.004, 0.006, S.x1 - 0.0002, (S.y0 + S.y1) / 2, S.z1 - 0.008); // encoche d'arrêt
+    });
+    g.children.slice(n0).forEach((c) => { c.name = 'akSideRail'; });
+  },
+  /* préparation d'une fiche AK réaliste (une seule fois) */
+  setup(sp) {
+    if (!sp || this.is(sp) || !this.ids[sp.id] || !sp.hd) return sp;
+    const A = this.analyze(sp); if (!A) return sp;
+    sp.akFam = sp.id;
+    const rpk = sp.id === 'rpk';
+    // carcasse : morceaux nommés, rail du dessus du couvre-culasse retiré, rail latéral ajouté
+    const fr = sp.parts.find((p) => p.id === 'frame');
+    if (fr && !fr._ak) {
+      const b0 = fr.build; fr._ak = true;
+      fr.build = function (g, ctx) {
+        b0.call(this, g, ctx);
+        const rail = g.getObjectByName('OpticRail'); if (rail && rail.parent) rail.parent.remove(rail); // un couvre-culasse embouti n'est pas un support rigide
+        g.userData.akMeshes = AKF.applySplit(g);
+        AKF.sideRail(g);
+      };
+    }
+    // chargeur : géométrie selon le modèle choisi
+    const mg = sp.parts.find((p) => p.id === sp.magPart);
+    if (mg && !mg._ak) { const b0 = mg.build; mg._ak = true; mg.build = function (g, ctx) { if (!AKMagB.build(g, sp, ctx)) b0.call(this, g, ctx); }; }
+    // bipied intégré du RPK : jambes sur pivots
+    const bp = sp.parts.find((p) => p.id === 'bipod');
+    if (bp && !bp._ak) {
+      const b0 = bp.build; bp._ak = true;
+      bp.build = function (g, ctx) { b0.call(this, g, ctx); AKF.splitLegs(g); };
+      bp.name = 'Bipied intégré'; bp.desc = 'Bipied du RPK, fixé près de la bouche. Il se replie le long du canon.';
+    }
+    // chargeurs
+    const poly = sp.id === 'ak47poly';
+    if (rpk) {
+      const std = sp.mags.std || {};
+      sp.mags = {
+        std: { name: 'Tambour 75 coups', cap: 75, desc: 'Tambour d’origine de ce RPK : lourd et volumineux, il tient très longtemps en rafale.', stats: std.stats || { ads: 1.1 } },
+        ext: { name: 'Chargeur RPK 40 coups', cap: 40, desc: 'Chargeur courbe du RPK, plus long que celui de l’AK : il prolonge la même courbe.', stats: { ads: 1.04 } },
+        box30: { name: 'Chargeur AK 30 coups', cap: 30, desc: 'Le RPK accepte les chargeurs de l’AK : plus court et plus léger.', stats: { ads: 0.97 } },
+      };
+    } else {
+      sp.mags = {
+        std: { name: 'Chargeur acier 30 coups', cap: 30, desc: 'Chargeur courbe en tôle d’acier emboutie, nervuré.', stats: {} },
+        ext: { name: 'Chargeur RPK 40 coups', cap: 40, desc: 'Chargeur du fusil-mitrailleur RPK : plus long, il prolonge la courbe du chargeur de 30. Il se monte sur toute AK en 7,62×39.', stats: { ads: 1.06 } },
+        drum: { name: 'Tambour RPK 75 coups', cap: 75, desc: 'Tambour du RPK : lourd et volumineux, il gêne au tir couché mais tient très longtemps en rafale.', stats: { ads: 1.14, sway: 1.08 } },
+        poly: { name: 'Chargeur polymère 30 coups', cap: 30, desc: poly ? 'Chargeur en polymère noir nervuré, lèvres renforcées : plus léger que l’acier.' : 'Chargeur en polymère prune nervuré, comme les chargeurs russes en résine : plus léger que l’acier.', stats: { ads: 0.98 } },
+      };
+    }
+    // emplacements propres à l'AK (ordre de l'atelier)
+    const old = sp.slots, S = {};
+    S.optic = { base: 'frame', pos: [0, 0, 0], ex: [0, 0.09, 0], def: 'none', cat: 'akOptic', opts: ['none', 'reddot', 'holo', 'acog', 'lpvo', 'scope'] };
+    S.muzzle = { base: 'frame', pos: [0, 0, A.thread], ex: [0, 0, -0.14], def: 'none', cat: 'akMuzzle', opts: ['none', 'brake', 'comp', 'flash', 'supp', 'suppS'] };
+    S.under = { base: 'frame', pos: [0, 0, 0], ex: [0, -0.09, 0], def: 'none', cat: 'akUnder', opts: rpk ? ['none', 'rail', 'vgrip', 'agrip', 'laser', 'light'] : ['none', 'rail', 'vgrip', 'agrip', 'laser', 'light', 'bipod'] };
+    if (rpk) S.bipodR = { base: 'frame', pos: [0, 0, 0], def: 'fold', cat: 'akBipod', opts: ['fold', 'deploy'] };
+    S.mag = { opts: Object.keys(sp.mags) };
+    S.stockR = { base: 'frame', pos: [0, 0, 0], ex: [0, 0, 0.14], def: 'none', cat: 'akStock', opts: ['none', 'fold_under', 'fold_side', 'tele'] };
+    S.pgripR = { base: 'frame', pos: [0, 0, 0], ex: [0, -0.08, 0.02], def: 'none', cat: 'akGrip', opts: ['none', 'bakelite', 'ergo'] };
+    S.charge = { base: sp.mover || 'frame', pos: [0, 0, 0], ex: [0.07, 0, 0], def: 'none', cat: 'akCharge', opts: ['none', 'ext'] };
+    if (old.trig) S.trig = old.trig;
+    Object.defineProperty(S, '_ext', { value: true, enumerable: false }); // extendSlots (v15) ne doit pas repasser dessus
+    sp.slots = S;
+    // le modèle voisin fournit les autres chargeurs (même boîte de culasse)
+    if (rpk) { if (Assets.needs('ak47')) sp._akNeed = 'ak47'; }
+    else if (Assets.needs('rpk')) Assets.ensureWeapon('rpk').then(() => AKF.refreshMags('drum'));
+    return sp;
+  },
+  splitLegs(g) {
+    const legs = [];
+    const todo = []; g.traverse((o) => { if (o.isMesh && this.split.has(o.geometry.uuid) && this.split.get(o.geometry.uuid).hinge) todo.push(o); });
+    todo.forEach((o) => {
+      const S = this.split.get(o.geometry.uuid), geo = o.geometry; o.geometry = this.sub(geo, 'base', S.base); o.updateMatrix();
+      ['legL', 'legR'].forEach((k) => {
+        const h = S.hinge[k]; if (!h || !S[k].length) return;
+        // pivot exprimé dans le repère du parent du maillage (le groupe de la pièce est encore à l'origine)
+        g.updateMatrixWorld(true);
+        const pv = new THREE.Group(), holder = o.parent, toLocal = new THREE.Matrix4().copy(holder.matrixWorld).invert();
+        const hl = V3(h.x, h.y, h.z).applyMatrix4(toLocal);
+        pv.position.copy(hl); holder.add(pv);
+        const m = new THREE.Mesh(this.sub(geo, k, S[k]), o.material); m.frustumCulled = false;
+        m.matrixAutoUpdate = false; m.matrix.makeTranslation(-hl.x, -hl.y, -hl.z).multiply(o.matrix); pv.add(m);
+        legs.push([pv, k === 'legL' ? -1 : 1]);
+      });
+    });
+    g.userData.akLegs = legs;
+  },
+  /* visibilité des pièces d'origine selon les accessoires montés */
+  sync(gm) {
+    const L = gm.L, fr = gm.parts.frame; if (!fr || !L) return;
+    const op = ATT.akOptic[L.optic], P = L.paint || {}, painted = !!(P.frame || P['*']);
+    const vis = { hgU: !(op && op.gasRail), hgL: !L.under || L.under === 'none', brake: !L.muzzle || L.muzzle === 'none', stock: !L.stockR || L.stockR === 'none', grip: L.pgripR !== 'ergo' };
+    (fr.g.userData.akMeshes || []).forEach((m) => {
+      const k = m.userData.akGroup; if (k in vis) m.visible = vis[k];
+      if (k === 'grip') {
+        if (!m.userData.akOrig) m.userData.akOrig = m.userData.origMat || m.material;
+        const want = L.pgripR === 'bakelite' ? this.bakelite(m.userData.akOrig) : m.userData.akOrig;
+        if (m.userData.origMat !== want) { m.userData.origMat = want; m.userData.paintMat = null; if (!painted) m.material = want; }
+      }
+    });
+    const bp = gm.parts.bipod; if (bp && bp.g.userData.akLegs) { const dep = L.bipodR === 'deploy'; bp.g.userData.akLegs.forEach(([pv, s]) => pv.rotation.set(dep ? 1.72 : 0, 0, dep ? s * 0.24 : 0, 'ZYX')); }
+    const un = gm.parts.under; if (un && L.under === 'bipod') akBipPose(akBipLegs(un.g), 0); // atelier : pieds repliés
+    gm._akKey = this.key(L);
+  },
+  bakeMats: new Map(),
+  bakelite(orig) { // résine phénolique brun-rouge des poignées d'AKM
+    let m = this.bakeMats.get(orig); if (m) return m;
+    m = orig.clone(); m.map = null; m.color = C(0x441a0c); m.roughness = 0.5; m.metalness = 0.02; m.userData = Object.assign({}, orig.userData); m.needsUpdate = true;
+    this.bakeMats.set(orig, m); return m;
+  },
+  /* main d'appui et main de recharge selon le garde-main et le chargeur */
+  fitHands(w) {
+    const sp = w.spec, H = sp.hands, L = w.L, u = L.under || 'none';
+    let l = H.l;
+    if (u === 'vgrip') l = { p: [-0.0195, -0.097, -0.103], r: [-0.12, 0.05, 1.5708], pose: 'lwrap' }; // main autour de la poignée verticale
+    else if (u === 'agrip') l = { p: [-0.064, -0.0475, -0.115], r: [0, -1.5708, 3.1416], pose: 'lfore' };
+    else if (u !== 'none') l = { p: [H.l.p[0] - 0.005, H.l.p[1] - 0.005, H.l.p[2]], r: H.l.r, pose: H.l.pose };
+    let lr = H.lreload; const mp = w.parts[sp.magPart];
+    if (mp && mp.g) {
+      const b = new THREE.Box3(); mp.g.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(mp.g.matrixWorld).invert(), v = V3(), mm = new THREE.Matrix4();
+      mp.g.traverse((o) => { if (!o.isMesh) return; mm.multiplyMatrices(inv, o.matrixWorld); const pa = o.geometry.attributes.position; for (let i = 0; i < pa.count; i += 3) b.expandByPoint(v.fromBufferAttribute(pa, i).applyMatrix4(mm)); });
+      if (!b.isEmpty()) {
+        if (b.max.x - b.min.x > 0.05) lr = { p: [b.min.x - 0.012, (b.min.y + b.max.y) / 2 - 0.02, (b.min.z + b.max.z) / 2], r: [0, 0, 1.5708], pose: 'lmag' }; // tambour : par le flanc gauche
+        else lr = { p: [(b.min.x + b.max.x) / 2 - 0.02, b.min.y + 0.0215, (b.min.z + b.max.z) / 2 + 0.0026], r: H.lreload.r, pose: 'lmag' }; // même prise que la fiche d'origine, suivie sur un chargeur plus long
+      }
+    }
+    w.spec = Object.assign({}, sp, { hands: Object.assign({}, H, { l, lreload: lr }) });
+  },
+  sanitize(sp, L) {
+    Object.keys(sp.slots).forEach((s) => { if (s === 'mag') return; const sd = sp.slots[s]; if (!sd.opts.includes(L[s])) L[s] = sd.def || sd.opts[0]; });
+    if (!sp.mags[L.mag]) L.mag = Object.keys(sp.mags)[0];
+    return L;
+  },
+  refreshMags(kind) { // un modèle voisin vient d'arriver : on refait le chargeur affiché s'il en dépendait
+    const G = Shop.gun; if (G && this.is(G.spec) && AKMagB.kind(G.spec, G.L.mag) === kind && Shop.active) Shop.chooseOpt('mag', G.L.mag);
+  },
+};
+
+/* ============================================================
+   CHARGEURS : 30 coups d'origine, 40 coups RPK (la courbe continue), tambour 75 coups, polymère
+   ============================================================ */
+const AKMagB = {
+  fits: new Map(), bent: new Map(), polyMats: new Map(),
+  kind(sp, id) { if (sp.id === 'rpk') return id === 'std' ? 'drum' : id === 'ext' ? 'box40' : 'box30'; return id === 'drum' ? 'drum' : id === 'ext' ? 'box40' : 'box30'; },
+  // nœud « Magazine » d'un modèle chargé, placé dans le repère de l'arme
+  node(srcId) {
+    const gl = Import.gltfs[srcId]; if (!gl) return null; const n = gl.scene.getObjectByName('Magazine'); if (!n) return null;
+    gl.scene.updateMatrixWorld(true); const raw = AKF.rawOf(srcId);
+    const h = new THREE.Group(); h.matrixAutoUpdate = false; h.matrix.makeTranslation(raw[0], raw[1], raw[2]).multiply(n.matrixWorld);
+    const cl = n.clone(true); cl.position.set(0, 0, 0); cl.quaternion.identity(); cl.scale.set(1, 1, 1);
+    cl.traverse((o) => { if (o.isMesh) { const m = Array.isArray(o.material) ? o.material[0] : o.material; if (m) { m.userData.key = m.userData.key || 'custom'; m.envMapIntensity = 1; o.material = m; } o.frustumCulled = false; o.castShadow = true; } });
+    h.add(cl); h.updateMatrixWorld(true); return h;
+  },
+  build(g, sp, ctx) {
+    const id = (ctx && ctx.magId) || 'std', kind = this.kind(sp, id);
+    let h = null;
+    if (kind === 'drum') h = this.node('rpk') || this.drumFallback();
+    else {
+      const src = sp.id === 'rpk' ? (Import.gltfs.ak47 ? 'ak47' : (Import.gltfs.ak47poly ? 'ak47poly' : null)) : sp.id;
+      h = src ? this.node(src) : null;
+      if (!h) return false; // le RPK garde son tambour tant que l'AK n'est pas chargée
+      if (kind === 'box40') this.bend(h, 4 / 3);
+      if (id === 'poly') this.polymer(h, sp.id === 'ak47poly');
+    }
+    g.add(h); return true;
+  },
+  drumFallback() { // tambour simple si le modèle du RPK n'est pas encore chargé
+    const h = new THREE.Group();
+    akMerge(h, (t) => { cyl(t, AKMAT.steel, 0.076, 0.072, 0, -0.165, 0.032, { axis: 'x', seg: 36 }); box(t, AKMAT.steel, 0.026, 0.11, 0.05, 0, -0.07, 0.04); cyl(t, AKMAT.dark, 0.06, 0.074, 0, -0.165, 0.032, { axis: 'x', seg: 36 }); });
+    return h;
+  },
+  meshesOf(h) { const out = []; h.traverse((o) => { if (o.isMesh) out.push(o); }); return out; },
+  /* cercle ajusté sur l'axe courbe du chargeur, dans le repère de l'arme */
+  fit(mesh, M) {
+    const key = mesh.geometry.uuid; if (this.fits.has(key)) return this.fits.get(key);
+    const p = mesh.geometry.attributes.position, v = V3(), Y = [], Z = []; let y0 = 9, y1 = -9, xm = 0;
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); Y.push(v.y); Z.push(v.z); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); xm = Math.max(xm, Math.abs(v.x)); }
+    const H = y1 - y0, mids = [];
+    for (let s = 0; s < 16; s++) {
+      const yc = y1 - H * (0.22 + s * 0.6 / 15), tol = H * 0.03; let a = 9, b = -9;
+      for (let i = 0; i < Y.length; i++) if (Math.abs(Y[i] - yc) < tol) { a = Math.min(a, Z[i]); b = Math.max(b, Z[i]); }
+      if (a < b) mids.push([(a + b) / 2, yc]);
+    }
+    if (mids.length < 4) { const bad = { ok: false }; this.fits.set(key, bad); return bad; }
+    // cercle de Kasa : z² + y² + D·z + E·y + F = 0
+    const s = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], r = [0, 0, 0];
+    mids.forEach(([z, y]) => { const a = [z, y, 1], b = -(z * z + y * y); for (let i = 0; i < 3; i++) { r[i] += a[i] * b; for (let j = 0; j < 3; j++) s[i][j] += a[i] * a[j]; } });
+    const det3 = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    const d = det3(s), col = (k) => s.map((row, i) => row.map((x, j) => (j === k ? r[i] : x)));
+    const D = det3(col(0)) / d, E = det3(col(1)) / d, F = det3(col(2)) / d;
+    const cz = -D / 2, cy = -E / 2, R = Math.sqrt(Math.max(1e-6, cz * cz + cy * cy - F));
+    const mid = mids[Math.floor(mids.length / 2)], ref = Math.atan2(mid[1] - cy, mid[0] - cz);
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const ang = (z, y) => wrap(Math.atan2(y - cy, z - cz) - ref);
+    const dTopMid = ang(mids[0][0], mids[0][1]), dBotMid = ang(mids[mids.length - 1][0], mids[mids.length - 1][1]), dir = Math.sign(dBotMid - dTopMid) || 1;
+    let uMin = 9, uMax = -9, rMin = 9, rMax = -9;
+    for (let i = 0; i < Y.length; i++) { const u = ang(Z[i], Y[i]) * dir; uMin = Math.min(uMin, u); uMax = Math.max(uMax, u); const rr = Math.hypot(Z[i] - cz, Y[i] - cy); rMin = Math.min(rMin, rr); rMax = Math.max(rMax, rr); }
+    const F2 = { cz, cy, R, ref, dir, uMin, uMax, rMin, rMax, xm, ok: isFinite(R) && R > 0.08 && R < 3 };
+    this.fits.set(key, F2); return F2;
+  },
+  /* allonge le corps du chargeur le long de sa courbe (le haut et la semelle gardent leur forme) */
+  bend(h, k) {
+    const ms = this.meshesOf(h); const body = ms.reduce((a, b) => (b.geometry.attributes.position.count > a.geometry.attributes.position.count ? b : a), ms[0]); if (!body) return;
+    h.updateMatrixWorld(true); // h n'a pas encore de parent : matrixWorld = repère de l'arme
+    const F = this.fit(body, body.matrixWorld.clone()); if (!F.ok) return;
+    const U = F.uMax - F.uMin, u1 = F.uMin + U * 0.16, u2 = F.uMin + U * 0.9;
+    const map = (u) => (u <= u1 ? u : u <= u2 ? u1 + (u - u1) * k : u + (u2 - u1) * (k - 1));
+    ms.forEach((m) => {
+      const key = m.geometry.uuid + '_' + k; let geo = this.bent.get(key);
+      if (!geo) {
+        const M = m.matrixWorld.clone(), Mi = M.clone().invert(), N = new THREE.Matrix3().getNormalMatrix(M), Ni = new THREE.Matrix3().getNormalMatrix(Mi);
+        geo = m.geometry.clone(); const p = geo.attributes.position, nr = geo.attributes.normal, v = V3(), n = V3();
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(M);
+          const th = Math.atan2(v.y - F.cy, v.z - F.cz), u = Math.atan2(Math.sin(th - F.ref), Math.cos(th - F.ref)) * F.dir, du = (map(u) - u) * F.dir;
+          if (!du) continue;
+          const rr = Math.hypot(v.z - F.cz, v.y - F.cy), t2 = th + du;
+          v.z = F.cz + Math.cos(t2) * rr; v.y = F.cy + Math.sin(t2) * rr; v.applyMatrix4(Mi); p.setXYZ(i, v.x, v.y, v.z);
+          if (nr) { n.fromBufferAttribute(nr, i).applyMatrix3(N); const c = Math.cos(du), s = Math.sin(du), nz = n.z * c - n.y * s, ny = n.z * s + n.y * c; n.set(n.x, ny, nz).applyMatrix3(Ni).normalize(); nr.setXYZ(i, n.x, n.y, n.z); }
+        }
+        p.needsUpdate = true; if (nr) nr.needsUpdate = true; geo.computeBoundingBox(); geo.computeBoundingSphere(); this.bent.set(key, geo);
+      }
+      m.geometry = geo;
+    });
+  },
+  /* aspect polymère : teinte prune ou noire, nervures sur les flancs */
+  polymer(h, black) {
+    const ms = this.meshesOf(h); const body = ms.reduce((a, b) => (b.geometry.attributes.position.count > a.geometry.attributes.position.count ? b : a), ms[0]); if (!body) return;
+    const o = body.material, key = (black ? 'b' : 'p') + o.uuid; let pm = this.polyMats.get(key);
+    if (!pm) { pm = o.clone(); pm.map = null; pm.color = C(black ? 0x1d1e20 : 0x3f1a15); pm.roughness = 0.6; pm.metalness = 0.02; pm.userData = Object.assign({}, o.userData, { key: 'poly' }); pm.needsUpdate = true; this.polyMats.set(key, pm); }
+    body.material = pm;
+    h.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(h.matrixWorld).invert(), F = this.fit(body, body.matrixWorld.clone()); if (!F.ok) return;
+    let rib = this.polyMats.get('rib' + key); if (!rib) { rib = new THREE.MeshStandardMaterial({ color: pm.color.clone(), roughness: 0.55, metalness: 0.02 }); rib.userData.key = 'poly'; this.polyMats.set('rib' + key, rib); }
+    const U = F.uMax - F.uMin, g = new THREE.Group(); g.matrixAutoUpdate = false; g.matrix.copy(inv); h.add(g); // repère de l'arme
+    akMerge(g, (t) => {
+      [-1, 1].forEach((sd) => [0.22, 0.78].forEach((fr) => {
+        const rr = F.rMin + (F.rMax - F.rMin) * fr, n = 12;
+        for (let i = 0; i < n; i++) {
+          const u = F.uMin + U * (0.2 + 0.68 * (i + 0.5) / n), th = F.ref + u * F.dir, seg = rr * U * 0.68 / n * 1.04;
+          const b = box(t, rib, 0.0012, 0.0026, seg, sd * (F.xm + 0.0004), F.cy + Math.sin(th) * rr, F.cz + Math.cos(th) * rr);
+          b.rotation.x = -(th + Math.PI / 2);
+        }
+      }));
+    });
+  },
+};
+
+/* ============================================================
+   OPTIQUES : rail de tube à gaz (point rouge, holographique) ou montage latéral (lunettes)
+   ============================================================ */
+// tube à gaz à rail (montage avant « scout ») : remplace le tube à gaz et le garde-main supérieur, serré sur le canon
+function akGasRail(g) {
+  const zf = AKG.gtFront, zr = AKG.gtRear, y = AKG.gasY, top = AKG.gtTop;
+  akMerge(g, (t) => {
+    cyl(t, AKMAT.steel, 0.0075, zr - zf + 0.008, 0, y, (zf + zr) / 2, { seg: 20 });  // tube du piston (visible aux extrémités)
+    const W = 0.0108, sec = [[-W, top]].concat(akArc(-W + 0.004, 0.0158, 0.004, Math.PI, Math.PI * 1.5, 4)).concat(akArc(W - 0.004, 0.0158, 0.004, Math.PI * 1.5, Math.PI * 2, 4)).concat([[W, top]]);
+    akSection(t, AKMAT.alu, sec, zf + 0.004, zr - 0.002, [akCircle(0, y, 0.0078)]); // corps en aluminium autour du tube
+    const n = Math.floor((zr - zf - 0.012) / 0.01), z0 = zf + 0.008;
+    for (let i = 0; i < n; i++) box(t, AKMAT.alu, 0.0212, 0.0026, 0.0052, 0, top + 0.0013, z0 + 0.005 + i * 0.01); // dents du rail
+    for (let i = 0; i < 4; i++) [-1, 1].forEach((s) => box(t, AKMAT.dark, 0.0008, 0.0042, 0.016, s * (W + 0.0002), 0.0205, zf + 0.04 + i * 0.03)); // ouïes d'aération
+    // collier serré sur le canon, devant le garde-main inférieur
+    const zc = Math.max(zf + 0.016, -0.2), zcl = 0.016;
+    [-1, 1].forEach((s) => box(t, AKMAT.alu, 0.0026, 0.016, zcl, s * 0.0099, 0.006, zc));
+    cyl(t, AKMAT.alu, 0.0112, zcl, 0, 0, zc, { open: true, seg: 22 });
+    [0.0065, -0.004].forEach((yy) => cyl(t, AKMAT.steel, 0.0019, 0.002, -0.0123, yy, zc, { axis: 'x', seg: 10 }));
+    box(t, AKMAT.alu, 0.019, 0.015, 0.006, 0, 0.0205, zr - 0.002); // tenon arrière dans le bloc de hausse
+  });
+}
+// point rouge compact sur embase basse (y = dessus du rail)
+function akMicroDot(g, z) {
+  const y0 = AKG.gtRail, ay = AKG.dotY - y0, R = 0.0118;
+  const G = new THREE.Group(); G.position.set(0, y0, z); g.add(G);
+  akMerge(G, (t) => {
+    box(t, AKMAT.alu, 0.0244, 0.0052, 0.030, 0, -0.0002, 0.002); // pince sur le rail
+    box(t, AKMAT.alu, 0.016, 0.004, 0.026, 0, 0.003, 0.002);
+    cyl(t, AKMAT.alu, R, 0.040, 0, ay, 0, { seg: 28 });
+    cyl(t, AKMAT.alu, R + 0.0012, 0.008, 0, ay, -0.0185, { seg: 28 }); // pare-soleil avant
+    cyl(t, AKMAT.dark, R - 0.002, 0.001, 0, ay, -0.0228, { seg: 24 });
+    cyl(t, AKMAT.steel, 0.0052, 0.008, 0, ay + R + 0.003, -0.002, { axis: 'y', seg: 14 }); // tourelle de hausse
+    cyl(t, AKMAT.steel, 0.0052, 0.008, R + 0.003, ay, -0.002, { axis: 'x', seg: 14 });     // tourelle de dérive
+    cyl(t, AKMAT.alu, 0.0058, 0.006, -(R + 0.0025), ay, 0.004, { axis: 'x', seg: 14 });    // bouton de luminosité
+    box(t, AKMAT.steel, 0.0036, 0.003, 0.012, -0.0132, 0.0005, 0.002);                       // vis de la pince
+  });
+  const fl = new THREE.Mesh(new THREE.CircleGeometry(R - 0.002, 24), AKMAT.glass); fl.position.set(0, ay, -0.0226); G.add(fl);
+  const rl = new THREE.Mesh(new THREE.CircleGeometry(R - 0.002, 24), AKMAT.lens); rl.position.set(0, ay, 0.0201); G.add(rl);
+}
+// viseur holographique (fenêtre rectangulaire basse, boîtier de piles devant)
+function akHolo(g, z) {
+  const y0 = AKG.gtRail, ay = AKG.holoY - y0;
+  const G = new THREE.Group(); G.position.set(0, y0, z); g.add(G);
+  akMerge(G, (t) => {
+    box(t, AKMAT.alu, 0.0244, 0.005, 0.046, 0, -0.0002, 0.006);                 // pince
+    box(t, AKMAT.alu, 0.034, 0.0075, 0.074, 0, 0.0056, 0.0);                     // boîtier
+    [-1, 1].forEach((s) => box(t, AKMAT.alu, 0.0035, 0.0255, 0.046, s * 0.0168, 0.0218, -0.008)); // flancs du capot
+    box(t, AKMAT.alu, 0.0371, 0.0035, 0.046, 0, 0.0328, -0.008);                 // dessus du capot
+    box(t, AKMAT.alu, 0.03, 0.004, 0.006, 0, 0.0115, -0.034);                    // bas de la fenêtre avant
+    cyl(t, AKMAT.steel, 0.0052, 0.007, -0.0205, 0.004, 0.012, { axis: 'x', seg: 14 }); // molette de serrage
+    [0.0, 0.007].forEach((dx) => box(t, AKMAT.rubber, 0.005, 0.0035, 0.005, -0.004 + dx, 0.0108, 0.0335)); // boutons
+    box(t, AKMAT.steel, 0.006, 0.006, 0.008, 0.0, 0.0115, 0.022);                // réglages
+  });
+  [-0.031, 0.012].forEach((zz) => { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.0295, 0.021), AKMAT.glass); w.position.set(0, ay + 0.002, zz); G.add(w); });
+}
+// montage latéral à levier rapide sur le rail en queue d'aronde ; son rail passe au-dessus du couvre-culasse
+function akSideMount(g) {
+  const S = AKG.side, top = AKG.smRail - 0.0056, zf = 0.008, zr = 0.158;
+  akMerge(g, (t) => {
+    akSection(t, AKMAT.alu, [[S.x1, S.y0 - 0.0035], [S.x1, S.y1 + 0.003], [-0.0335, S.y1 + 0.004], [-0.0335, S.y0 - 0.0035]], 0.04, 0.112); // pince sur le rail latéral
+    box(t, AKMAT.dark, 0.0004, 0.0012, 0.072, S.x1 - 0.0002, S.y0 - 0.001, 0.076);
+    akSection(t, AKMAT.alu, [[-0.0335, S.y1 + 0.003], [-0.0245, S.y1 + 0.003], [-0.0245, top - 0.004], [-0.0335, top - 0.006]], 0.05, 0.102); // bras qui monte à gauche
+    akSection(t, AKMAT.alu, [[-0.0335, top - 0.006], [-0.0245, top - 0.004], [0.0108, top - 0.004], [0.0108, top], [-0.0335, top]], 0.045, 0.107); // pont au-dessus du couvre-culasse
+    box(t, AKMAT.alu, 0.0216, 0.004, zr - zf, 0, top - 0.002, (zf + zr) / 2);   // semelle du rail
+    // levier rapide et son axe
+    box(t, AKMAT.steel, 0.0032, 0.0085, 0.05, -0.0352, (S.y0 + S.y1) / 2, 0.078);
+    cyl(t, AKMAT.steel, 0.0045, 0.006, -0.0362, (S.y0 + S.y1) / 2, 0.103, { axis: 'x', seg: 14 });
+    [0.055, 0.095].forEach((z) => cyl(t, AKMAT.steel, 0.0022, 0.002, -0.0338, top - 0.012, z, { axis: 'x', seg: 10 }));
+  });
+  akMerge(g, (t) => akRail(t, zr - zf, 0, top, (zf + zr) / 2));
+}
+// lunette à tube en matières propres : deux colliers, chacun avec sa propre embase serrée sur le rail (mâchoires + boulon transversal),
+// cloche d'objectif fermée par une bague devant le verre, bonnette ouverte
+function akScope(g, rTube, rOb, rEye, len, h) {
+  const A = AKMAT.alu, lens = AKScopeLens(), zOb = -len * 0.5 - 0.075;
+  akMerge(g, (t) => {
+    [-0.045, 0.045].forEach((z) => {
+      box(t, A, 0.027, 0.007, 0.022, 0, 0.0035, z);                                       // embase posée sur les dents du rail (y = 0)
+      [-1, 1].forEach((s) => box(t, A, 0.0032, 0.0075, 0.022, s * 0.0122, -0.0022, z));   // mâchoires qui serrent les flancs du rail
+      cyl(t, AKMAT.steel, 0.0022, 0.031, 0, -0.0032, z, { axis: 'x', seg: 10 });          // boulon transversal
+      cyl(t, AKMAT.steel, 0.0042, 0.004, 0.0158, -0.0032, z, { axis: 'x', seg: 6 });       // écrou
+      prof(t, A, [[z - 0.009, 0.0065], [z + 0.009, 0.0065], [z + 0.009, h - rTube * 0.6], [z - 0.009, h - rTube * 0.6]], 0.016, 0, { bev: 0.001 }); // pied du collier
+      cyl(t, A, rTube + 0.0026, 0.018, 0, h, z, { seg: 28 });                              // collier autour du tube
+      [-1, 1].forEach((s) => [-0.005, 0.005].forEach((dz) => cyl(t, AKMAT.steel, 0.0015, 0.003, s * (rTube + 0.0035), h + 0.0012, z + dz, { axis: 'x', seg: 8 }))); // vis du chapeau
+    });
+    lathe(t, A, [[0, -len * 0.5], [rTube * 0.92, -len * 0.5], [rTube, -len * 0.46], [rTube, len * 0.4], [rEye, len * 0.46], [rEye * 1.05, len * 0.5], [0, len * 0.5]], 0, h, 0);
+    // cloche d'objectif : points dans le même sens que le tube (z croissant) pour que les faces regardent dehors ; bague avant devant le verre
+    lathe(t, A, [[rOb * 0.9, zOb], [rOb * 1.02, zOb], [rOb * 1.02, -len * 0.5 - 0.06], [rOb, -len * 0.5 - 0.02], [rTube, -len * 0.4]], 0, h, 0, { seg: 28 });
+    cyl(t, AKMAT.rubber, rEye * 1.1, 0.014, 0, h, len * 0.5 + 0.001, { open: true, seg: 24 });   // bonnette ouverte
+    tor(t, AKMAT.rubber, rEye * 1.04, rEye * 0.07, 0, h, len * 0.5 + 0.008, { seg: 24 });
+    cyl(t, AKMAT.steel, rTube * 1.18, 0.034, 0, h + rTube, 0, { axis: 'y' }); cyl(t, AKMAT.steel, rTube, 0.012, 0, h + rTube + 0.02, 0, { axis: 'y', seg: 24 });
+    cyl(t, AKMAT.steel, rTube * 1.18, 0.034, rTube * 1.05, h, 0, { axis: 'x' });
+  });
+  const ob = new THREE.Mesh(new THREE.CircleGeometry(rOb * 0.9, 28), lens); ob.position.set(0, h, zOb + 0.0025); ob.rotation.y = Math.PI; g.add(ob);
+  const oc = new THREE.Mesh(new THREE.CircleGeometry(rEye * 0.9, 28), lens); oc.position.set(0, h, len * 0.5 + 0.0006); g.add(oc);
+}
+function AKScopeLens() { return AKScopeLens.m || (AKScopeLens.m = Object.assign(new THREE.MeshStandardMaterial({ color: C(0x0f1c2a), metalness: 0.55, roughness: 0.08 }), { userData: { key: 'lens' } })); }
+const AKOPT = (() => {
+  const eye = 0.1518; // même place de l'œil qu'avec la hausse
+  const gasRail = { gasRail: true };
+  const side = (zOc, er) => zOc + er - 0.2 * 0.78; // place du point de visée pour un dégagement oculaire réaliste
+  return {
+    none: { name: 'Organes de visée d’origine', desc: 'Hausse à curseur sur le bloc arrière et guidon protégé par ses deux oreilles.', stats: {} },
+    reddot: Object.assign({
+      name: 'Point rouge compact sur rail de tube à gaz', desc: 'Le tube à gaz et le garde-main supérieur d’origine sont remplacés par un tube à gaz à rail court, serré sur le canon (montage avant dit « scout »). Le viseur reste bas, devant la hausse : la hausse et le guidon restent visibles dans le bas de la fenêtre (co-témoin bas).',
+      zoom: 1.0, ret: 'dot', aim: [0, AKG.dotY, eye], akLens: [0, AKG.dotY, -0.15 - 0.0226], size: 1, stats: { ads: 0.96 },
+      build(g) { akGasRail(g); akMicroDot(g, -0.15); },
+    }, gasRail),
+    holo: Object.assign({
+      name: 'Viseur holographique sur rail de tube à gaz', desc: 'Même tube à gaz à rail, en avant de la hausse. Grande fenêtre et réticule cercle et point : on vise vite, les deux yeux ouverts, avec la hausse et le guidon en secours dans le bas de la fenêtre.',
+      zoom: 1.0, ret: 'circledot', aim: [0, AKG.holoY, eye], akLens: [0, AKG.holoY, -0.158 - 0.031], akRet: 0.0255, size: 1, stats: { ads: 0.98 },
+      build(g) { akGasRail(g); akHolo(g, -0.158); },
+    }, gasRail),
+    acog: {
+      name: 'Lunette prismatique 4× sur montage latéral', desc: 'Montage à levier rapide serré sur le rail en queue d’aronde riveté sur le côté gauche de la boîte de culasse. Son rail passe au-dessus du couvre-culasse sans s’y appuyer ; le levier permet de l’enlever pour démonter l’arme. Dégagement oculaire court : la joue vient en avant sur la crosse.',
+      zoom: 4.0, ret: 'chevron', size: 1, scope: true, stats: { ads: 1.25, sway: 1.5 },
+      get aim() { const hd = !!AttHD.scenes.acog; return [0, AKG.smRail + (hd ? 0.028 : 0.04), side(hd ? 0.152 : 0.193, 0.06)]; }, // œil un peu plus loin que le vrai dégagement, sinon l'oculaire remplit l'écran pendant l'épaulé
+      build(g) {
+        akSideMount(g); const sc = AttHD.scenes.acog;
+        if (sc) { const c = sc.clone(true); c.position.set(0, AKG.smRail + 0.028, 0.118); g.add(c); }
+        else { const G = new THREE.Group(); G.position.set(0, AKG.smRail, 0.118); g.add(G); ATT.optic.acog.build(G, {}); }
+      },
+    },
+    lpvo: {
+      name: 'Lunette 1–6× sur montage latéral', desc: 'Même montage latéral rapide, rail au-dessus du couvre-culasse. À 1× on tire vite, jusqu’à 6× pour la distance. Centre éclairé.',
+      zoom: [1, 6], ret: 'duplex', size: 1, scope: true, tall: true, stats: { ads: 1.18, sway: 1.15 },
+      aim: [0, AKG.smRail + 0.042, side(0.067 + 0.12, 0.095)],
+      build(g) { akSideMount(g); const G = new THREE.Group(); G.position.set(0, AKG.smRail, 0.067); g.add(G); akScope(G, 0.015, 0.0165, 0.021, 0.24, 0.042); },
+    },
+    scope: {
+      name: 'Lunette 3–9×40 sur montage latéral', desc: 'Lunette classique sur le montage latéral, qui serre le rail riveté de la boîte de culasse : le couvre-culasse embouti d’origine a du jeu et ne garde pas le réglage d’une optique.',
+      zoom: [3, 9], ret: 'duplex', size: 1, scope: true, tall: true, stats: { ads: 1.5, sway: 2.0 },
+      aim: [0, AKG.smRail + 0.0475, side(0.075 + 0.095, 0.09)],
+      build(g) { akSideMount(g); const G = new THREE.Group(); G.position.set(0, AKG.smRail, 0.075); g.add(G); akScope(G, 0.0155, 0.0235, 0.0245, 0.19, 0.0475); }, // objectif de 40 mm : cloche d'environ 48 mm
+    },
+  };
+})();
+
+/* ============================================================
+   BOUCHE : les accessoires remplacent le bec oblique, vissés au filetage 14×1 à gauche devant le bloc de guidon
+   (origine = face avant du bloc de guidon, vers -z)
+   ============================================================ */
+const AKMZ = {
+  none: { name: 'Bec compensateur oblique d’origine', desc: 'Bec coupé en biais, vissé sur le filetage 14×1 à gauche : les gaz partent vers le haut et la droite, la bouche monte moins et dérive moins à droite en rafale.', stats: {} },
+  brake: {
+    name: 'Frein de bouche type AK-74', desc: 'Frein à deux grandes chambres percées de chaque côté, en version 7,62, vissé à la place du bec oblique. Trois petits trous en haut à droite envoient les gaz vers le haut et la droite : la bouche est poussée vers le bas et la gauche, contre la montée en rafale. Le recul et la montée baissent nettement, mais l’arme est moins discrète.',
+    len: 0.072, stats: { recoil: 0.8, recoilV: 0.8, noise: 1.2, flash: 1.05 },
+    build(g) {
+      const R = 0.0113, W = 0.62; // fenêtres latérales de ±0,62 rad autour de 3 h et 9 h
+      akMerge(g, (t) => {
+        akTube(t, AKMAT.blued, 0.0098, 0.0072, 0, -0.006);                                // manchon fileté
+        akTube(t, AKMAT.blued, R, 0.0046, -0.006, -0.016);                                // arrière plein (trois trous en haut à droite)
+        [[-0.016, -0.032], [-0.038, -0.054]].forEach(([z0, z1]) => {                      // deux chambres ouvertes sur les côtés
+          akTube(t, AKMAT.blued, R, 0.0086, z0, z1, W, Math.PI - W);                      // pont du dessus
+          akTube(t, AKMAT.blued, R, 0.0086, z0, z1, Math.PI + W, TAU - W);                // pont du dessous
+        });
+        akTube(t, AKMAT.blued, R, 0.0046, -0.032, -0.038);                                // cloison entre les chambres
+        akTube(t, AKMAT.blued, R, 0.0046, -0.054, -0.072);                                // avant plein
+        [-0.0085, -0.0115, -0.0145].forEach((z) => akHole(t, R, 1.05, z, 0.0011));      // trois trous en haut à droite (côté éjection, +x)
+      });
+    },
+  },
+  comp: {
+    name: 'Compensateur à évents', desc: 'Trois fentes percées sur le dessus : les gaz partent vers le haut et plaquent la bouche en rafale. Vissé au filetage 14×1 à gauche.',
+    len: 0.058, stats: { recoilV: 0.75, recoil: 0.95, flash: 1.15, noise: 1.1 },
+    build(g) {
+      const R = 0.0106, gap = 0.36; // fente de ±0,36 rad sur le dessus
+      akMerge(g, (t) => {
+        akTube(t, AKMAT.blued, 0.0098, 0.0072, 0, -0.006);
+        const Z = [-0.006, -0.012, -0.019, -0.024, -0.031, -0.036, -0.043, -0.058];
+        for (let i = 0; i < Z.length - 1; i++) {
+          if (i % 2) akTube(t, AKMAT.blued, R, 0.0064, Z[i], Z[i + 1], Math.PI / 2 + gap, Math.PI * 2.5 - gap); // tronçon fendu dessus
+          else akTube(t, AKMAT.blued, R, 0.0046, Z[i], Z[i + 1]);                          // tronçon plein, passage de la balle
+        }
+      });
+    },
+  },
+  flash: {
+    name: 'Cache-flamme', desc: 'Branches séparées par des fentes, ouvertes à l’avant : elles dispersent la flamme de bouche. Beaucoup moins de lueur de nuit, presque pas d’effet sur le recul. Le dessous reste fermé pour ne pas soulever de poussière au tir couché.',
+    len: 0.056, stats: { flash: 0.15, recoil: 0.99 },
+    build(g) {
+      const R = 0.0101, sl = 0.16; // fentes de ±0,16 rad
+      akMerge(g, (t) => {
+        akTube(t, AKMAT.blued, 0.0098, 0.0072, 0, -0.006);
+        akTube(t, AKMAT.blued, R, 0.0052, -0.006, -0.02);                                 // corps plein
+        // cinq fentes (dessous fermé) : branches entre elles, ouvertes à l'avant
+        const cuts = [-0.2, 0.55, 1.5708, 2.59, 3.34]; // angles des fentes (0 = droite, PI/2 = dessus)
+        for (let i = 0; i < cuts.length; i++) {
+          const a0 = cuts[i] + sl, a1 = (i + 1 < cuts.length ? cuts[i + 1] : cuts[0] + TAU) - sl;
+          akTube(t, AKMAT.blued, R, 0.0074, -0.02, -0.056, a0, a1);
+        }
+      });
+    },
+  },
+  supp: {
+    name: 'Silencieux 7,62 au filetage 14×1 à gauche', desc: 'Vissé à la place du bec oblique, juste devant le bloc de guidon. Il étouffe fortement le coup de feu et cache la flamme. Plus long et plus lourd au bout du canon.',
+    len: 0.186, suppressor: true, stats: { noise: 0.3, flash: 0.1, recoil: 0.92, ads: 1.08 },
+    build(g) {
+      akMerge(g, (t) => { cyl(t, AKMAT.steel, 0.0112, 0.014, 0, 0, -0.007, { seg: 20 }); [-1, 1].forEach((s) => box(t, AKMAT.dark, 0.0006, 0.007, 0.008, s * 0.011, 0, -0.007)); });
+      const sc = AttHD.scenes.supp;
+      if (sc) { const c = sc.clone(true); c.scale.set(1.08, 1.08, 1); c.position.z = -0.014; g.add(c); }
+      else akMerge(g, (t) => { cyl(t, AKMAT.alu, 0.0205, 0.172, 0, 0, -0.1, { seg: 28 }); cyl(t, AKMAT.dark, 0.0065, 0.0012, 0, 0, -0.1862, { seg: 14 }); for (let i = 0; i < 6; i++) tor(t, AKMAT.steel, 0.0206, 0.0008, 0, 0, -0.03 - i * 0.025); });
+    },
+  },
+  suppS: {
+    name: 'Silencieux court', desc: 'Version courte au même filetage : un peu moins discrète que la longue, l’arme reste maniable.',
+    len: 0.126, suppressor: true, stats: { noise: 0.42, flash: 0.18, recoil: 0.95, ads: 1.04 },
+    build(g) {
+      akMerge(g, (t) => {
+        cyl(t, AKMAT.steel, 0.0112, 0.014, 0, 0, -0.007, { seg: 20 });
+        cyl(t, AKMAT.alu, 0.019, 0.112, 0, 0, -0.07, { seg: 28 });
+        cyl(t, AKMAT.alu, 0.0196, 0.006, 0, 0, -0.123, { seg: 28 }); cyl(t, AKMAT.dark, 0.0062, 0.0012, 0, 0, -0.1262, { seg: 14 });
+        for (let i = 0; i < 4; i++) tor(t, AKMAT.steel, 0.0191, 0.0007, 0, 0, -0.03 - i * 0.022);
+      });
+    },
+  },
+};
+
+/* ============================================================
+   GARDE-MAIN INFÉRIEUR À RAILS (aluminium) : il remplace le garde-main inférieur d'origine
+   ============================================================ */
+function akLowerRail(g, sp) {
+  const A = AKF.A[sp.id] || {}, zr = (A.hgRear || -0.03) - 0.0012, zf = (A.lowerFront || -0.177) - 0.0012, X = AKG.lowerX, Yb = AKG.lowerY;
+  const rc = 0.01, out = [[-0.0195, 0.0115], [-X, 0.006]].concat(akArc(-X + rc, Yb + rc, rc, Math.PI, Math.PI * 1.5, 6)).concat(akArc(X - rc, Yb + rc, rc, Math.PI * 1.5, Math.PI * 2, 6)).concat([[X, 0.006], [0.0195, 0.0115], [0.0158, 0.0115]]);
+  const inn = akArc(0, -0.019, 0.0158, 0, -Math.PI, 12).concat([[-0.0158, 0.0115]]);
+  akMerge(g, (t) => {
+    akSection(t, AKMAT.alu, out.concat(inn), zf, zr);
+    cyl(t, AKMAT.blued, 0.0082, zr - zf, 0, 0, (zr + zf) / 2, { seg: 18 }); // canon sous le garde-main
+    for (let i = 0; i < 5; i++) [-1, 1].forEach((s) => box(t, AKMAT.dark, 0.0009, 0.0048, 0.011, s * (X - 0.0042), Yb + 0.0042, zf + 0.022 + i * 0.024, { rz: s * 0.785 })); // ouïes sur les arêtes
+    [-1, 1].forEach((s) => cyl(t, AKMAT.steel, 0.0021, 0.0015, s * (X + 0.0002), -0.022, zr - 0.012, { axis: 'x', seg: 10 }));
+    box(t, AKMAT.alu, 0.0195 * 2, 0.004, 0.004, 0, 0.0095, zr - 0.002);
+  });
+  akMerge(g, (t) => {
+    akRail(t, zr - zf - 0.016, 0, Yb, (zr + zf) / 2, Math.PI);                  // rail du dessous (6 h)
+    akRail(t, 0.085, X, -0.012, zf + 0.0475, -Math.PI / 2);                       // rail droit (3 h)
+    akRail(t, 0.085, -X, -0.012, zf + 0.0475, Math.PI / 2);                       // rail gauche (9 h)
+  });
+  return { zr, zf, rail: Yb - 0.0056, side: X + 0.0056 };
+}
+// bipied à pieds repliables sur le rail du dessous : embase et étrier fixes, deux pieds sur pivots (repliés vers l'avant par défaut)
+function akRailBipod(g, G) {
+  akMerge(G, (t) => {
+    box(t, AKMAT.alu, 0.027, 0.008, 0.04, 0, -0.004, 0);                                 // embase serrée sur le rail
+    [-1, 1].forEach((s) => box(t, AKMAT.alu, 0.0032, 0.0075, 0.04, s * 0.0122, 0.0022, 0)); // mâchoires
+    cyl(t, AKMAT.steel, 0.0024, 0.032, 0, 0.002, 0.012, { axis: 'x', seg: 10 });          // vis de serrage
+    box(t, AKMAT.steel, 0.034, 0.012, 0.024, 0, -0.014, -0.002);                          // étrier
+    [-1, 1].forEach((s) => cyl(t, AKMAT.blued, 0.0028, 0.008, s * 0.0185, -0.016, -0.002, { axis: 'x', seg: 10 })); // axes des pieds
+  });
+  const legs = [];
+  [-1, 1].forEach((s) => {
+    const pv = new THREE.Group(); pv.position.set(s * 0.0135, -0.016, -0.002); G.add(pv);
+    akMerge(pv, (t) => {
+      cyl(t, AKMAT.alu, 0.0042, 0.09, 0, -0.045, 0, { axis: 'y', seg: 14 });               // jambe
+      cyl(t, AKMAT.steel, 0.0032, 0.085, 0, -0.125, 0, { axis: 'y', seg: 12 });            // jambe coulissante
+      box(t, AKMAT.steel, 0.0036, 0.006, 0.0088, s * 0.0036, -0.088, 0);                  // bouton de réglage
+      cyl(t, AKMAT.rubber, 0.0056, 0.016, 0, -0.17, 0, { axis: 'y', seg: 14 });            // patin
+    });
+    legs.push([pv, s]);
+  });
+  g.userData.akBip = legs; akBipPose(legs, 0);
+}
+function akBipLegs(pg) { let l = null; if (pg) pg.traverse((o) => { if (!l && o.userData.akBip) l = o.userData.akBip; }); return l; } // la pièce est construite dans un groupe enfant
+function akBipPose(legs, k) { (legs || []).forEach(([pv, s]) => pv.rotation.set(lerp(Math.PI / 2, 0.15, k), 0, s * 0.22 * k)); }
+const AKUN = (() => {
+  const H = (fn) => function (g, o) { const R = akLowerRail(g, o.spec); if (fn) fn(g, R, o); };
+  const at = (g, x, y, z, rz) => { const G = new THREE.Group(); G.position.set(x, y, z); if (rz) G.rotation.z = rz; g.add(G); return G; };
+  return {
+    none: { name: 'Garde-main inférieur d’origine', desc: 'Garde-main d’usine (bois ou polymère selon l’arme), sans rail : rien ne s’y fixe.', stats: {} },
+    rail: { name: 'Garde-main inférieur à rails', desc: 'Garde-main en aluminium à la place de celui d’origine : rail Picatinny dessous, rails sur les côtés à 3 et 9 heures pour une poignée, une lampe ou un laser.', stats: { ads: 1.02 }, build: H() },
+    vgrip: {
+      name: 'Poignée verticale sur garde-main à rails', desc: 'Garde-main à rails en aluminium et poignée verticale sur le rail du dessous : la main d’appui tient mieux l’arme en rafale.',
+      long: true, stats: { recoilV: 0.82, recoil: 0.92, spread: 0.95, ads: 1.06 },
+      build: H((g, R) => { const G = at(g, 0, R.rail, -0.118); const sc = AttHD.scenes.vgrip; if (sc) { const c = sc.clone(true); c.position.y = -0.001; G.add(c); } else ATT.under.vgrip.build(G, {}); }),
+    },
+    agrip: {
+      name: 'Poignée inclinée sur garde-main à rails', desc: 'Garde-main à rails et poignée inclinée sur le rail du dessous : le talon de la main s’y appuie et pousse l’arme vers l’avant.',
+      long: true, stats: { recoilV: 0.9, recoil: 0.95, spread: 0.97, ads: 1.0 },
+      build: H((g, R) => {
+        const G = at(g, 0, R.rail, -0.128);
+        akMerge(G, (t) => { box(t, AKMAT.poly, 0.024, 0.006, 0.058, 0, -0.003, 0); prof(t, AKMAT.poly, [[-0.033, -0.005], [0.028, -0.005], [0.025, -0.017], [0.013, -0.035], [0.003, -0.037], [-0.033, -0.012]], 0.022, 0, { bev: 0.0015 }); });
+      }),
+    },
+    laser: {
+      name: 'Module laser à 3 heures', desc: 'Garde-main à rails et module laser sur le rail de droite, à l’avant. Le bouton accessoire allume le laser.',
+      stats: { spread: 0.97, ads: 1.0 }, laser: true, toggle: true,
+      build: H((g, R, o) => ATT.under.laser.build(at(g, R.side, -0.012, -0.152, Math.PI / 2), { pistol: false })),
+    },
+    light: {
+      name: 'Lampe à 3 heures', desc: 'Garde-main à rails et lampe tactique sur le rail de droite, à l’avant. Le bouton accessoire l’allume.',
+      stats: { ads: 1.04 }, light: true, toggle: true,
+      build: H((g, R) => ATT.under.light.build(at(g, R.side, -0.012, -0.15, Math.PI / 2), { pistol: false })),
+    },
+    bipod: {
+      name: 'Bipied sur garde-main à rails', desc: 'Garde-main à rails et bipied à l’avant du rail du dessous. Pieds repliés vers l’avant sous le canon ; ils se déplient quand on prend appui sur le banc. Très stable en appui, plus lourd devant.',
+      long: true, rest: true, stats: { sway: 0.35, recoilV: 0.9, ads: 1.14 },
+      build: H((g, R) => akRailBipod(g, at(g, 0, R.rail, -0.162))),
+    },
+  };
+})();
+const AKBIP = {
+  fold: { name: 'Bipied intégré replié', desc: 'Bipied d’origine du RPK, fixé près de la bouche, replié le long du canon.', stats: {} },
+  deploy: { name: 'Bipied intégré déployé', desc: 'Pieds dépliés et écartés : très stable en appui, l’arme bouge beaucoup moins.', rest: true, stats: { sway: 0.55, recoilV: 0.9, ads: 1.06 } },
+};
+
+/* ============================================================
+   CROSSES, POIGNÉES, LEVIER D'ARMEMENT
+   ============================================================ */
+const AKSTK = {
+  none: { name: 'Crosse fixe d’origine', desc: 'Crosse fixe d’usine : bois sur l’AK-47 et le RPK, polymère sur la version noire.', stats: {} },
+  fold_under: {
+    name: 'Crosse repliable sous le fût (type AKMS)', desc: 'Deux bras en tôle d’acier emboutie articulés en bas de l’arrière de la boîte de culasse, et une plaque de couche cintrée : elle se replie sous l’arme pour la rendre compacte. Montrée dépliée, prête au tir.',
+    stats: { recoil: 1.06, sway: 1.04, ads: 0.96 },
+    build(g) {
+      const c = (y) => 0.446 + 0.006 * Math.pow((y + 0.068) / 0.056, 2); // plaque de couche cintrée (creux pour l'épaule)
+      const plate = []; for (let i = 0; i <= 10; i++) { const y = -0.013 - i * 0.0112; plate.push([c(y) + 0.0035, y]); }
+      for (let i = 10; i >= 0; i--) { const y = -0.013 - i * 0.0112; plate.push([c(y) - 0.0035, y]); }
+      akMerge(g, (t) => {
+        box(t, AKMAT.steel, 0.034, 0.016, 0.022, 0, -0.034, 0.217);                 // charnière sur le tourillon arrière, en bas de la boîte de culasse
+        cyl(t, AKMAT.blued, 0.0045, 0.037, 0, -0.034, 0.222, { axis: 'x', seg: 14 }); // axe
+        [-1, 1].forEach((s) => prof(t, AKMAT.steel, [[0.214, -0.04], [0.226, -0.027], [0.25, -0.0235], [0.441, -0.0215], [0.441, -0.0305], [0.25, -0.0325], [0.232, -0.0375], [0.222, -0.045]], 0.0034, s * 0.0128, { bev: 0.0005 })); // bras
+        prof(t, AKMAT.steel, plate, 0.034, 0, { bev: 0.0012 });                     // plaque de couche
+        prof(t, AKMAT.steel, [[0.43, -0.0175], [0.446, -0.0135], [0.446, -0.022], [0.43, -0.0265]], 0.0285, 0, { bev: 0.0006 }); // jonction bras / plaque
+        box(t, AKMAT.steel, 0.026, 0.006, 0.006, 0, -0.027, 0.405);                 // entretoise
+      });
+    },
+  },
+  fold_side: {
+    name: 'Crosse latérale repliable (type AK-74M)', desc: 'Crosse pleine en polymère qui se replie sur le côté gauche, montée sur une charnière à l’arrière de la boîte de culasse.',
+    stats: { recoil: 1.0, ads: 0.98 },
+    build(g) {
+      akMerge(g, (t) => {
+        prof(t, AKMAT.poly, [[0.228, -0.003], [0.448, -0.007], [0.452, -0.012], [0.452, -0.112], [0.446, -0.118], [0.39, -0.098], [0.3, -0.064], [0.262, -0.054], [0.24, -0.048], [0.228, -0.044]], 0.033, 0, { bev: 0.004 });
+        prof(t, AKMAT.dark, [[0.262, -0.014], [0.43, -0.017], [0.43, -0.098], [0.39, -0.086], [0.3, -0.056], [0.268, -0.046]], 0.0336, 0, { bev: 0 }); // panneau en creux
+        prof(t, AKMAT.poly, [[0.265, -0.0165], [0.427, -0.0195], [0.427, -0.095], [0.39, -0.0835], [0.3, -0.0535], [0.27, -0.0435]], 0.0338, 0, { bev: 0 });
+        prof(t, AKMAT.rubber, [[0.452, -0.01], [0.459, -0.01], [0.459, -0.116], [0.452, -0.116]], 0.034, 0, { bev: 0.0015 }); // plaque de couche
+        box(t, AKMAT.steel, 0.034, 0.04, 0.02, 0, -0.024, 0.219);                    // charnière
+        cyl(t, AKMAT.blued, 0.0042, 0.04, -0.0185, -0.024, 0.229, { axis: 'y', seg: 14 });
+        cyl(t, AKMAT.steel, 0.0045, 0.004, -0.0185, -0.012, 0.213, { axis: 'x', seg: 14 }); // bouton de verrou
+        [0.28, 0.33, 0.38].forEach((z, i) => box(t, AKMAT.dark, 0.0332, 0.0012, 0.03, 0, -0.03 - i * 0.006, z)); // nervures
+      });
+    },
+  },
+  tele: {
+    name: 'Crosse télescopique sur adaptateur', desc: 'Adaptateur fixé à l’arrière de la boîte de culasse, tube et crosse coulissante réglable en longueur.',
+    stats: { recoil: 0.94, sway: 0.94, ads: 1.0 },
+    build(g) {
+      akMerge(g, (t) => {
+        prof(t, AKMAT.steel, [[0.208, 0.002], [0.236, 0.002], [0.244, -0.004], [0.244, -0.024], [0.232, -0.044], [0.208, -0.044]], 0.034, 0, { bev: 0.0012 }); // adaptateur
+        cyl(t, AKMAT.alu, 0.0175, 0.008, 0, -0.012, 0.248, { seg: 24 });                // écrou crénelé
+        cyl(t, AKMAT.alu, 0.0145, 0.19, 0, -0.012, 0.345, { seg: 24 });                 // tube
+        prof(t, AKMAT.poly, [[0.335, 0.007], [0.45, 0.005], [0.453, -0.002], [0.453, -0.104], [0.442, -0.106], [0.37, -0.032], [0.335, -0.028]], 0.036, 0, { bev: 0.002 }); // crosse coulissante
+        prof(t, AKMAT.rubber, [[0.453, 0.003], [0.462, 0.003], [0.462, -0.104], [0.453, -0.104]], 0.038, 0, { bev: 0.0015 });
+        box(t, AKMAT.poly, 0.012, 0.01, 0.04, 0, -0.031, 0.365);                      // levier de réglage
+        for (let i = 0; i < 6; i++) box(t, AKMAT.dark, 0.0294, 0.0025, 0.0025, 0, -0.0268, 0.26 + i * 0.012);
+      });
+    },
+  },
+};
+const AKGRP = {
+  none: { name: 'Poignée d’origine', desc: 'Poignée d’usine : bois sur l’AK-47 et le RPK, polymère sur la version noire.', stats: {} },
+  bakelite: { name: 'Poignée en bakélite (type AKM)', desc: 'Poignée brun-rouge en résine phénolique, celle des AKM de série.', stats: {} },
+  ergo: {
+    name: 'Poignée ergonomique', desc: 'Poignée moderne en polymère, de la taille de celle d’origine : un appui entre le majeur et l’annulaire, dos bombé sous la paume, zones texturées sur les flancs.',
+    stats: { sway: 0.94, recoil: 0.98 },
+    build(g) {
+      // profil (z, y) relevé sur la poignée d'origine : même haut sous la boîte de culasse, inclinaison d'environ 17°, 34 mm d'avant en arrière,
+      // le dos reste devant l'attache de la crosse (z = 0,21)
+      const k = 0.306, f = (y) => 0.1675 + k * (-0.05 - y), r = (y) => f(y) + 0.031; // + 1,5 mm de chanfrein de chaque côté = 34 mm
+      const P = [[0.149, -0.042], [0.2015, -0.042], [0.2005, -0.047], [r(-0.06), -0.06], [r(-0.085) + 0.0018, -0.085], [r(-0.11) + 0.001, -0.11], [r(-0.134), -0.134],
+        [r(-0.1425) + 0.0012, -0.1425], [r(-0.1465) + 0.0008, -0.1465], [f(-0.1465) - 0.001, -0.1465], [f(-0.1425) - 0.0008, -0.1425], [f(-0.128), -0.128],
+        [f(-0.109) + 0.0018, -0.109], [f(-0.096) - 0.0028, -0.096], [f(-0.084) + 0.0016, -0.084], [f(-0.068), -0.068], [f(-0.06), -0.06], [0.1605, -0.0565], [0.149, -0.05]];
+      const Q = [[f(-0.066) + 0.0045, -0.066], [r(-0.066) - 0.0035, -0.066], [r(-0.126) - 0.0035, -0.126], [f(-0.126) + 0.0045, -0.126], [f(-0.096) + 0.0015, -0.096]];
+      akMerge(g, (t) => {
+        prof(t, AKMAT.poly, P, 0.0255, 0, { bev: 0.0015 });
+        prof(t, AKMAT.rubber, Q, 0.0261, 0, { bev: 0 }); // zones texturées : panneau à 5 mm du bord
+        box(t, AKMAT.dark, 0.012, 0.0012, 0.02, 0, -0.1482, f(-0.1465) + 0.0165); // trappe du fond
+      });
+    },
+  },
+};
+const AKCH = {
+  none: { name: 'Levier d’armement d’origine', desc: 'Bouton du porte-culasse, sur le côté droit.', stats: {} },
+  ext: {
+    name: 'Levier d’armement allongé', desc: 'Bouton plus long et plus gros monté sur celui du porte-culasse : on le saisit plus vite pour réarmer.',
+    stats: { reload: 0.92 },
+    build(g) {
+      akMerge(g, (t) => {
+        cyl(t, AKMAT.steel, 0.0052, 0.02, 0.049, 0.0045, -0.0078, { axis: 'x', seg: 16 });
+        cyl(t, AKMAT.steel, 0.0068, 0.009, 0.062, 0.0045, -0.0078, { axis: 'x', seg: 18 });
+        for (let i = 0; i < 3; i++) tor(t, AKMAT.dark, 0.0069, 0.0006, 0.0595 + i * 0.0028, 0.0045, -0.0078, { axis: 'x' });
+      });
+    },
+  },
+};
+Object.assign(ATT, { akOptic: AKOPT, akMuzzle: AKMZ, akUnder: AKUN, akBipod: AKBIP, akStock: AKSTK, akGrip: AKGRP, akCharge: AKCH });
+
+/* ============================================================
+   BRANCHEMENTS : chargement, statistiques, atelier, stand
+   ============================================================ */
+(() => {
+  const e0 = Assets.ensureWeapon.bind(Assets);
+  Assets.ensureWeapon = async function (id) {
+    const sp = await e0(id);
+    if (AKF.ids[id] && sp && sp.hd && !AKF.is(sp)) { try { AKF.setup(sp); } catch (e) { console.warn('AK', id, e); } }
+    if (sp && sp._akNeed && Assets.needs(sp._akNeed)) { await Assets.ensureWeapon(sp._akNeed); }
+    return sp;
+  };
+})();
+// statistiques : optique, garde-main, bouche et appui viennent des catalogues AK
+(() => {
+  const cs0 = computeStats;
+  computeStats = function (spec, L) {
+    const o = cs0(spec, L); if (!AKF.is(spec) || !L) return o;
+    const op = AKOPT[L.optic]; o.optic = op && L.optic !== 'none' ? op : null;
+    const un = AKUN[L.under]; o.under = un && L.under !== 'none' ? un : null;
+    o.rest = !!(o.under && o.under.rest) || (!!spec.slots.bipodR && L.bipodR === 'deploy');
+    const mz = AKMZ[L.muzzle], A = AKF.A[spec.id]; o.suppressed = !!(mz && mz.suppressor);
+    o.muzzleExtra = mz && mz.len && A ? Math.max(0, spec.muzzle[2] - (A.thread - mz.len)) : 0;
+    return o;
+  };
+})();
+// pièces d'origine masquées ou teintées selon les accessoires
+(() => {
+  const ap0 = GunModel.prototype.applyPaint;
+  GunModel.prototype.applyPaint = function () { const r = ap0.apply(this, arguments); if (AKF.is(this.spec)) AKF.sync(this); return r; };
+  const co0 = Shop.chooseOpt;
+  Shop.chooseOpt = function () { const r = co0.apply(this, arguments); if (this.gun && AKF.is(this.gun.spec)) { AKF.sync(this.gun); this.refreshAllMats(); } return r; };
+  const su0 = Shop.update;
+  Shop.update = function () { const r = su0.apply(this, arguments); const G = this.gun; if (G && this.active && AKF.is(G.spec) && G._akKey !== AKF.key(G.L)) { AKF.sync(G); this.refreshAllMats(); } return r; };
+  const lf0 = Game.loadoutFor;
+  Game.loadoutFor = function (id) { const L = lf0.apply(this, arguments); const sp = WEAPONS[id]; return AKF.is(sp) ? AKF.sanitize(sp, L) : L; };
+})();
+// libellés de l'atelier
+(() => {
+  const LAB = { optic: 'Optique et montage', muzzle: 'Bouche (filetage 14×1 à gauche)', under: 'Garde-main inférieur', bipodR: 'Bipied intégré', mag: 'Chargeur', stockR: 'Crosse', pgripR: 'Poignée pistolet', charge: 'Levier d’armement', trig: 'Détente' };
+  const rs0 = Shop.renderSide;
+  Shop.renderSide = function () {
+    const r = rs0.apply(this, arguments);
+    if (this.tab === 'mods' && this.spec && AKF.is(this.spec)) document.querySelectorAll('#sSide .grp').forEach((el) => { const n = el.nextElementSibling, s = n && n.dataset && n.dataset.slot; if (s && LAB[s]) el.textContent = LAB[s]; });
+    return r;
+  };
+})();
+// stand : mains placées sur le bon appui, point rouge accroché au verre de l'optique
+(() => {
+  const sw0 = Game.setWeapon;
+  Game.setWeapon = function () { const r = sw0.apply(this, arguments); const w = this.weapon; if (w && AKF.is(w.spec)) { try { AKF.fitHands(w); } catch (e) { console.warn('AK mains', e); } } return r; };
+  const uv0 = Game.updateViewmodel;
+  Game.updateViewmodel = function (dt, w) {
+    const r = uv0.apply(this, arguments); const d = this.dotSprite;
+    const un = w && w.parts && w.L && w.L.under === 'bipod' && w.parts.under;
+    if (un && w._akBipG !== un.g) { w._akBipG = un.g; w._akBipL = akBipLegs(un.g); }
+    const bl = un && w._akBipL;
+    if (bl) { w._akBip = lerp(w._akBip || 0, this.restOn ? 1 : 0, 1 - Math.exp(-8 * (dt || 0.016))); akBipPose(bl, w._akBip); } // pieds dépliés en appui sur le banc
+    if (d && d.visible && w && w.optic && w.optic.akLens && AKF.is(w.spec)) {
+      this.vmGun.updateMatrixWorld(true); d.position.copy(this.vmGun.localToWorld(V3().fromArray(w.optic.akLens)));
+      const k = w.optic.akRet || d.position.length() * (w.optic.ret === 'circledot' ? 0.22 : 0.085); d.scale.set(k, k, 1); // holographique loin de l'œil : le cercle tient dans la fenêtre
+    }
+    return r;
+  };
+})();
+
 'use strict';
 /* Musique d'accueil : élément <audio> (audible même téléphone en mode silencieux),
    joue dans les menus, se coupe en douceur au stand et à l'atelier. */
@@ -11701,6 +12588,514 @@ const IPhone = {
   const g0 = App.go; App.go = function (screen) { const r = g0.apply(this, arguments); if (screen === 'menu') { try { IPhone.hint(); } catch (e) { /* indice facultatif */ } } return r; };
   const s0 = Game.start; Game.start = function () { const r = s0.apply(this, arguments); IPhone.wake = 'wanted'; IPhone.lock(); return r; };
   const p0 = Game.stop; Game.stop = function () { IPhone.unlock(); return p0.apply(this, arguments); };
+})();
+
+/* ============================================================
+   V22 : mode « Maison de tir » (forces spéciales) — nettoyage de pièces : cibles hostiles et civils à ne pas toucher,
+   chrono, double tir, pièces sombres (lampe, laser). Inclus seulement avec BUILD_WITH=forces tant qu'il n'est pas validé.
+
+   Le bâtiment d'entraînement est construit dans le stand intérieur (la salle de tir sert de hangar) : seul endroit où
+   l'on peut vraiment éteindre la lumière (au stand extérieur, le soleil éclaire aussi l'intérieur). Il tient entre
+   z = -13 (façade, porte d'entrée) et z = -34 (mur du fond), 10,8 m de large, sur trois files :
+        façade  ─ entrée au milieu
+        couloir central (C) + bureau (A1) et cuisine (A2) devant, chambre (B1, sombre) et salon (B2) au milieu,
+        salle du fond (D, sombre) qui se rejoint par trois portes.
+   Murs en parpaing (façade, côtés, fond : surface « block ») et en contreplaqué (cloisons : surface « plywood »).
+   Les hostiles et les civils sont des mannequins à 3 zones (tête, buste, jambes) fabriqués par fusion de formes, donc
+   3 maillages par cible. Les lumières : 2 de la salle gardées devant la façade, plus un lot de 3 lampes réaffectées aux
+   pièces les plus proches (le nombre de lumières du shader ne change jamais).
+   ============================================================ */
+const Forces = (() => {
+  /* ---------- géométrie du bâtiment ---------- */
+  const X0 = -5.4, X1 = 5.4, ZF = -13, ZB = -34, ZM = -19.5, ZD = -26, WH = 2.6, WT = 0.15, DW = 1.0, DH = 2.05;
+  const ROOMS = {
+    C: { id: 'C', name: 'Couloir', x0: -1.2, x1: 1.2, z0: -26, z1: -13, check: false, E: [0, -13.9], O: [0, -11.4], lamps: [[0, -16.2], [0, -22.4]] },
+    A1: { id: 'A1', name: 'Bureau', x0: X0, x1: -1.2, z0: ZM, z1: ZF, check: true, E: [-1.9, -15.8], O: [0.2, -15.8], lamps: [[-3.3, -16.2]] },
+    A2: { id: 'A2', name: 'Cuisine', x0: 1.2, x1: X1, z0: ZM, z1: ZF, check: true, E: [1.9, -16.8], O: [-0.2, -16.8], lamps: [[3.3, -16.2]] },
+    B1: { id: 'B1', name: 'Chambre', x0: X0, x1: -1.2, z0: ZD, z1: ZM, check: true, E: [-1.9, -22.7], O: [0.2, -22.7], lamps: [[-3.3, -22.8]] },
+    B2: { id: 'B2', name: 'Salon', x0: 1.2, x1: X1, z0: ZD, z1: ZM, check: true, E: [1.9, -22.0], O: [-0.2, -22.0], lamps: [[3.3, -22.8]] },
+    D: { id: 'D', name: 'Salle du fond', x0: X0, x1: X1, z0: ZB, z1: ZD, check: true, E: [0, -26.9], O: [0, -24.6], lamps: [[-2.7, -30], [2.7, -30]] },
+  };
+  const ROOM_IDS = ['C', 'A1', 'A2', 'B1', 'B2', 'D'], CHECK_IDS = ['A1', 'A2', 'B1', 'B2', 'D'];
+  // portes : centre en x ou z selon l'axe du mur
+  const DOORS = [
+    { id: 'F', axis: 'z', at: ZF, c: 0, rooms: ['C'] }, { id: 'A1', axis: 'x', at: -1.2, c: -15.8, rooms: ['C', 'A1'] },
+    { id: 'A2', axis: 'x', at: 1.2, c: -16.8, rooms: ['C', 'A2'] }, { id: 'B1', axis: 'x', at: -1.2, c: -22.7, rooms: ['C', 'B1'] },
+    { id: 'B2', axis: 'x', at: 1.2, c: -22.0, rooms: ['C', 'B2'] }, { id: 'D1', axis: 'z', at: ZD, c: 0, rooms: ['C', 'D'] },
+    { id: 'D2', axis: 'z', at: ZD, c: -3.5, rooms: ['B1', 'D'] }, { id: 'D3', axis: 'z', at: ZD, c: 3.5, rooms: ['B2', 'D'] },
+  ];
+  DOORS.forEach((d) => { d.x = d.axis === 'z' ? d.c : d.at; d.z = d.axis === 'z' ? d.at : d.c; });
+  // meubles : [nom, centre x, centre z, largeur x, profondeur z, hauteur, matière]
+  const FURN = {
+    A1: [['bureau', -3.6, -18.4, 1.6, 0.7, 0.75, 'ply'], ['armoire', -5.12, -16.3, 0.4, 1.6, 1.9, 'ply'], ['caisse', -4.3, -13.75, 0.8, 0.8, 1.0, 'crate'], ['petite caisse', -2.3, -13.6, 0.6, 0.6, 0.6, 'crate']],
+    A2: [['plan de travail', 4.1, -13.7, 2.4, 0.7, 0.9, 'counter'], ['table', 3.8, -17.6, 1.4, 0.9, 0.75, 'ply'], ['caisse', 2.2, -18.9, 0.7, 0.7, 0.8, 'crate']],
+    B1: [['lit', -4.2, -20.6, 1.9, 1.0, 0.5, 'fabricB'], ['penderie', -5.1, -24.0, 0.5, 1.4, 1.9, 'ply'], ['caisse', -2.4, -25.2, 0.8, 0.8, 0.9, 'crate']],
+    B2: [['dossier du canapé', 3.5, -20.0, 2.0, 0.22, 0.85, 'fabricA'], ['assise du canapé', 3.5, -20.55, 2.0, 0.7, 0.45, 'fabricA'], ['table', 3.4, -23.3, 1.2, 0.8, 0.75, 'ply'], ['pile de caisses', 5.0, -24.9, 0.8, 0.8, 1.0, 'crate'], ['caisse', 2.0, -25.0, 0.7, 0.7, 0.8, 'crate']],
+    D: [['grande table', 0, -30.0, 3.2, 0.9, 0.75, 'ply'], ['pile de caisses', -4.2, -33.0, 1.0, 1.0, 1.1, 'crate'], ['caisse', -3.0, -32.9, 0.8, 0.8, 0.8, 'crate'], ['pile de caisses', 4.3, -32.8, 1.0, 1.0, 1.1, 'crate'], ['armoire', -5.1, -28.5, 0.5, 1.6, 1.9, 'ply']],
+    C: [],
+  };
+  // niveaux : hostiles par pièce, civils, délai de réaction des cibles, durée de dressement, temps de référence
+  const LEVELS = {
+    easy: { name: 'Facile', h: { C: 0, A1: 1, A2: 1, B1: 1, B2: 1, D: 2 }, civ: 2, delay: [0.6, 1.1], rise: 0.55, par: 150, dark: ['D'] },
+    normal: { name: 'Normal', h: { C: 1, A1: 1, A2: 1, B1: 1, B2: 1, D: 2 }, civ: 3, delay: [0.3, 0.75], rise: 0.38, par: 120, dark: ['B1', 'D'] },
+    hard: { name: 'Difficile', h: { C: 1, A1: 2, A2: 1, B1: 1, B2: 2, D: 2 }, civ: 4, delay: [0.12, 0.4], rise: 0.24, par: 100, dark: ['B1', 'D', '?'] },
+  };
+  const PTS = { hostile: 100, head: 25, civil: 300, escaped: 150, wasted: 3, late: 2 };
+  const DMG = { head: 1, torso: 0.5, legs: 0.25 };
+  const ZONE_FR = { head: 'tête', torso: 'buste', legs: 'jambes' };
+
+  /* ---------- outils ---------- */
+  const mulberry = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const inRect = (r, x, z, m = 0) => x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m;
+  const roomAt = (x, z, m = 0) => { for (const id of ROOM_IDS) if (inRect(ROOMS[id], x, z, m)) return id; return null; };
+  const segBox = (ax, az, bx, bz, b) => { // le segment traverse-t-il le rectangle (plan) ?
+    let t0 = 0, t1 = 1; const dx = bx - ax, dz = bz - az;
+    for (const [p, q, lo, hi] of [[ax, dx, b.x0, b.x1], [az, dz, b.z0, b.z1]]) {
+      if (Math.abs(q) < 1e-9) { if (p < lo || p > hi) return false; continue; }
+      let ta = (lo - p) / q, tb = (hi - p) / q; if (ta > tb) { const s = ta; ta = tb; tb = s; }
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return false;
+    }
+    return true;
+  };
+  const distBox = (x, z, b) => { const cx = clamp(x, b.x0, b.x1), cz = clamp(z, b.z0, b.z1); return Math.hypot(x - cx, z - cz); };
+  const fmtT = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
+
+  /* ---------- surfaces d'impact propres au bâtiment ---------- */
+  SURF.block = { dec: 0.06, chip: [0.62, 0.62, 0.6], sound: 'concrete', spark: 3, dust: [0.66, 0.66, 0.63], rico: true };
+  SURF.plywood = { dec: 0.045, chip: [0.74, 0.58, 0.36], sound: 'wood', spark: 0 };
+  SURF.fabric = { dec: 0.0, chip: [0.45, 0.32, 0.26], sound: 'rubber', spark: 0 };
+
+  /* ---------- matières et textures (partagées, créées une fois) ---------- */
+  let MT = null;
+  const boxUV = (g, W, H, D, tile) => { const uv = g.attributes.uv; const sc = (i, du, dv) => { for (let v = i * 4; v < i * 4 + 4; v++) uv.setXY(v, uv.getX(v) * du / tile, uv.getY(v) * dv / tile); }; sc(0, D, H); sc(1, D, H); sc(2, W, D); sc(3, W, D); sc(4, W, H); sc(5, W, H); uv.needsUpdate = true; };
+  function materials() {
+    if (MT) return MT;
+    const blockTx = canvasTex(512, 512, (g, w, h) => { // parpaing : blocs de 40 x 20 cm, joints en quinconce (la tuile couvre 1,6 m)
+      g.fillStyle = '#8e9091'; g.fillRect(0, 0, w, h);
+      for (let r = 0; r < 8; r++) for (let c = -1; c < 5; c++) { const x = c * 128 + (r % 2 ? 64 : 0), y = r * 64, v = 150 + rnd(-14, 14) | 0; g.fillStyle = `rgb(${v},${v + 1},${v - 2})`; g.fillRect(x + 3, y + 3, 122, 58); for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${rnd(0, 1) > 0.5 ? '255,255,255' : '40,40,40'},${rnd(0.04, 0.12).toFixed(2)})`; g.fillRect(x + rnd(3, 120), y + rnd(3, 56), rnd(1, 4), rnd(1, 3)); } }
+      g.strokeStyle = 'rgba(60,62,62,.7)'; g.lineWidth = 4; for (let r = 0; r <= 8; r++) { g.beginPath(); g.moveTo(0, r * 64); g.lineTo(w, r * 64); g.stroke(); }
+    }, { repeat: [1, 1] });
+    const plyTx = canvasTex(512, 512, (g, w, h) => { // contreplaqué : feuille de 1,2 m, fibres horizontales
+      g.fillStyle = '#c5a574'; g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y++) { const v = Math.sin(y * 0.37 + Math.sin(y * 0.06) * 3) * 0.5 + 0.5; g.fillStyle = `rgba(${90 + v * 40},${60 + v * 28},${28 + v * 16},${0.1 + v * 0.14})`; g.fillRect(0, y, w, 1); }
+      for (let i = 0; i < 16; i++) { g.strokeStyle = `rgba(80,50,20,${rnd(0.08, 0.22).toFixed(2)})`; g.beginPath(); const y = rnd(0, h); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + rnd(-5, 5), w * 0.6, y + rnd(-5, 5), w, y + rnd(-3, 3)); g.stroke(); }
+      g.strokeStyle = 'rgba(40,25,10,.55)'; g.lineWidth = 3; g.strokeRect(0, 0, w, h);
+    }, { repeat: [1, 1] });
+    const floorTx = canvasTex(512, 512, (g, w, h) => { g.fillStyle = '#4a4d50'; g.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd(0, 1) > 0.5 ? '255,255,255' : '0,0,0'},${rnd(0.03, 0.09).toFixed(2)})`; g.fillRect(rnd(0, w), rnd(0, h), rnd(1, 3), rnd(1, 3)); } g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); }, { repeat: [1, 1] });
+    const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.92, metalness: 0 }, o));
+    MT = {
+      block: std({ map: blockTx, color: C(0xd9d6cf) }), ply: std({ map: plyTx, color: C(0xdcd2c2) }), floor: std({ map: floorTx, roughness: 0.75, color: C(0xcfd2d4), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      ceil: std({ color: C(0xcfcac0), roughness: 1 }), crate: std({ map: T.benchWood(), color: C(0xb59468) }), counter: std({ color: C(0x7d8388), roughness: 0.6 }),
+      fabricA: std({ color: C(0x5a6f86), roughness: 1 }), fabricB: std({ color: C(0x8b6a58), roughness: 1 }), trim: std({ color: C(0x3b2f26), roughness: 0.8 }),
+      lamp: new THREE.MeshBasicMaterial({ color: C(0xfff3d6) }), lampOff: new THREE.MeshBasicMaterial({ color: C(0x2a2a2a) }), lampEm: new THREE.MeshBasicMaterial({ color: C(0xff7a3c) }),
+      mark: new THREE.MeshBasicMaterial({ color: C(0xe8c020), transparent: true, opacity: 0.8 }),
+      hostile: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.04 }),
+      civil: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }),
+      hole: new THREE.MeshBasicMaterial({ map: canvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 1, 32, 32, 30); gr.addColorStop(0, 'rgba(0,0,0,.97)'); gr.addColorStop(0.3, 'rgba(10,8,6,.9)'); gr.addColorStop(0.46, 'rgba(236,224,196,.95)'); gr.addColorStop(0.7, 'rgba(210,196,166,.5)'); gr.addColorStop(1, 'rgba(200,190,160,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); g.strokeStyle = 'rgba(240,230,205,.8)'; g.lineWidth = 1.4; for (let i = 0; i < 8; i++) { const a = rnd(0, TAU), r = rnd(14, 30); g.beginPath(); g.moveTo(32 + Math.cos(a) * 9, 32 + Math.sin(a) * 9); g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); g.stroke(); } }), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    };
+    MT.holeGeo = new THREE.PlaneGeometry(1, 1);
+    return MT;
+  }
+
+  /* ---------- mannequins : formes fusionnées en 3 zones, couleurs par sommet ---------- */
+  const GB = new THREE.BoxGeometry(1, 1, 1), GC = new THREE.CylinderGeometry(0.5, 0.5, 1, 8), GS = new THREE.SphereGeometry(0.5, 10, 8);
+  const Y = V3(0, 1, 0);
+  const box = (cx, cy, cz, w, h, d, c) => ({ g: GB, p: [cx, cy, cz], s: [w, h, d], c });
+  const ell = (cx, cy, cz, w, h, d, c) => ({ g: GS, p: [cx, cy, cz], s: [w, h, d], c });
+  const cyl = (cx, cy, cz, rt, rb, h, c) => ({ g: new THREE.CylinderGeometry(rt, rb, 1, 10), p: [cx, cy, cz], s: [1, h, 1], c });
+  const seg = (A, B, w, d, c, g = GB) => { const a = V3(...A), b = V3(...B), dir = b.clone().sub(a), len = dir.length(); const q = new THREE.Quaternion().setFromUnitVectors(Y, dir.normalize()); return { g, p: a.add(b).multiplyScalar(0.5).toArray(), q, s: [w, len, d], c }; };
+  function merge(parts) {
+    const P = [], N = [], K = [], m = new THREE.Matrix4(), qq = new THREE.Quaternion(), col = new THREE.Color();
+    for (const it of parts) {
+      const g = it.g.index ? it.g.toNonIndexed() : it.g.clone();
+      m.compose(V3(...it.p), it.q || qq.identity(), V3(...(it.s || [1, 1, 1]))); g.applyMatrix4(m);
+      col.setHex(it.c).convertSRGBToLinear(); const pa = g.attributes.position.array, na = g.attributes.normal.array;
+      for (let i = 0; i < pa.length; i++) { P.push(pa[i]); N.push(na[i]); } for (let i = 0; i < pa.length / 3; i++) K.push(col.r, col.g, col.b);
+      g.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); out.setAttribute('color', new THREE.Float32BufferAttribute(K, 3));
+    out.computeBoundingSphere(); out.computeBoundingBox(); return out;
+  }
+  function hostileGeo(v) { // homme armé, 1,78 m, pointe son arme vers l'entrée
+    const jacket = v.jacket, pants = v.pants, glove = 0x1b1b1b, gunC = 0x141414;
+    const torso = [box(0, 1.2, 0, 0.42, 0.56, 0.25, jacket), box(0, 1.46, 0, 0.52, 0.12, 0.21, jacket), box(0, 1.24, 0.15, 0.34, 0.36, 0.07, 0x20231f), box(0, 1.03, 0.14, 0.32, 0.1, 0.06, 0x2c2f29), cyl(0, 1.54, 0, 0.06, 0.07, 0.1, 0x14120f)];
+    if (v.long) {
+      torso.push(seg([0.24, 1.43, 0.02], [0.22, 1.22, 0.2], 0.11, 0.11, jacket), seg([0.22, 1.22, 0.2], [0.04, 1.34, 0.46], 0.09, 0.09, jacket), seg([-0.24, 1.43, 0.02], [-0.25, 1.25, 0.3], 0.11, 0.11, jacket), seg([-0.25, 1.25, 0.3], [0.04, 1.33, 0.72], 0.09, 0.09, jacket),
+        ell(0.04, 1.34, 0.47, 0.1, 0.1, 0.1, glove), ell(0.04, 1.33, 0.73, 0.1, 0.1, 0.1, glove), box(0.04, 1.37, 0.62, 0.055, 0.09, 0.78, gunC), box(0.04, 1.35, 0.2, 0.05, 0.13, 0.2, gunC), box(0.04, 1.27, 0.55, 0.04, 0.16, 0.07, gunC), box(0.04, 1.43, 0.6, 0.04, 0.04, 0.16, 0x0c0c0c));
+    } else {
+      torso.push(seg([0.24, 1.43, 0.02], [0.2, 1.3, 0.3], 0.11, 0.11, jacket), seg([0.2, 1.3, 0.3], [0.06, 1.36, 0.58], 0.09, 0.09, jacket), seg([-0.24, 1.43, 0.02], [-0.18, 1.3, 0.3], 0.11, 0.11, jacket), seg([-0.18, 1.3, 0.3], [0.0, 1.36, 0.58], 0.09, 0.09, jacket),
+        ell(0.03, 1.36, 0.6, 0.12, 0.1, 0.1, glove), box(0.03, 1.4, 0.7, 0.04, 0.07, 0.2, gunC), box(0.03, 1.35, 0.64, 0.035, 0.11, 0.05, gunC));
+    }
+    const head = [ell(0, 1.68, 0.01, 0.21, 0.25, 0.23, v.mask), box(0, 1.695, 0.115, 0.16, 0.035, 0.03, 0xb98a68)];
+    const legs = [box(0, 0.96, 0, 0.35, 0.2, 0.23, pants), seg([-0.1, 0.9, 0], [-0.11, 0.48, 0.04], 0.17, 0.17, pants), seg([-0.11, 0.48, 0.04], [-0.11, 0.07, 0], 0.13, 0.13, pants), seg([0.1, 0.9, 0], [0.11, 0.48, 0.04], 0.17, 0.17, pants), seg([0.11, 0.48, 0.04], [0.11, 0.07, 0], 0.13, 0.13, pants), box(-0.11, 0.04, 0.05, 0.14, 0.08, 0.3, 0x0e0e0e), box(0.11, 0.04, 0.05, 0.14, 0.08, 0.3, 0x0e0e0e)];
+    return { torso: merge(torso), head: merge(head), legs: merge(legs), h: 1.78 };
+  }
+  function civilGeo(v) { // civil, mains levées, couleurs claires
+    const skin = v.skin, top = v.top, bot = v.bot;
+    const sh = v.skirt ? 0.19 : 0.22;
+    const torso = [box(0, 1.2, 0, v.skirt ? 0.34 : 0.4, 0.55, 0.22, top), box(0, 1.46, 0, v.skirt ? 0.4 : 0.48, 0.11, 0.19, top), cyl(0, 1.54, 0, 0.055, 0.06, 0.1, skin),
+      seg([sh, 1.43, 0], [0.33, 1.62, 0.02], 0.1, 0.1, top), seg([0.33, 1.62, 0.02], [0.3, 1.9, 0.05], 0.085, 0.085, skin), ell(0.3, 1.95, 0.05, 0.1, 0.12, 0.05, skin),
+      seg([-sh, 1.43, 0], [-0.33, 1.62, 0.02], 0.1, 0.1, top), seg([-0.33, 1.62, 0.02], [-0.3, 1.9, 0.05], 0.085, 0.085, skin), ell(-0.3, 1.95, 0.05, 0.1, 0.12, 0.05, skin)];
+    const head = [ell(0, 1.67, 0.01, 0.2, 0.24, 0.22, skin), ell(0, 1.72, -0.02, 0.22, 0.2, 0.24, v.hair)];
+    if (v.long) head.push(box(0, 1.5, -0.1, 0.22, 0.38, 0.07, v.hair));
+    const legs = [];
+    if (v.skirt) legs.push(cyl(0, 0.78, 0, 0.17, 0.27, 0.62, bot), seg([-0.08, 0.5, 0], [-0.08, 0.07, 0], 0.08, 0.08, skin), seg([0.08, 0.5, 0], [0.08, 0.07, 0], 0.08, 0.08, skin), box(-0.08, 0.04, 0.04, 0.1, 0.07, 0.24, 0xeeeeee), box(0.08, 0.04, 0.04, 0.1, 0.07, 0.24, 0xeeeeee));
+    else legs.push(box(0, 0.96, 0, 0.35, 0.2, 0.22, bot), seg([-0.1, 0.9, 0], [-0.1, 0.48, 0.02], 0.16, 0.16, bot), seg([-0.1, 0.48, 0.02], [-0.1, 0.07, 0], 0.13, 0.13, bot), seg([0.1, 0.9, 0], [0.1, 0.48, 0.02], 0.16, 0.16, bot), seg([0.1, 0.48, 0.02], [0.1, 0.07, 0], 0.13, 0.13, bot), box(-0.1, 0.04, 0.05, 0.13, 0.08, 0.28, 0xe6e1d6), box(0.1, 0.04, 0.05, 0.13, 0.08, 0.28, 0xe6e1d6));
+    return { torso: merge(torso), head: merge(head), legs: merge(legs), h: v.scale ? 1.95 * v.scale : 1.95 };
+  }
+  const HV = [{ long: true, jacket: 0x30332d, pants: 0x24262b, mask: 0x1a1a1a }, { long: false, jacket: 0x2d3238, pants: 0x1f2226, mask: 0x202020 }, { long: true, jacket: 0x40362c, pants: 0x2b2a27, mask: 0x181513 }, { long: false, jacket: 0x23262b, pants: 0x2a2d31, mask: 0x111111 }];
+  const CV = [{ skin: 0xe0b392, top: 0x9db9d8, bot: 0xd2c4a2, hair: 0x5a4630 }, { skin: 0xe8bf9f, top: 0xf1ece3, bot: 0xd9c3cf, hair: 0xb4753c, skirt: true, long: true, scale: 0.94 }, { skin: 0xd9a784, top: 0xbfc3c6, bot: 0xe4dccb, hair: 0xb8b8b8, scale: 0.97 }];
+
+  /* ---------- la cible : hostile ou civil, 3 zones, pop-up réactif ---------- */
+  class FcTarget {
+    constructor(world, S, spec, tpl) {
+      this.world = world; this.S = S; this.spec = spec; this.kind = spec.kind; this.room = spec.room;
+      const M = materials(), geo = tpl;
+      this.mat = spec.kind === 'civil' ? M.civil.clone() : M.hostile; this.flashT = 0;
+      this.group = new THREE.Group(); this.group.position.set(spec.x, 0.012, spec.z); this.group.rotation.y = spec.yaw;
+      this.body = new THREE.Group(); this.group.add(this.body); this.body.scale.setScalar(spec.scale || 1);
+      this.hitMeshes = ['head', 'torso', 'legs'].map((z) => { const m = new THREE.Mesh(geo[z], this.mat); m.userData = { zone: z, surface: 'cardboard', owner: this }; this.body.add(m); return m; });
+      this.holes = []; this.holeI = 0;
+      this.state = 'hidden'; this.timer = 0; this.t = 0; this.dur = 0.4; this.dmg = 0; this.hits = 0; this.wob = 0; this.alive = false; this.revealed = false; this.neutral = false; this.hurt = false;
+      this.group.visible = false; world.addTarget(this, false); this.setActive(false);
+    }
+    setActive(on) { // hors des colliders tant que la cible est cachée : ni balle, ni laser, ni télémètre ne la voient
+      const cs = this.world.colliders; this.alive = on;
+      for (const m of this.hitMeshes) { const i = cs.indexOf(m); if (on && i < 0) cs.push(m); else if (!on && i >= 0) cs.splice(i, 1); }
+    }
+    arm(delay, dur) { if (this.state !== 'hidden') return; this.state = 'armed'; this.timer = delay; this.dur = dur; }
+    begin() {
+      this.state = 'rising'; this.t = 0; this.group.visible = true; this.revealed = true; this.sideSign = this.spec.turn;
+      this.pose(0); this.world._obsDirty = true;
+    }
+    pose(u) {
+      const k = Ease.out(u);
+      if (this.spec.anim === 'rise') this.body.position.y = lerp(-1.95, 0, k); else this.body.rotation.y = lerp(this.sideSign * 1.5, 0, k);
+      if (u >= 0.45 && !this.alive) this.setActive(true);
+      this.group.updateMatrixWorld(true);
+    }
+    neutralize() {
+      this.neutral = true; this.state = 'falling'; this.t = 0; this.fallDir = this.spec.turn; this.world._obsDirty = true;
+    }
+    update(dt) {
+      const st = this.state;
+      if (this.flashT > 0) { this.flashT -= dt; this.mat.emissive.setRGB(this.flashT > 0 ? 0.55 : 0, 0, 0); }
+      if (st === 'hidden') return;
+      if (st === 'armed') { this.timer -= dt; if (this.timer <= 0) this.begin(); return; }
+      if (st === 'rising') { this.t += dt; const u = Math.min(1, this.t / this.dur); this.pose(u); if (u >= 1) this.state = 'up'; return; }
+      if (st === 'falling') {
+        this.t += dt; const u = Math.min(1, this.t / 0.55); this.body.rotation.x = -1.42 * Ease.in(u) * (0.85 + 0.15 * u); this.body.rotation.z = this.fallDir * 0.25 * u; this.group.updateMatrixWorld(true);
+        if (u >= 1) { this.state = 'down'; SFX.thud(0.25, 190); this.world.puff(this.group.position, V3(0, 1, 0), 0.25, [0.55, 0.52, 0.48], 2); }
+        return;
+      }
+      if (st === 'down') return;
+      if (this.wob > 0.002) { this.wob *= Math.exp(-dt * 9); this.body.rotation.x = Math.sin(this.S.clock * 55) * 0.05 * this.wob; this.group.updateMatrixWorld(true); }
+    }
+    mark(hit) { // trou dans le carton, accroché au mannequin
+      const M = materials(); let d = this.holes[this.holeI];
+      if (!d) { d = new THREE.Mesh(M.holeGeo, M.hole); this.holes[this.holeI] = d; this.body.add(d); }
+      this.holeI = (this.holeI + 1) % 10;
+      this.body.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(this.body.matrixWorld).invert();
+      const lp = hit.point.clone().applyMatrix4(inv), ln = hit.normal.clone().transformDirection(inv);
+      d.position.copy(lp).addScaledVector(ln, 0.004); d.quaternion.setFromUnitVectors(V3(0, 0, 1), ln); d.rotateZ(rnd(0, TAU)); d.scale.setScalar(rnd(0.05, 0.075)); d.visible = true;
+    }
+    onHit(hit, b) {
+      const W = this.world, zone = hit.object.userData.zone, dist = hit.point.distanceTo(W.player.pos), pan = W.pan(hit.point);
+      this.hits++; this.mark(hit); this.wob = 1;
+      SFX.impact('paper', dist, pan); W.chips(hit.point, hit.normal, [0.78, 0.7, 0.52], 3);
+      this.S.onTarget(this, zone, hit, dist);
+      return true;
+    }
+    obstacle() { // marche : une cible visible et debout gêne le passage ; cachée ou tombée, non
+      if (this.revealed && this.state !== 'down' && this.state !== 'falling') { const p = this.group.position; return { x0: p.x - 0.25, x1: p.x + 0.25, z0: p.z - 0.2, z1: p.z + 0.2, low: false }; }
+      return { x0: 1e6, x1: 1e6, z0: 1e6, z1: 1e6, low: false };
+    }
+  }
+
+  /* ---------- construction du bâtiment ---------- */
+  function build(G, W, S) {
+    const M = materials(), sc = W.scene, solids = [], walls = [], furn = [];
+    const mk = (w, h, d, x, y, z, mat, surf, tile = 1.6) => { const g = new THREE.BoxGeometry(w, h, d); boxUV(g, w, h, d, tile); const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); W.collider(m, surf); return m; };
+    const wallBox = (w, d, x, z, mat, surf, tile) => { const m = mk(w, WH, d, x, WH / 2, z, mat, surf, tile); walls.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 }); return m; };
+    // mur le long de x (à z fixe) avec ouvertures de porte ; et le long de z (à x fixe)
+    const wallZ = (z, xa, xb, doors, mat, surf, tile) => {
+      const cuts = doors.slice().sort((a, b) => a - b); let cur = xa;
+      for (const c of cuts) { if (c - DW / 2 > cur + 0.01) wallBox(c - DW / 2 - cur, WT, (cur + c - DW / 2) / 2, z, mat, surf, tile); cur = c + DW / 2; const l = mk(DW, WH - DH, WT, c, DH + (WH - DH) / 2, z, mat, surf, tile); l.userData.lintel = true; }
+      if (xb > cur + 0.01) wallBox(xb - cur, WT, (cur + xb) / 2, z, mat, surf, tile);
+    };
+    const wallX = (x, za, zb, doors, mat, surf, tile) => {
+      const cuts = doors.slice().sort((a, b) => a - b); let cur = za;
+      for (const c of cuts) { if (c - DW / 2 > cur + 0.01) wallBox(WT, c - DW / 2 - cur, x, (cur + c - DW / 2) / 2, mat, surf, tile); cur = c + DW / 2; const l = mk(WT, WH - DH, DW, x, DH + (WH - DH) / 2, c, mat, surf, tile); l.userData.lintel = true; }
+      if (zb > cur + 0.01) wallBox(WT, zb - cur, x, (cur + zb) / 2, mat, surf, tile);
+    };
+    const h = WT / 2;
+    wallZ(ZF, X0 - h, X1 + h, [0], M.block, 'block'); wallZ(ZB, X0 - h, X1 + h, [], M.block, 'block');
+    wallX(X0, ZB - h, ZF + h, [], M.block, 'block'); wallX(X1, ZB - h, ZF + h, [], M.block, 'block');
+    wallX(-1.2, ZD, ZF, [-15.8, -22.7], M.ply, 'plywood'); wallX(1.2, ZD, ZF, [-16.8, -22.0], M.ply, 'plywood');
+    wallZ(ZM, X0, -1.2, [], M.ply, 'plywood'); wallZ(ZM, 1.2, X1, [], M.ply, 'plywood');
+    wallZ(ZD, X0, X1, [-3.5, 0, 3.5], M.ply, 'plywood');
+    // sol et plafond
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0 + WT, ZF - ZB + WT), M.floor); fl.rotation.x = -Math.PI / 2; fl.position.set(0, 0.012, (ZF + ZB) / 2);
+    { const uv = fl.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (X1 - X0) / 2, uv.getY(i) * (ZF - ZB) / 2); }
+    W.collider(fl, 'concrete');
+    const ce = mk(X1 - X0 + WT, 0.08, ZF - ZB + WT, 0, WH + 0.04, (ZF + ZB) / 2, M.ceil, 'plywood', 4);
+    // enseigne, ligne de départ
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.3), new THREE.MeshBasicMaterial({ map: textSprite('ENTRÉE', { w: 256, h: 86, bg: '#1b1e21', fg: '#e8c020', size: 54 }) })); sign.position.set(0, 2.33, ZF + h + 0.01); sc.add(sign);
+    const ln = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.07), M.mark); ln.rotation.x = -Math.PI / 2; ln.position.set(0, 0.014, -8.9); sc.add(ln);
+    const stk = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.3), new THREE.MeshBasicMaterial({ map: textSprite('DÉPART', { w: 256, h: 64, fg: '#e8c020', size: 46 }), transparent: true })); stk.rotation.x = -Math.PI / 2; stk.position.set(0, 0.014, -8.45); sc.add(stk);
+    // encadrements de portes (montants en bois sombre)
+    DOORS.forEach((d) => { [-1, 1].forEach((s) => { const px = d.axis === 'z' ? d.c + s * (DW / 2) : d.at, pz = d.axis === 'z' ? d.at : d.c + s * (DW / 2); const g = new THREE.Mesh(new THREE.BoxGeometry(d.axis === 'z' ? 0.06 : WT + 0.04, DH, d.axis === 'z' ? WT + 0.04 : 0.06), M.trim); g.position.set(px, DH / 2, pz); sc.add(g); }); });
+    // meubles
+    Object.keys(FURN).forEach((rid) => FURN[rid].forEach(([nm, x, z, w, d, hgt, mat]) => {
+      const surf = mat === 'fabricA' || mat === 'fabricB' ? 'fabric' : 'plywood'; const m = mk(w, hgt, d, x, hgt / 2, z, M[mat], surf, mat === 'crate' ? 0.8 : 1.6); m.userData.furn = nm;
+      const box3 = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h: hgt, room: rid, name: nm }; furn.push(box3); solids.push(box3);
+    }));
+    // lampes : plafonniers (pièces éclairées) ou éclairage de secours orange (pièces sombres)
+    S.lampMeshes = {};
+    ROOM_IDS.forEach((rid) => ROOMS[rid].lamps.forEach(([x, z], i) => { const lm = new THREE.Mesh(new THREE.BoxGeometry(i === 0 && rid === 'C' ? 0.3 : 0.9, 0.04, 0.3), M.lamp); lm.position.set(x, WH - 0.02, z); sc.add(lm); (S.lampMeshes[rid] = S.lampMeshes[rid] || []).push(lm); }));
+    // obstacles : les meubles sont pleins (pas de passage par-dessus), les portes restent libres
+    const bo0 = RangeWorld.prototype.buildObstacles;
+    W.buildObstacles = function () {
+      bo0.call(this);
+      const same = (o, f) => Math.abs(o.x0 - f.x0) < 0.01 && Math.abs(o.x1 - f.x1) < 0.01 && Math.abs(o.z0 - f.z0) < 0.01 && Math.abs(o.z1 - f.z1) < 0.01;
+      this.obstacles = this.obstacles.filter((o) => !solids.some((f) => same(o, f)));
+      solids.forEach((f) => this.obstacles.push({ x0: f.x0, x1: f.x1, z0: f.z0, z1: f.z1, low: false }));
+    };
+    W._obsDirty = true;
+    S.walls = walls; S.furn = furn; S.ceil = ce;
+  }
+
+  /* ---------- emplacements possibles des cibles (calculés une fois) ---------- */
+  function candidates(S) {
+    const out = {};
+    ROOM_IDS.forEach((rid) => {
+      const R = ROOMS[rid], list = [], fr = (FURN[rid] || []).map(([nm, x, z, w, d, hh]) => ({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h: hh }));
+      const doors = DOORS.filter((d) => d.rooms.includes(rid) || (rid === 'C' && d.id === 'F'));
+      for (let x = R.x0 + 0.5; x <= R.x1 - 0.5 + 1e-6; x += 0.45) for (let z = R.z0 + 0.5; z <= R.z1 - 0.5 + 1e-6; z += 0.45) {
+        if (S.walls.some((w) => distBox(x, z, w) < 0.35)) continue;                 // collé à un mur
+        if (fr.some((f) => distBox(x, z, f) < 0.3)) continue;                        // dans un meuble
+        if (doors.some((d) => Math.hypot(x - d.x, z - d.z) < 0.95)) continue;         // dans une porte
+        if (Math.hypot(x - R.E[0], z - R.E[1]) < 1.1) continue;                       // à l'entrée
+        let cat = 'open', cover = null;
+        const near = fr.find((f) => f.h >= 0.6 && f.h <= 1.25 && distBox(x, z, f) < 0.95 && segBox(R.E[0], R.E[1], x, z, f));
+        if (near) { cat = 'cover'; cover = near; }
+        else if (S.walls.some((w) => segBox(R.O[0], R.O[1], x, z, w)) || fr.some((f) => f.h > 1.25 && segBox(R.O[0], R.O[1], x, z, f))) cat = 'angle';
+        list.push({ x, z, cat, cover });
+      }
+      out[rid] = list;
+    });
+    return out;
+  }
+
+  /* ---------- plan d'un parcours : qui, où, comment, tiré avec la graine ---------- */
+  function makePlan(S, level, seed) {
+    const rng = mulberry(seed), L = LEVELS[level], plan = [], taken = [];
+    const R = (a) => a[(rng() * a.length) | 0];
+    const free = (c) => taken.every((t) => Math.hypot(t.x - c.x, t.z - c.z) > 0.95);
+    const room = (rid) => ROOMS[rid];
+    const yawOf = (rid, x, z) => { const E = room(rid).E; return Math.atan2(E[0] - x, E[1] - z); };
+    const put = (rid, kind, cands) => {
+      const pool = cands.filter(free); if (!pool.length) return null; const c = R(pool);
+      const t = { room: rid, kind, x: c.x, z: c.z, cat: c.cat, anim: c.cat === 'cover' ? 'rise' : 'turn', yaw: yawOf(rid, c.x, c.z), turn: rng() < 0.5 ? -1 : 1, variant: kind === 'hostile' ? (rng() * HV.length) | 0 : (rng() * CV.length) | 0, scale: 0.97 + rng() * 0.06 };
+      taken.push(t); plan.push(t); return t;
+    };
+    // hostiles : un mélange derrière un meuble, dans un angle (caché depuis la porte) et à découvert
+    ROOM_IDS.forEach((rid) => {
+      const n = L.h[rid] || 0, pref = ['cover', 'angle', 'open', 'cover', 'angle'];
+      for (let i = 0; i < n; i++) { const p = pref[(i + ((rng() * 3) | 0)) % pref.length]; const all = S.cands[rid]; const sub = all.filter((c) => c.cat === p); if (!put(rid, 'hostile', sub.length ? sub : all)) put(rid, 'hostile', all); }
+    });
+    // civils : dans des pièces vérifiées, près d'un hostile quand c'est possible (otage)
+    const rooms = CHECK_IDS.slice().sort(() => rng() - 0.5);
+    for (let i = 0; i < L.civ; i++) {
+      const rid = rooms[i % rooms.length], hs = plan.filter((t) => t.kind === 'hostile' && t.room === rid), all = S.cands[rid];
+      let sub = hs.length ? all.filter((c) => hs.some((h) => { const d = Math.hypot(h.x - c.x, h.z - c.z); return d > 1.0 && d < 1.8; })) : [];
+      if (!sub.length) sub = all.filter((c) => c.cat !== 'angle');
+      if (!put(rid, 'civil', sub.length ? sub : all)) put(rid, 'civil', all);
+    }
+    return plan;
+  }
+
+  /* ---------- interface : niveau, bilan ---------- */
+  const UI = {
+    css: false,
+    ensure() {
+      HUD.build();
+      if (!this.css) {
+        this.css = true; const st = document.createElement('style'); st.id = 'fcCss';
+        st.textContent = '#fcLv{position:absolute;left:50%;top:64px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:rgba(10,12,15,.72);border:1px solid var(--line);border-radius:10px;padding:4px 7px;font-size:11px;pointer-events:auto;z-index:12;white-space:nowrap}' +
+          '#fcLv span{color:var(--mut);text-transform:uppercase;letter-spacing:.06em;font-weight:700}#fcLv button{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}' +
+          '#fcLv button.on{background:var(--acc);color:#111;border-color:var(--acc)}#fcLv[hidden],#fcRep[hidden]{display:none}' +
+          '#fcRep{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,80vw);max-height:94%;overflow:auto;background:rgba(12,14,16,.93);border:1px solid var(--line);border-radius:14px;padding:8px 14px 10px;pointer-events:auto;z-index:31;font-family:var(--font)}' +
+          '#fcRep h3{margin:0 0 5px;font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--brass)}#fcRep .g{display:grid;grid-template-columns:1fr auto 1fr auto;gap:1px 12px;font-size:12px;line-height:1.35}#fcRep .g small{color:var(--mut);font-weight:400}#fcRep .g span{color:var(--mut)}#fcRep .g b{text-align:right;font-variant-numeric:tabular-nums}' +
+          '#fcRep .g .bad{color:var(--bad)}#fcRep .g .ok{color:var(--ok)}#fcRep .note{margin:5px 0 1px;font-size:18px;font-weight:800;letter-spacing:.04em;color:var(--acc)}#fcRep .hint{margin:2px 0 4px;font-size:10px;line-height:1.3}#fcRep .bt{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}' +
+          '#fcRep .bt button{flex:1;min-width:76px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}#fcRep .bt button.pri{background:var(--acc);color:#111;border-color:var(--acc)}';
+        document.head.appendChild(st);
+      }
+      const h = $('#hud');
+      if (!$('#fcLv')) { const el = document.createElement('div'); el.id = 'fcLv'; el.hidden = true; h.appendChild(el); el.addEventListener('pointerdown', (e) => { e.stopPropagation(); const b = e.target.closest('[data-lv]'); if (b) { e.preventDefault(); Forces.setLevel(b.dataset.lv); } }); }
+      if (!$('#fcRep')) { const el = document.createElement('div'); el.id = 'fcRep'; el.hidden = true; h.appendChild(el); el.addEventListener('pointerdown', (e) => { e.stopPropagation(); const b = e.target.closest('[data-fc]'); if (!b) return; e.preventDefault(); if (b.dataset.fc === 'again') Forces.again(); else Forces.setLevel(b.dataset.fc); }); }
+    },
+    level(S, on) {
+      const el = $('#fcLv'); if (!el) return; el.hidden = !on; if (!on) return;
+      el.innerHTML = '<span>Niveau</span>' + Object.keys(LEVELS).map((k) => `<button data-lv="${k}" class="${S.level === k ? 'on' : ''}">${LEVELS[k].name}</button>`).join('') + `<span>Parcours ${String(S.seed % 10000).padStart(4, '0')} · meilleur ${BEST.get('forces_' + S.level) || '–'}</span>`;
+    },
+    report(S, r) {
+      const el = $('#fcRep'); if (!el) return;
+      const row = (a, b, cls) => `<span>${a}</span><b class="${cls || ''}">${b}</b>`;
+      el.innerHTML = `<h3>Bilan · Maison de tir · ${LEVELS[S.level].name}</h3><div class="g">` +
+        row('Temps', fmtT(r.time) + ' <small>(réf. ' + fmtT(r.par) + ')</small>') + row('Civils touchés', r.civHit, r.civHit ? 'bad' : 'ok') +
+        row('Hostiles neutralisés', r.down + ' / ' + r.nH, r.down === r.nH ? 'ok' : 'bad') + row('Hostiles laissés en vie', r.escaped, r.escaped ? 'bad' : 'ok') +
+        row('Touches / tirs', r.hostHits + ' / ' + r.shots) + row('Points : hostiles et têtes', '+' + r.ptsKill) +
+        row('Précision', r.acc + ' %') + row('Bonus de temps', '+' + r.timeBonus) +
+        row('Tirs à la tête', r.heads) + row('Pénalités', r.pen ? '-' + r.pen : '0', r.pen ? 'bad' : '') +
+        row('Score', r.score) + row('Meilleur à ce niveau', r.best + (r.newBest ? ' <small>(record !)</small>' : '')) +
+        `</div><div class="note">Note : ${r.note} / 100 · ${r.grade}</div><div class="mini hint">Barème du jeu, indicatif (pas un barème officiel). Pénalités : civil ${PTS.civil}, hostile oublié ${PTS.escaped}, tir perdu ${PTS.wasted}, retard ${PTS.late}/s. Parcours ${String(S.seed % 10000).padStart(4, '0')}.</div>` +
+        `<div class="bt"><button class="pri" data-fc="again">Refaire</button>` + Object.keys(LEVELS).map((k) => `<button data-fc="${k}">${LEVELS[k].name}</button>`).join('') + '</div>';
+      el.hidden = false;
+    },
+    hide() { const el = $('#fcRep'); if (el) el.hidden = true; },
+  };
+
+  /* ---------- lumières : ambiance par pièce + lot de 3 lampes ---------- */
+  function lights(G, W, S, dt) {
+    const px = G.pos.x, pz = G.pos.z, rid = roomAt(px, pz, 0.05), dark = rid && S.dark[rid];
+    const target = !rid ? 0.34 : dark ? 0.06 : 0.3, vmK = !rid ? 1 : dark ? 0.3 : 0.85, k = 1 - Math.exp(-5 * dt);
+    S.amb = lerp(S.amb, target, k); S.vmK = lerp(S.vmK, vmK, k);
+    if (S.hemi) S.hemi.intensity = S.amb;
+    G.vmHemi.intensity = S.vm0[0] * S.vmK; G.vmSun.intensity = S.vm0[1] * S.vmK;
+    // les 3 lampes les plus proches (tri par insertion, sans allocation) ; chaque lumière du lot suit une lampe choisie
+    const L = S.lamps, sel = S.sel; sel[0] = sel[1] = sel[2] = null;
+    for (let i = 0; i < L.length; i++) {
+      let l = L[i]; l.d = (l.x - px) * (l.x - px) + (l.z - pz) * (l.z - pz);
+      for (let j = 0; j < 3; j++) { const o = sel[j]; if (!o) { sel[j] = l; break; } if (l.d < o.d) { sel[j] = l; l = o; } }
+    }
+    const pool = S.pool;
+    for (let i = 0; i < pool.length; i++) {
+      const p = pool[i]; let keep = false;
+      for (let j = 0; j < 3; j++) if (p.cur && sel[j] === p.cur) keep = true;
+      if (keep) p.k = Math.min(1, p.k + dt * 6);
+      else {
+        p.k = Math.max(0, p.k - dt * 8);
+        if (p.k <= 0) { p.cur = null; for (let j = 0; j < 3 && !p.cur; j++) { const c = sel[j]; if (!c) continue; let used = false; for (let q = 0; q < pool.length; q++) if (pool[q].cur === c) used = true; if (!used) p.cur = c; } }
+      }
+      const l = p.cur; if (l) { p.light.position.set(l.x, l.y, l.z); p.light.color.setHex(l.color); p.light.distance = l.dist; } p.light.intensity = l ? l.I * p.k : 0;
+    }
+  }
+
+  /* ---------- le mode ---------- */
+  const FS = { mode: null };
+  function newRun(G, seed) {
+    const W = G.world, S = G.modeState, Lv = LEVELS[S.level];
+    (S.targets || []).forEach((t) => { W.removeTarget(t); if (t.kind === 'civil') t.mat.dispose(); });
+    S.seed = seed != null ? seed : ((Math.random() * 4294967295) >>> 0); S.plan = makePlan(S, S.level, S.seed); S.targets = [];
+    const rng = mulberry(S.seed ^ 0x5bd1e995);
+    S.plan.forEach((sp) => { const tpl = sp.kind === 'hostile' ? S.tplH[sp.variant] : S.tplC[sp.variant]; const t = new FcTarget(W, S, sp, tpl); t.rdelay = Lv.delay[0] + rng() * (Lv.delay[1] - Lv.delay[0]); S.targets.push(t); });
+    S.hostiles = S.targets.filter((t) => t.kind === 'hostile'); S.civils = S.targets.filter((t) => t.kind === 'civil');
+    // pièces sombres : liste du niveau (« ? » = une pièce de plus tirée au sort)
+    const rest = ['A1', 'A2', 'B2'].sort(() => rng() - 0.5); S.dark = {}; Lv.dark.forEach((d) => { S.dark[d === '?' ? rest[0] : d] = true; });
+    S.lamps = []; ROOM_IDS.forEach((rid) => ROOMS[rid].lamps.forEach(([x, z], i) => {
+      const dk = !!S.dark[rid];
+      S.lamps.push(dk ? { room: rid, x, y: 2.35, z, I: 0.34, dist: 6, color: 0xff9a60, pick: -1, d: 0 } : { room: rid, x, y: 2.35, z, I: rid === 'C' ? 0.8 : 1.15, dist: rid === 'C' ? 9 : 10.5, color: 0xfff0d8, pick: -1, d: 0 });
+      const mesh = S.lampMeshes[rid][i]; mesh.material = dk ? materials().lampEm : materials().lamp; mesh.scale.set(dk ? 0.4 : 1, 1, dk ? 0.6 : 1);
+    }));
+    S.pool.forEach((p) => { p.cur = null; p.k = 0; p.light.intensity = 0; });
+    // état de la partie
+    Object.assign(S, { run: false, done: false, t: 0, clock: 0, visited: {}, nDown: 0, civHit: 0, hostHits: 0, headHits: 0, shots0: 0, report: null, objT: 0, civShot: -1, hostShot: -1, headShot: -1, warnT: 0, darkHint: false, exitWarn: false, escapedNow: 0 });
+    CHECK_IDS.forEach((id) => (S.visited[id] = false));
+    G.pos.set(0, 1.62, -8.2); G.yaw = 0; G.pitch = 0; G.vel.set(0, 0, 0); W.session.reset(); HUD.stats(G); W._obsDirty = true;
+    UI.hide(); UI.level(S, true);
+    HUD.objective(`${Lv.name} · franchis la porte d’entrée pour lancer le chrono`);
+  }
+  function score(S) { // points en cours de route (sans les hostiles oubliés, comptés à la sortie)
+    const Lv = LEVELS[S.level], shots = Math.max(0, Game.session.shots - S.shots0), wasted = Math.max(0, shots - S.hostHits), late = Math.max(0, S.t - Lv.par);
+    const kill = S.nDown * PTS.hostile + S.headHits * PTS.head;
+    return { kill, shots, wasted, late, pen: S.civHit * PTS.civil + wasted * PTS.wasted + Math.round(late * PTS.late) };
+  }
+  function finish(G) {
+    const S = G.modeState, Lv = LEVELS[S.level], W = G.world; S.run = false; S.done = true;
+    const sc = score(S), nH = S.hostiles.length, escaped = S.hostiles.filter((t) => !t.neutral).length;
+    const timeBonus = Math.round(Math.max(0, Lv.par - S.t)), pen = sc.pen + escaped * PTS.escaped;
+    const total = sc.kill + timeBonus - pen, max = nH * PTS.hostile + Lv.par * 0.6, note = clamp(Math.round(100 * total / max), 0, 100);
+    const grade = note >= 90 ? 'Excellent' : note >= 75 ? 'Très bien' : note >= 55 ? 'Bien' : note >= 35 ? 'Passable' : 'À retravailler';
+    const best = BEST.get('forces_' + S.level), nb = total > best; if (nb) BEST.set('forces_' + S.level, total);
+    S.report = { time: S.t, par: Lv.par, down: S.nDown, nH, shots: sc.shots, hostHits: S.hostHits, acc: sc.shots ? Math.round(100 * S.hostHits / sc.shots) : 0, heads: S.headHits, civHit: S.civHit, escaped, ptsKill: sc.kill, timeBonus, pen, score: total, note, grade, best: Math.max(best, total), newBest: nb, wasted: sc.wasted, late: Math.round(sc.late) };
+    W.session.score = total; HUD.stats(G);
+    SFX.buzzer(5, 0, escaped === 0 && S.civHit === 0);
+    HUD.objective(`Bâtiment terminé en ${fmtT(S.t)} · ${S.nDown}/${nH} hostiles · ${S.civHit} civil touché · note ${note}/100`);
+    G.toast(`Bilan : note ${note} / 100 (${grade})`, 3500);
+    UI.report(S, S.report); UI.level(S, false);
+  }
+  const API = {
+    setLevel(lv) { const G = Game, S = G.modeState; if (!LEVELS[lv] || !S || !S.pool) return; S.level = lv; store.set('fc_level', lv); newRun(G); G.toast('Niveau : ' + LEVELS[lv].name); },
+    seed(n) { if (Game.modeState && Game.modeState.pool) newRun(Game, n); },
+    again() { if (Game.modeState && Game.modeState.pool) newRun(Game); },
+    ROOMS, DOORS, LEVELS, PTS, DMG, roomAt, FURN, fmtT, FcTarget, segBox, distBox, ROOM_IDS, CHECK_IDS, ZF,
+  };
+
+  MODES.forces = {
+    id: 'forces', name: 'Maison de tir', icon: '⌂', maps: ['indoor'],
+    hint: 'Nettoie un bâtiment d’entraînement : hostiles à neutraliser, civils à épargner, pièces sombres (lampe, laser), chrono dès la porte.',
+    setup(G, W) {
+      UI.ensure(); materials();
+      const S = G.modeState; S.onTarget = (t, zone, hit, dist) => onTarget(S, t, zone, hit, dist); S.level = store.get('fc_level', 'normal'); if (!LEVELS[S.level]) S.level = 'normal';
+      // la salle de tir sert de hangar : on retire ses cibles sur chariot et les lampes qui tomberaient dans le bâtiment
+      W.lanes.forEach((l) => { if (l.target) { W.removeTarget(l.target); l.target = null; } l.setTarget = () => {}; l.cmd = () => {}; W.scene.remove(l.group); });
+      W.scene.children.filter((o) => o.isPointLight && o !== W.lightsFlash && Math.abs(o.position.y - 3.0) < 0.01 && o.position.z < ZF - 0.5).forEach((o) => W.scene.remove(o));
+      S.hemi = W.scene.children.find((o) => o.isHemisphereLight) || null; S.amb = 0.34; S.vmK = 1; S.vm0 = [G.vmHemi.intensity, G.vmSun.intensity];
+      W.scene.environment = null; // pas de lumière d'ambiance globale : sans cela aucune pièce ne serait sombre
+      S.pool = [0, 1, 2].map(() => { const light = new THREE.PointLight(0xfff0d8, 0, 10, 1.6); W.scene.add(light); return { light, cur: null, k: 0 }; }); S.sel = [null, null, null];
+      build(G, W, S); S.cands = candidates(S);
+      S.tplH = HV.map(hostileGeo); S.tplC = CV.map(civilGeo); S.clock = 0;
+      newRun(G);
+    },
+    onHit(G, h) { /* le décompte se fait dans la cible : voir S.onTarget */ },
+    tick(G, dt) {
+      const S = G.modeState, W = G.world; if (!S.pool) return;
+      S.clock += dt; lights(G, W, S, dt);
+      const px = G.pos.x, pz = G.pos.z, rid = roomAt(px, pz, 0.05);
+      // l'entrée : le chrono part quand on franchit la porte d'entrée
+      if (!S.run && !S.done && pz < ZF - 0.2 && Math.abs(px) < 1.1) { S.run = true; S.t = 0; S.shots0 = Game.session.shots; SFX.buzzer(3, 0, true); G.toast('Chrono lancé : entre et nettoie', 2200); UI.level(S, false); }
+      // cibles : elles se dressent quand on approche d'une porte ou qu'on entre dans la pièce
+      if (!S.done) for (let i = 0; i < S.targets.length; i++) {
+        const t = S.targets[i]; if (t.state !== 'hidden') continue; const R = ROOMS[t.room];
+        let near = rid === t.room || inRect(R, px, pz, 0.35);
+        if (!near) for (const d of DOORS) if (d.rooms.includes(t.room) && Math.hypot(px - d.x, pz - d.z) < 2.1 && (t.room !== 'C' || S.run)) { near = true; break; }
+        if (near && (S.run || t.room === 'C')) t.arm(t.rdelay, LEVELS[S.level].rise);
+      }
+      // pièces vérifiées
+      if (S.run && rid && ROOMS[rid].check && !S.visited[rid] && inRect(ROOMS[rid], px, pz, -0.25)) { S.visited[rid] = true; G.toast(ROOMS[rid].name + ' vérifié(e)', 1200); }
+      if (S.run && rid && S.dark[rid] && !S.darkHint) { S.darkHint = true; const u = G.weapon && G.weapon.st.under; G.toast(u && (u.light || u.laser) ? 'Pièce sombre : ' + (u.light ? 'allume la lampe' : 'allume le laser') + ' (bouton ' + (u.light ? 'LAMPE' : 'LASER') + ')' : 'Pièce sombre : cette arme n’a ni lampe ni laser (éclairage de secours seulement)', 3000); }
+      if (!S.run && !S.done) HUD.objective(`${LEVELS[S.level].name} · franchis la porte d’entrée pour lancer le chrono`);
+      if (S.run) {
+        S.t += dt; S.objT -= dt; let seen = 0; for (let i = 0; i < CHECK_IDS.length; i++) if (S.visited[CHECK_IDS[i]]) seen++;
+        if (S.objT <= 0) { S.objT = 0.1; const sc = score(S); HUD.objective(`${fmtT(S.t)} · pièces ${seen}/${CHECK_IDS.length} · hostiles ${S.nDown}/${S.hostiles.length} · touches ${S.hostHits}/${sc.shots} · civils ${S.civHit} · pénalités -${sc.pen}`); W.session.score = sc.kill - sc.pen; }
+        // la sortie : toutes les pièces vues et le joueur de nouveau dehors
+        if (pz > ZF + 0.55) { if (seen === CHECK_IDS.length) finish(G); else if (!S.exitWarn) { S.exitWarn = true; G.toast(`Il reste ${CHECK_IDS.length - seen} pièce(s) à vérifier`, 2200); } } else S.exitWarn = false;
+      }
+    },
+    reset(G) { const S = G.modeState; if (!S.pool) return; newRun(G); G.toast('Nouveau parcours : ' + LEVELS[S.level].name); },
+  };
+  // décompte des touches : appelé par FcTarget.onHit
+  function onTarget(S, t, zone, hit, dist) {
+    const W = t.world, G = Game, sid = W.session.shots; let label; // une salve de chevrotines compte pour un seul tir
+    if (t.kind === 'civil') {
+      label = 'Civil touché !'; t.hurt = true; t.flashT = 0.35;
+      if (S.civShot !== sid) { S.civShot = sid; if (S.run) { S.civHit++; SFX.buzzer(3, 0, false); G.toast('Civil touché : -' + PTS.civil, 1800); } else G.toast('Civil touché (hors chrono)', 1500); }
+    } else if (t.neutral) { label = 'Hostile déjà à terre'; }
+    else {
+      if (S.run && S.hostShot !== sid) { S.hostShot = sid; S.hostHits++; }
+      if (S.run && zone === 'head' && S.headShot !== sid) { S.headShot = sid; S.headHits++; }
+      t.dmg += DMG[zone] || 0.5; label = 'Hostile · ' + ZONE_FR[zone];
+      if (t.dmg >= 1) { t.neutralize(); if (S.run) S.nDown++; label = 'Hostile neutralisé'; }
+    }
+    W.session.hit({ score: 0, label, kind: 'fc', zone, dist, target: t, fresh: true });
+  }
+
+  // les boutons CIBLES et PUPITRE n'ont pas de sens ici
+  const uv0 = HUD.updateVisibility;
+  HUD.updateVisibility = function () { uv0.apply(this, arguments); if (Game.modeCfg && Game.modeCfg.id === 'forces') ['walk', 'panel'].forEach((id) => { const el = $(`[data-b="${id}"]`); if (el) el.style.display = 'none'; }); };
+  return API;
 })();
 
 /* ============================================================
