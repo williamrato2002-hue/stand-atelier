@@ -105,6 +105,8 @@ input[type=range]{width:100%;accent-color:var(--acc);margin:4px 0;touch-action:p
 #hud>*{pointer-events:none}
 #look{position:absolute;inset:0;pointer-events:auto!important;touch-action:none;z-index:1}
 #joy,#lanePanel,.hb{z-index:3}
+#lanePanel{z-index:9;opacity:.97}/* v22 : le pupitre passe au-dessus des boutons de droite (RECHARGE, ARMER, VISER, TIR), qui bloquaient ses boutons ÉLOIGNER, APPROCHER, GAUCHE, PROFIL et CIBLE NEUVE */
+.lpT .x{top:-2px;right:-4px;width:44px;height:40px;font-size:20px;color:var(--ink,#fff)}
 .hb{position:absolute;transform:translate(-50%,-50%);border-radius:50%;background:rgba(14,18,22,.5);border:2px solid rgba(255,255,255,.38);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;pointer-events:auto!important;touch-action:none;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);text-shadow:0 1px 2px #000}
 .hb .ic{font-size:1.9em;line-height:1}.hb .tx{font-size:.78em;font-weight:700;letter-spacing:.04em}
 .hb.p{background:rgba(255,138,31,.7);transform:translate(-50%,-50%) scale(.93)}
@@ -10824,7 +10826,7 @@ const HUD = {
     c.style.setProperty('--sp', clamp(px, 4, 150) + 'px'); c.style.opacity = (1 - clamp(ads * 1.4, 0, 1)) * (G.scopeOn ? 0 : 1);
     document.body.classList.toggle('scoped', !!G.scopeOn);
     if (G.holding || G.breath < 1) { const b = $('#breathBar'); b.hidden = false; $('i', b).style.width = (G.breath * 100) + '%'; if (G.breath >= 1 && !G.holding) b.hidden = true; }
-    this._t = (this._t || 0) + dt; if (this._t > 0.25) { this._t = 0; this.ammo(w); if (this.panelLane && !$('#lanePanel').hidden) { const L = this.panelLane; $('#lpD').textContent = `${L.dist.toFixed(1)} m · ${L.mode === 'idle' ? 'arrêt' : 'en mouvement'} · v${L.speed}${L.auto ? ' · auto' : ''}`; } if (!G.scopeOn || true) HUD.stats(G); if (G.scopeOn) { const cv = this.scopeCv; if (cv) { const z = Array.isArray(w.optic.zoom) ? G.zoomLevel : w.optic.zoom; cv.style.transform = `scale(${1 + (Math.sin(G.swayT) * 0.0)})`; } } }
+    this._t = (this._t || 0) + dt; if (this._t > 0.25) { this._t = 0; this.ammo(w); if (this.panelLane && !$('#lanePanel').hidden) { const L = this.panelLane; $('#lpD').textContent = `${L.dist.toFixed(1)} m · ${L.mode === 'idle' ? 'arrêt' : 'en mouvement'} · v${L.speed}${L.auto ? ' · auto' : ''}`; } if (!G.scopeOn || true) HUD.stats(G); if (G.scopeOn) { const cv = this.scopeCv; if (cv) { const z = Array.isArray(w.optic.zoom) ? G.zoomLevel : w.optic.zoom; cv.style.transform = 'translate(-50%, -50%)'; /* v22 : l'ancien scale(1) écrasait le centrage CSS et décalait le réticule de la moitié de sa taille */ } } }
   },
 };
 
@@ -11045,6 +11047,207 @@ const App = {
   editLayout(root) { const sc = settings.hudScale, flip = settings.leftHanded; $$('[data-b]', root).forEach((el) => { const id = el.dataset.b; const L = LAYOUT[id]; if (!L) return; const base = id === 'fire' ? 78 : id === 'joy' ? 120 : id === 'pause' ? 44 : 58; const px = base * L.s * sc; el.style.width = el.style.height = px + 'px'; el.style.left = (flip && id !== 'pause' ? 100 - L.x : L.x) + '%'; el.style.top = L.y + '%'; el.style.fontSize = (px * 0.17) + 'px'; }); },
 };
 window.addEventListener('load', () => { try { App.init(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre style="position:fixed;inset:0;background:#200;color:#fbb;padding:12px;z-index:99;white-space:pre-wrap;font-size:12px">Erreur : ' + (e && e.stack || e) + '</pre>'); console.error(e); } });
+
+/* ============================================================
+   V22 : viseurs de précision et corrections de viseurs et de lasers vérifiées sur téléphone
+   - lunette 5–25×56 à plan focal avant : réticule MIL dont les graduations restent vraies à tous les grossissements
+     (distance = hauteur de la cible en mètres ÷ mils × 1000)
+   - lunette 4–16×50 à télémètre balistique : mesure la distance, calcule la correction avec la balle chargée et allume
+     un point de visée corrigé (comme les lunettes à télémètre intégré)
+   - lunette de vision nocturne : image verte à intensificateur, grain, bords noirs
+   - lampe et laser combinés : un bouton fait défiler arrêt, laser, lampe, les deux
+   Inclus seulement avec BUILD_WITH=viseurs tant que le module n'est pas validé.
+   ============================================================ */
+
+/* ---------- les trois lunettes ---------- */
+ATT.optic.scopeFFP = {
+  name: 'Lunette 5–25×56 plan focal avant', desc: 'Lunette de tireur d’élite : réticule MIL gradué, vrai à tous les grossissements. Distance en mètres = hauteur de la cible en mètres ÷ mils × 1000. Tourelles de correction.',
+  zoom: [5, 25], ret: 'ffpmil', aim: [0, 0.0545, 0.0], size: 1.0, scope: true, tall: true, turrets: true,
+  stats: { ads: 2.0, sway: 2.8 },
+  build(g) { buildScope(g, 0.0175, 0.0285, 0.0295, 0.3, 0.0545, true); },
+};
+ATT.optic.scopeBDC = {
+  name: 'Lunette 4–16×50 à télémètre balistique', desc: 'Mesure la distance de la cible visée, calcule la chute avec la munition chargée et allume un point de visée corrigé : on pose le point sur la cible. Distance affichée.',
+  zoom: [4, 16], ret: 'bdc', aim: [0, 0.0525, 0.0], size: 1.0, scope: true, tall: true, turrets: true,
+  stats: { ads: 1.7, sway: 2.2 },
+  build(g) { buildScope(g, 0.0172, 0.0255, 0.0272, 0.27, 0.0525, true); box(g, 'dark', 0.012, 0.008, 0.026, 0.0, 0.0525 + 0.0188, -0.02); },
+};
+ATT.optic.scopeNV = {
+  name: 'Lunette vision nocturne 3×', desc: 'Intensificateur de lumière : image verte, voit la nuit. De jour, l’image est éblouie. Grossissement 3×, réticule vert fin.',
+  zoom: 3, ret: 'nv', aim: [0, 0.052, 0.0], size: 1.0, scope: true, tall: true, nv: true,
+  stats: { ads: 1.45, sway: 1.7 },
+  build(g) {
+    box(g, 'alu', 0.028, 0.01, 0.07, 0, 0.005, 0);
+    [-0.04, 0.04].forEach((z) => { prof(g, 'alu', [[z - 0.012, 0.01], [z + 0.012, 0.01], [z + 0.012, 0.0455], [z - 0.012, 0.0455]], 0.02, 0); });
+    lathe(g, 'dark', [[0, -0.1], [0.021, -0.1], [0.023, -0.09], [0.023, 0.06], [0.019, 0.09], [0.0, 0.09]], 0, 0.052, 0, { seg: 24 });
+    lathe(g, 'alu', [[0.0215, -0.1], [0.0285, -0.125], [0.0285, -0.15]], 0, 0.052, 0, { seg: 24 });
+    cyl(g, 'lens', 0.026, 0.001, 0, 0.052, -0.1505);
+    cyl(g, 'rubber', 0.0225, 0.022, 0, 0.052, 0.088);
+    cyl(g, new THREE.MeshBasicMaterial({ color: 0x5cff8a }), 0.0135, 0.001, 0, 0.052, 0.0995);
+    cyl(g, 'steel', 0.006, 0.014, 0.027, 0.052, -0.02, { axis: 'x' });
+    cyl(g, 'steel', 0.005, 0.01, 0, 0.0765, -0.03, { axis: 'y' });
+  },
+};
+
+/* ---------- ajout des lunettes aux armes où elles existent vraiment (fusils à verrou, de précision, de combat, d'assaut) ---------- */
+(() => {
+  const e0 = Assets.ensureWeapon.bind(Assets);
+  Assets.ensureWeapon = async function (id) {
+    const sp = await e0(id);
+    if (!sp || !sp.slots || !sp.slots.optic || sp.slots.optic._viseurs) return sp;
+    const famAK = /^(ak|rpk)/.test(id), cat = sp.cat || '';
+    const add = /verrou|précision|combat/i.test(cat) ? ['scopeFFP', 'scopeBDC', 'scopeNV'] : /assaut/i.test(cat) && !famAK ? ['scopeBDC', 'scopeNV'] : [];
+    if (add.length) { const o = sp.slots.optic.opts.slice(); add.forEach((k) => { if (!o.includes(k)) o.push(k); }); sp.slots.optic.opts = o; }
+    Object.defineProperty(sp.slots.optic, '_viseurs', { value: true, enumerable: false });
+    return sp;
+  };
+})();
+
+/* ---------- ballistique de la munition chargée : table de chute pour le télémètre ---------- */
+const Viseurs = {
+  _tab: null, _key: '',
+  // trajectoire plane avec la même traînée que le jeu (v' = -k v |v| ; g = 9,81), départ réglé pour croiser la ligne de visée à la distance de réglage
+  table(w) {
+    const sp = w.spec, at = ammoTypeOf(w), zero = w.L.zero || sp.zero || 25;
+    const v0 = sp.mv * (at && at.mvK || 1), k = (AMMO[sp.ammo] || AMMO['9x19']).k * (at && at.kK || 1);
+    const key = [sp.id, v0.toFixed(0), k, zero].join('|'); if (this._key === key) return this._tab;
+    const run = (th, wanted) => { let x = 0, y = 0, vx = v0 * Math.cos(th), vy = v0 * Math.sin(th); const dt = 0.002, ys = []; let nextD = 0;
+      for (let i = 0; i < 2000 && x < wanted + 1; i++) { const s = Math.hypot(vx, vy); vx -= vx * s * k * dt; vy -= vy * s * k * dt + 9.81 * dt; x += vx * dt; y += vy * dt; while (x >= nextD) { ys.push(y); nextD += 10; } }
+      return ys; };
+    let lo = -0.02, hi = 0.06; for (let i = 0; i < 34; i++) { const mid = (lo + hi) / 2, ys = run(mid, zero), yz = ys[Math.min(ys.length - 1, Math.round(zero / 10))]; if (yz > 0) hi = mid; else lo = mid; }
+    const ys = run((lo + hi) / 2, 1500); this._tab = { zero, ys, v0 }; this._key = key; return this._tab;
+  },
+  // correction à tenir, en mils, à la distance D (positive = viser plus haut)
+  holdMils(w, D) {
+    const t = this.table(w), i = clamp(D / 10, 0, t.ys.length - 2), i0 = Math.floor(i), y = lerp(t.ys[i0], t.ys[i0 + 1], i - i0);
+    return D > 5 ? -1000 * y / D : 0;
+  },
+  pxPerMil() { const G = Game, fov = G.cam.fov * DEG, S = Math.min(innerWidth, innerHeight), H = innerHeight; return 1024 * 0.001 * (H / S) / (2 * Math.tan(fov / 2)); },
+  info: null, last: '', nvOn: false,
+  ensureDom() {
+    if (this.info) return; const sc = document.getElementById('scope'); if (!sc) return;
+    const st = document.createElement('style');
+    st.textContent = '#scopeInfo{position:absolute;left:50%;bottom:calc(50% - min(40vh,40vw) + 10px);transform:translateX(-50%);font:600 15px/1.1 "Rajdhani",system-ui,sans-serif;letter-spacing:.06em;color:#ff5a3c;text-shadow:0 0 6px #ff2a10;white-space:nowrap;pointer-events:none}'
+      + '#scopeInfo.nv{color:#7dffa0;text-shadow:0 0 6px #2cff6a}'
+      + '#nvNoise{position:absolute;inset:0;display:none;pointer-events:none;opacity:.2;mix-blend-mode:screen;background-size:128px 128px;animation:nvn .25s steps(4) infinite}#nvNoise.on{display:block}'
+      + '@keyframes nvn{0%{background-position:0 0}25%{background-position:41px 17px}50%{background-position:90px 60px}75%{background-position:12px 100px}100%{background-position:0 0}}'
+      + '@media (prefers-reduced-motion:reduce){#nvNoise{animation:none}}';
+    document.head.appendChild(st);
+    this.info = document.createElement('div'); this.info.id = 'scopeInfo'; sc.appendChild(this.info);
+    const nz = document.createElement('div'); nz.id = 'nvNoise'; sc.appendChild(nz); this.noise = nz;
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), im = g.createImageData(128, 128);
+    for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255 | 0; im.data[i] = v * 0.4; im.data[i + 1] = v; im.data[i + 2] = v * 0.5; im.data[i + 3] = Math.random() < 0.35 ? 255 : 0; }
+    g.putImageData(im, 0, 0); nz.style.backgroundImage = 'url(' + c.toDataURL() + ')';
+  },
+};
+
+/* ---------- réticules des nouvelles lunettes ---------- */
+(() => {
+  const d0 = drawScopeReticle;
+  const LINE = '#0b0b0b';
+  function ffpmil(g, c, pxm) {
+    g.strokeStyle = LINE; g.fillStyle = LINE; g.lineCap = 'butt';
+    const R = 485, mils = R / pxm;
+    g.lineWidth = 3.4; g.beginPath(); g.moveTo(c - R, c); g.lineTo(c - 14 * Math.min(1, pxm / 8) - 8, c); g.moveTo(c + 14 * Math.min(1, pxm / 8) + 8, c); g.lineTo(c + R, c); g.moveTo(c, c - R); g.lineTo(c, c - 22); g.moveTo(c, c + 22); g.lineTo(c, c + R); g.stroke();
+    g.lineWidth = 9; g.beginPath(); g.moveTo(c - R, c); g.lineTo(c - R * 0.78, c); g.moveTo(c + R, c); g.lineTo(c + R * 0.78, c); g.moveTo(c, c - R); g.lineTo(c, c - R * 0.78); g.moveTo(c, c + R); g.lineTo(c, c + R * 0.78); g.stroke();
+    // graduation adaptée à la lisibilité : un trait tous les pas mils, jamais plus serrés que 15 px
+    const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10], step = steps.find((s) => s * pxm >= 15) || 10, big = step >= 1 ? 5 : 1;
+    g.font = '600 20px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let m = step; m <= mils; m += step) {
+      const d = m * pxm, five = Math.abs(m / big - Math.round(m / big)) < 1e-6, h = five ? 12 : 7; g.lineWidth = five ? 2.6 : 1.8;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => { g.beginPath(); g.moveTo(c + dx * d + dy * h, c + dy * d + dx * h); g.lineTo(c + dx * d - dy * h, c + dy * d - dx * h); g.stroke(); });
+      if (five && m <= mils - 1 && (Math.round(m) % (step >= 1 ? 5 : 2) === 0)) { g.fillText(String(Math.round(m)), c + d + 16, c - 16); g.fillText(String(Math.round(m)), c + 20, c + d); }
+    }
+    // arbre de correction sous la croix : points tous les mils, de plus en plus larges
+    g.fillStyle = LINE; const dotR = Math.max(1.6, Math.min(3.6, pxm * 0.1));
+    for (let m = Math.max(step, 1); m <= Math.min(mils, 9); m += Math.max(step, 1)) for (let k = 1; k <= Math.min(5, Math.floor(m / 1.5) + 1); k++) { const dx = k * pxm * 1; [dx, -dx].forEach((x) => { g.beginPath(); g.arc(c + x, c + m * pxm + 0, dotR, 0, TAU); g.fill(); }); }
+    g.shadowColor = '#ff2a10'; g.shadowBlur = 12; g.fillStyle = '#ff3a1a'; g.beginPath(); g.arc(c, c, 3.4, 0, TAU); g.fill(); g.shadowBlur = 0;
+  }
+  function bdc(g, c, pxm, hold, dist) {
+    g.strokeStyle = LINE; g.fillStyle = LINE;
+    const R = 485; g.lineWidth = 3.2; g.beginPath(); g.moveTo(c - R, c); g.lineTo(c - 40, c); g.moveTo(c + 40, c); g.lineTo(c + R, c); g.moveTo(c, c - R); g.lineTo(c, c - 40); g.moveTo(c, c + 40); g.lineTo(c, c + R); g.stroke();
+    g.lineWidth = 9; g.beginPath(); g.moveTo(c - R, c); g.lineTo(c - R * 0.7, c); g.moveTo(c + R, c); g.lineTo(c + R * 0.7, c); g.moveTo(c, c - R); g.lineTo(c, c - R * 0.7); g.moveTo(c, c + R); g.lineTo(c, c + R * 0.7); g.stroke();
+    g.lineWidth = 2; g.beginPath(); g.arc(c, c, 3, 0, TAU); g.stroke();
+    if (dist) { const y = clamp(c + hold * pxm, c, c + R - 20);   // point de visée corrigé, allumé
+      g.shadowColor = '#ff2a10'; g.shadowBlur = 16; g.fillStyle = '#ff3a1a'; g.beginPath(); g.arc(c, y, 7, 0, TAU); g.fill(); g.lineWidth = 2.4; g.strokeStyle = '#ff3a1a'; g.beginPath(); g.arc(c, y, 15, 0, TAU); g.stroke(); g.shadowBlur = 0; }
+  }
+  function nv(g, c) {
+    g.strokeStyle = '#2cff6a'; g.fillStyle = '#2cff6a'; g.shadowColor = '#2cff6a'; g.shadowBlur = 8; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(c - 150, c); g.lineTo(c - 18, c); g.moveTo(c + 18, c); g.lineTo(c + 150, c); g.moveTo(c, c + 18); g.lineTo(c, c + 150); g.stroke();
+    g.beginPath(); g.arc(c, c, 3, 0, TAU); g.fill(); g.lineWidth = 1.6; g.beginPath(); g.arc(c, c, 66, 0, TAU); g.stroke(); g.shadowBlur = 0;
+  }
+  drawScopeReticle = function (cv, kind, zoom, extra) {
+    if (kind !== 'ffpmil' && kind !== 'bdc' && kind !== 'nv') return d0(cv, kind, zoom);
+    const S = cv.width = cv.height = 1024, g = cv.getContext('2d'); g.clearRect(0, 0, S, S);
+    const c = S / 2, pxm = Viseurs.pxPerMil(); const x = extra || {};
+    if (kind === 'ffpmil') ffpmil(g, c, pxm); else if (kind === 'bdc') bdc(g, c, pxm, x.hold || 0, x.dist || 0); else nv(g, c);
+  };
+})();
+
+/* ---------- chaque image dans la lunette : réticule à l'échelle, télémètre, vision nocturne ---------- */
+(() => {
+  const s0 = HUD.scope.bind(HUD);
+  HUD.scope = function (on, G) {
+    s0(on, G);
+    Viseurs.ensureDom();
+    const w = G && G.weapon, o = w && w.optic, kind = o && o.ret, V = Viseurs;
+    const nvNow = !!(on && o && o.nv);
+    if (nvNow !== V.nvOn) {
+      V.nvOn = nvNow; const cv = App.R.domElement; if (V.noise) V.noise.classList.toggle('on', nvNow);
+      cv.style.filter = nvNow ? 'grayscale(1) sepia(1) hue-rotate(78deg) saturate(2.6) brightness(' + (G.world && G.world.tod === 'night' ? '1.9' : '1.0') + ') contrast(1.15)' : '';
+    }
+    if (!on || !o || (kind !== 'ffpmil' && kind !== 'bdc' && kind !== 'nv')) { if (V.info && V.last !== '') { V.info.textContent = ''; V.last = ''; } return; }
+    const cv = HUD.scopeCv; let dist = 0, hold = 0, text = '';
+    if (kind === 'bdc') { dist = G.aimDist && G.aimDist < 1200 ? G.aimDist : 0; hold = dist ? V.holdMils(w, dist) : 0; text = dist ? Math.round(dist) + ' m   ' + (hold >= 0 ? '+' : '') + hold.toFixed(1) + ' mil' : '--- m'; }
+    else if (kind === 'ffpmil') text = '×' + G.zoomLevel.toFixed(0);
+    else text = G.aimDist ? Math.round(G.aimDist) + ' m' : '';
+    const key = kind + '|' + G.cam.fov.toFixed(2) + '|' + Math.round(dist) + '|' + (w.L.zero || 0) + '|' + (w.L.ammoType || '') + '|' + innerHeight;
+    if (key !== V.last) { V.last = key; drawScopeReticle(cv, kind, 1, { hold, dist }); V.info.textContent = text; V.info.classList.toggle('nv', kind === 'nv'); }
+    else if (V.info.textContent !== text) V.info.textContent = text;
+  };
+})();
+
+/* ---------- lampe et laser combinés : un bouton, quatre états ---------- */
+(() => {
+  const t0 = Game.toggleAcc;
+  Game.toggleAcc = function () {
+    const w = this.weapon; if (!w || !w.st.under) return t0.apply(this, arguments);
+    const u = w.st.under; if (!(u.laser && u.light)) return t0.apply(this, arguments);
+    const n = (((w.laserOn ? 1 : 0) + (w.lightOn ? 2 : 0)) + 1) % 4; w.laserOn = !!(n & 1); w.lightOn = !!(n & 2);
+    SFX.click(0.4, 2000, 0.03); this.toast(['Laser et lampe éteints', 'Laser allumé', 'Lampe allumée', 'Laser et lampe allumés'][n]);
+  };
+  const h0 = HUD.weapon.bind(HUD);
+  HUD.weapon = function (w) { const r = h0(w); const u = w.st && w.st.under; const el = document.querySelector('[data-b="acc"] .tx'); if (el && u && u.laser && u.light) el.textContent = 'LAMPE/LASER'; return r; };
+})();
+
+/* ---------- point laser lisible sur téléphone ----------
+   Avant : un sprite d'environ 1 pixel à l'écran (0,012 m + 4,5 mm par mètre), donc invisible : « le laser ne fonctionne pas ».
+   Maintenant : un point rouge à halo qui garde la même taille à l'écran (9 px, 12 px la nuit), avancé vers la caméra pour ne pas
+   s'enfoncer dans le mur ou le sol. */
+const LaserFx = {
+  done: false,
+  tex() {
+    return canvasTex(64, 64, (g) => {
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.16, 'rgba(255,205,190,1)'); gr.addColorStop(0.32, 'rgba(255,50,30,0.95)'); gr.addColorStop(0.62, 'rgba(255,20,10,0.35)'); gr.addColorStop(1, 'rgba(255,0,0,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    }, { srgb: true });
+  },
+};
+(() => {
+  const u0 = Game.updateAccessories;
+  Game.updateAccessories = function (w) {
+    const r = u0.apply(this, arguments), ld = this.laserDot;
+    if (ld && ld.visible) {
+      if (!LaserFx.done) { LaserFx.done = true; ld.material.map = LaserFx.tex(); ld.material.color.set(0xffffff); ld.material.blending = THREE.AdditiveBlending; ld.material.needsUpdate = true; }
+      const cam = this.cam, d = ld.position.distanceTo(cam.position), f = (innerHeight / 2) / Math.tan(cam.fov * DEG / 2);
+      const px = this.world && this.world.tod === 'night' ? 12 : 9, size = Math.max(0.012, d * px / f);
+      ld.scale.set(size, size, 1);
+      ld.position.addScaledVector(cam.position.clone().sub(ld.position).normalize(), size * 0.45);
+    }
+    return r;
+  };
+})();
 
 /* ============================================================
    V21 : version PC (clavier + souris). Active sur pc.html (window.STAND_PC) ou sur un ordinateur sans écran tactile.
