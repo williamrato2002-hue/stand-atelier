@@ -11926,6 +11926,441 @@ Object.assign(ATT, { akOptic: AKOPT, akMuzzle: AKMZ, akUnder: AKUN, akBipod: AKB
 })();
 
 /* ============================================================
+   V21 : nouvelles armes et leurs options (réglages propres à chaque arme ajoutée).
+   Les modèles sont décrits dans tools/extra_weapons.json et assets/manifest.json.
+   Desert Eagle Mark XIX (.50 AE), IMI Uzi, HK416 A7, fusil juxtaposé à canons courts, SKS.
+   Uniquement des enveloppes autour du code existant, actives seulement pour ces armes.
+   ============================================================ */
+
+/* ---------- options qui existent vraiment pour chaque arme (après extendSlots) ----------
+   Desert Eagle : rail Weaver sur le canon (optiques), pas de rail inférieur, canon non fileté ;
+   kit de conversion .357 Magnum (canon, culasse, chargeur 9 coups). Uzi : ni rail ni montage d'optique d'origine,
+   silencieux, chargeurs 20, 25, 32, 40 et 50 coups, crosse pliante. HK416 A7 : rails partout, chargeurs STANAG
+   (20, 30, 40) et tambour double de 100. Juxtaposé : canons raccourcis donc lisses sans étranglement (cylindriques), pas de rail. SKS : magasin fixe de 10 rempli par lame-chargeur,
+   baïonnette repliable, pas de rail ni de canon fileté. */
+const NEWW = {
+  deagle: {
+    slots: { optic: ['none', 'rmr', 'reddot', 'pscope'], mag: ['std', 'c357'], trig: ['none', 'match', 'flat'], isight: ['none', 'tritium', 'fiber'], pgrip: ['none', 'sleeve'] },
+    mags: { c357: { name: 'Kit .357 Magnum (9 coups)', cap: 9, desc: 'Canon, culasse rotative et chargeur de .357 Magnum : la Mark XIX change de calibre en changeant ces trois pièces. Recul plus doux.', stats: { recoil: 0.8 }, kit: { ammo: '.357', cal: '.357 Magnum', mv: 410, mvNote: 'indicatif, 158 gr' } } },
+    magFit: { cap: 7, perRound: 0, keep: 0.05, plate: 0.006 }, // le chargeur .357 a la même longueur que celui de .50 AE : il affleure la poignée
+  },
+  uzi: {
+    slots: { muzzle: ['none', 'supp'], mag: ['std', 'short', 'm20', 'ext', 'ext50'], trig: ['none', 'match'], ustock: ['none', 'fold'] },
+    mags: {
+      short: { name: 'Chargeur 25 coups', cap: 25, desc: 'Chargeur plus court de 25 cartouches.', stats: { ads: 0.98 } },
+      m20: { name: 'Chargeur 20 coups', cap: 20, desc: 'Chargeur court de 20 cartouches : il dépasse à peine de la poignée.', stats: { ads: 0.96 } },
+      ext: { name: 'Chargeur 40 coups', cap: 40, desc: 'Chargeur long de 40 cartouches.', stats: { ads: 1.04 } },
+      ext50: { name: 'Chargeur 50 coups', cap: 50, desc: 'Chargeur très long de 50 cartouches : lourd sous la poignée.', stats: { ads: 1.08, sway: 1.04 } },
+    },
+    magFit: { cap: 32, perRound: 0.0046, keep: 0.0757, plate: 0.008 },
+  },
+  hk416: {
+    slots: { optic: ['none', 'reddot', 'holo', 'acog', 'lpvo', 'scope'], muzzle: ['none', 'supp', 'suppS', 'comp', 'brake'], under: ['none', 'vgrip', 'agrip', 'laser', 'light', 'combo', 'bipod'],
+      mag: ['std', 'short', 'ext', 'drum'], trig: ['none', 'match', 'flat'], stockR: ['none', 'ext', 'short'], pgripR: ['none', 'ergo', 'vert'], charge: ['none', 'ext'] },
+    mags: {
+      short: { name: 'Chargeur 20 coups', cap: 20, desc: 'Chargeur STANAG court : plus maniable en position couchée.', stats: { ads: 0.97 } },
+      ext: { name: 'Chargeur 40 coups', cap: 40, desc: 'Chargeur long de 40 cartouches.', stats: { ads: 1.05 } },
+      drum: { name: 'Tambour double 100 coups', cap: 100, desc: 'Deux tambours de chaque côté d’une tour qui entre dans le puits de chargeur, 100 cartouches. Lourd et encombrant.', stats: { ads: 1.18, sway: 1.12 } },
+    },
+    magFit: { cap: 30, perRound: 0.004, keep: 0.091, plate: 0.008 },
+    fold: { sightR: { y: 0.0445, z: 0.104, dz: 0.012, a: -1.5 }, sightF: { y: 0.0235, z: -0.33, dz: 0.01, a: -1.52 } },
+  },
+  // canons sciés : l'étranglement d'origine part avec la bouche, et les chokes à visser n'existent qu'à partir de la fin du XXe s. : pas d'emplacement choke
+  dbshotgun: { slots: { mag: ['std'] } },
+  // SKS : ni rail ni montage d'optique d'origine, canon non fileté ; baïonnette repliable sous le canon (lame soviétique, pointe des Type 56 chinois)
+  sks: {
+    slots: { bayo: ['fold', 'open', 'spike'], mag: ['std'], trig: ['none', 'match'] },
+    slotDefs: { bayo: { base: 'frame', pos: [0, -0.03, -0.437], ex: [0, -0.06, 0], cat: 'bayo', def: 'fold' } },
+  },
+};
+
+/* ---------- calibre .50 Action Express (Desert Eagle) : gel en ordres de grandeur, affichés comme indicatifs ---------- */
+AMMO['.50'] = { name: '.50 AE', k: 0.0012, g: 19.4, cal: 12.7 };
+AMMO_TYPES['.50'] = [
+  { id: 'jhp', name: 'JHP 300 gr', desc: 'Pointe creuse de 19,4 g : grosse ouverture, pénétration contrôlée.', gel: { pen: 40, exp: 20, tc: 13, neck: 2 } },
+  { id: 'sp', name: 'Soft point 350 gr', desc: 'Balle plus lourde à pointe molle : un peu plus lente, elle pénètre plus loin.', mvK: 0.94, kK: 0.9, gel: { pen: 55, exp: 17, tc: 12, neck: 4 } },
+];
+
+/* ---------- optique et crosse ajoutées au catalogue commun ---------- */
+ATT.optic.pscope = {
+  name: 'Lunette de poing 2×20', desc: 'Lunette à grand dégagement oculaire faite pour une arme de poing : elle se vise bras tendus. Grossissement 2×, réticule duplex.',
+  zoom: 2, ret: 'duplex', aim: [0, 0.03, 0], size: 1, scope: true, stats: { ads: 1.3, sway: 1.5 },
+  build(g) { const h = new THREE.Group(); h.position.z = 0.025; g.add(h); buildScope(h, 0.0127, 0.0135, 0.016, 0.13, 0.03); }, // 20,6 cm hors tout comme une lunette de poing 2×20, l'oculaire en arrière du rail
+};
+/* baïonnette de SKS : charnière sous le canon derrière le guidon ; repliée, la lame se loge dans la rainure du fût */
+ATT.bayo = {
+  fold: { name: 'Baïonnette repliée', desc: 'Lame d’origine repliée sous le canon, la pointe dans la rainure du fût.', stats: {}, build(g) { NewArms.bayonet(g, false, false); } },
+  open: { name: 'Baïonnette dépliée', desc: 'Lame d’origine dépliée devant la bouche : l’arme est plus longue et plus lourde à l’avant.', stats: { sway: 1.12, ads: 1.08 }, build(g) { NewArms.bayonet(g, true, false); } },
+  spike: { name: 'Baïonnette à pointe', desc: 'Pointe à section en croix des SKS chinois Type 56 tardifs, dépliée devant la bouche.', stats: { sway: 1.1, ads: 1.07 }, build(g) { NewArms.bayonet(g, true, true); } },
+};
+ATT.ustock = {
+  none: { name: 'Crosse dépliée', desc: 'Crosse métallique dépliée : l’arme s’épaule, 64 cm de long.', stats: {} },
+  fold: { name: 'Crosse repliée', desc: 'Les deux bras pivotent vers le bas et se rangent sous l’arrière du boîtier : 47 cm de long, plus maniable, moins stable.', stats: { ads: 0.85, recoil: 1.15, sway: 1.15 } },
+};
+
+/* ---------- sons : chaque nouvelle arme emprunte la planche de l'arme la plus proche (spec.sprite) ---------- */
+(() => {
+  const ra = Assets.registerAll;
+  Assets.registerAll = function () {
+    const S = this.manifest.sprites = this.manifest.sprites || {};
+    for (const w of this.manifest.weapons || []) { const s = w.meta && w.meta.spec && w.meta.spec.sprite; if (s && !S[w.id] && S[s]) S[w.id] = S[s]; }
+    return ra.apply(this, arguments);
+  };
+  // .50 AE : grave et saturation du .357, enregistrement joué un peu plus bas (spec.shotRate)
+  const s0 = SFX.shot;
+  SFX.shot = function (kind, o) {
+    const w = Game.active && Game.weapon, k = w && w.spec && w.spec.shotRate, kd = kind === '.50' ? '.357' : kind;
+    if (!k) return s0.call(this, kd, o);
+    const sm = SFX.sample; SFX.sample = (n, op) => sm(n, Object.assign({}, op || {}, { rate: ((op && op.rate) || 1) * k }));
+    try { return s0.call(this, kd, o); } finally { SFX.sample = sm; }
+  };
+  const ec = RangeWorld.prototype.ejectCasing;
+  RangeWorld.prototype.ejectCasing = function (pos, vel, kind, live) { const c = ec.apply(this, arguments); if (c && kind === '.50') c.m.scale.set(1.44, 1.7, 1.44); return c; }; // étui de 32,6 mm
+})();
+
+/* ---------- pièces : chargeur à la bonne longueur, tambour, crosse repliée, hausse rabattue ---------- */
+const NewArms = {
+  // boîte d'un groupe de pièce dans son propre repère
+  localBox(g) {
+    g.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), b = new THREE.Box3(), v = V3(), m = new THREE.Matrix4();
+    g.traverse((o) => { if (!o.isMesh) return; m.multiplyMatrices(inv, o.matrixWorld); const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) b.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(m)); });
+    return b;
+  },
+  /* allonge ou raccourcit la partie du chargeur qui dépasse : le talon se déplace d'un bloc, le corps s'étire.
+     dLen < 0 : plus court. keep : longueur visible sous la poignée, plate : épaisseur du talon (m) */
+  resizeMag(g, dLen, keep, plate) {
+    if (!dLen) return; g.updateMatrixWorld(true); const meshes = []; g.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), v = V3(), rel = (m) => new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);
+    const box = new THREE.Box3(); meshes.forEach((m) => { const mm = rel(m), p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) box.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(mm)); });
+    const H = box.max.y - box.min.y, top = V3(), bot = V3(); let nt = 0, nb = 0;
+    meshes.forEach((m) => { const mm = rel(m), p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(mm); if (v.y > box.max.y - H * 0.2) { top.add(v); nt++; } else if (v.y < box.min.y + H * 0.2) { bot.add(v); nb++; } } });
+    top.divideScalar(Math.max(1, nt)); bot.divideScalar(Math.max(1, nb));
+    const ax = top.clone().sub(bot).normalize(); if (!(ax.y > 0.5)) ax.set(0, 1, 0);
+    let s0 = Infinity; meshes.forEach((m) => { const mm = rel(m), p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) s0 = Math.min(s0, v.fromBufferAttribute(p, i).applyMatrix4(mm).clone().sub(bot).dot(ax)); });
+    const L = keep, L2 = Math.max(plate * 1.5, L + dLen), k = (L2 - plate) / (L - plate);
+    meshes.forEach((m) => {
+      const mm = rel(m), mi = mm.clone().invert(), geo = m.geometry.clone(), p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(mm); const s = v.clone().sub(bot).dot(ax) - s0; if (s >= L) continue;
+        const s2 = s < plate ? s + (L - L2) : L - (L - s) * k; v.addScaledVector(ax, s2 - s); v.applyMatrix4(mi); p.setXYZ(i, v.x, v.y, v.z);
+      }
+      p.needsUpdate = true; geo.computeBoundingBox(); geo.computeBoundingSphere(); m.geometry = geo;
+    });
+  },
+  // tambour double de 100 coups : deux tambours de part et d'autre d'une tour qui entre dans le puits, sous le puits
+  drum(g, b) {
+    const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2, yTop = b.max.y - 0.004, yc = yTop - 0.135;
+    box(g, 'poly', 0.022, 0.1, 0.062, cx, yTop - 0.05, cz);
+    box(g, 'dark', 0.024, 0.006, 0.064, cx, yTop - 0.094, cz);
+    [-1, 1].forEach((s) => {
+      const x = cx + s * 0.0385;
+      cyl(g, 'poly', 0.046, 0.05, x, yc, cz, { axis: 'x', seg: 28 });
+      cyl(g, 'dark', 0.047, 0.006, x + s * 0.022, yc, cz, { axis: 'x', seg: 28 });
+      cyl(g, 'glass', 0.039, 0.002, x + s * 0.0256, yc, cz, { axis: 'x', seg: 24 });
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; cyl(g, 'brass', 0.0048, 0.044, x, yc + Math.cos(a) * 0.03, cz + Math.sin(a) * 0.03, { axis: 'x' }); }
+      cyl(g, 'dark', 0.007, 0.054, x, yc, cz, { axis: 'x' });
+    });
+    box(g, 'poly', 0.1, 0.03, 0.05, cx, yc - 0.03, cz);
+  },
+  /* lame de hausse ou de guidon rabattable : les sommets au-dessus de y (à moins de dz de z) pivotent de a autour
+     de l'axe X qui passe par (y, z). a < 0 : la lame se couche vers la bouche. Géométries clonées : le modèle partagé reste intact */
+  foldLeaf(g, y, z, dz, a) {
+    g.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), v = V3(), c = Math.cos(a), s = Math.sin(a);
+    g.traverse((m) => {
+      if (!m.isMesh) return; const mm = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld), mi = mm.clone().invert(), geo = m.geometry.clone(), p = geo.attributes.position, nr = geo.attributes.normal;
+      const N = new THREE.Matrix3().getNormalMatrix(mm), Ni = new THREE.Matrix3().getNormalMatrix(mi), n = V3();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(mm); if (v.y <= y || Math.abs(v.z - z) > dz) continue;
+        const ry = v.y - y, rz = v.z - z; v.y = y + ry * c - rz * s; v.z = z + ry * s + rz * c; v.applyMatrix4(mi); p.setXYZ(i, v.x, v.y, v.z);
+        if (nr) { n.fromBufferAttribute(nr, i).applyMatrix3(N); const ny = n.y * c - n.z * s, nz = n.y * s + n.z * c; n.y = ny; n.z = nz; n.applyMatrix3(Ni).normalize(); nr.setXYZ(i, n.x, n.y, n.z); }
+      }
+      p.needsUpdate = true; if (nr) nr.needsUpdate = true; geo.computeBoundingBox(); geo.computeBoundingSphere(); m.geometry = geo;
+    });
+  },
+  // rotation d'une pièce autour d'un axe X passant par (y, z), appliquée aux supports du modèle
+  turnX(g, a, y, z) {
+    const M = new THREE.Matrix4().makeTranslation(0, y, z).multiply(new THREE.Matrix4().makeRotationX(a)).multiply(new THREE.Matrix4().makeTranslation(0, -y, -z));
+    g.children.forEach((h) => { if (h.matrixAutoUpdate === false) h.matrix.premultiply(M); else h.applyMatrix4(M); });
+  },
+  // baïonnette : bloc de charnière à l'origine du groupe, lame vers l'avant (dépliée) ou vers l'arrière (repliée)
+  bayonet(g, open, spike) {
+    box(g, 'steel', 0.012, 0.016, 0.024, 0, 0.004, 0); cyl(g, 'steelP', 0.0035, 0.016, 0, 0.004, 0, { axis: 'x' });
+    const k = open ? -1 : 1;
+    if (spike) { cyl(g, 'steel', 0.006, 0.02, 0, 0, k * 0.022, { rf: 0.006 }); const sp = cyl(g, 'steelP', 0.0042, 0.28, 0, 0, k * 0.17, { rf: 0.0006, seg: 4 }); if (!open) sp.rotation.y = Math.PI; return; }
+    box(g, 'steel', 0.012, 0.014, 0.03, 0, 0, k * 0.027);
+    box(g, 'steelP', 0.002, 0.024, 0.008, 0, -0.001, k * 0.04); // garde
+    prof(g, 'steelP', [[0, 0.007], [k * 0.15, 0.007], [k * 0.19, -0.002], [k * 0.15, -0.009], [0, -0.009]], 0.004, 0, { z: k * 0.044 });
+  },
+  wrapBuild(sp, id, fn) {
+    const p = sp.parts.find((q) => q.id === id); if (!p || p._v21) return; const b0 = p.build; p._v21 = true;
+    p.build = function (g, ctx) { return fn.call(this, b0, g, ctx || {}); };
+  },
+  fit(sp, id) {
+    const C = NEWW[id], ent = Assets.entries[id], ms = ent && ent.meta && ent.meta.spec;
+    Object.defineProperty(sp, '_v21', { value: true });
+    if (ms && ms.stripSteps) sp.stripSteps = ms.stripSteps.slice(); // buildSpec reprend sinon les étapes de l'arme de base
+    Object.assign(sp.mags, JSON.parse(JSON.stringify(C.mags || {})));
+    const keepM = C.slots.mag || Object.keys(sp.mags); Object.keys(sp.mags).forEach((k) => { if (!keepM.includes(k)) delete sp.mags[k]; });
+    // emplacements : seulement ceux de la liste, avec leurs vraies options
+    Object.keys(sp.slots).forEach((s) => { if (!C.slots[s]) delete sp.slots[s]; });
+    Object.entries(C.slots).forEach(([s, opts]) => {
+      if (!sp.slots[s]) sp.slots[s] = Object.assign({ base: s === 'ustock' ? 'stock' : 'frame', pos: [0, 0, 0], cat: s, def: opts[0] }, JSON.parse(JSON.stringify((C.slotDefs || {})[s] || {})));
+      const sd = sp.slots[s], cat = s === 'mag' ? sp.mags : ATT[sd.cat || s];
+      sd.opts = opts.filter((o) => cat && cat[o]);
+      if (C.defs && C.defs[s]) sd.def = C.defs[s];
+      if (sd.def !== undefined && !sd.opts.includes(sd.def)) sd.def = sd.opts[0];
+    });
+    // chargeur : longueur selon la capacité ; tambour à la place du chargeur droit
+    if (C.magFit && sp.magPart) this.wrapBuild(sp, sp.magPart, function (b0, g, ctx) {
+      const mg = ctx.mag || {}, F = C.magFit;
+      if (ctx.magId === 'drum') { const tmp = new THREE.Group(); b0.call(this, tmp, Object.assign({}, ctx, { mag: null })); NewArms.drum(g, NewArms.localBox(tmp)); return; } // les géométries du modèle restent partagées : rien à libérer
+      b0.call(this, g, Object.assign({}, ctx, { mag: null }));
+      if (mg.cap && mg.cap !== F.cap) NewArms.resizeMag(g, (mg.cap - F.cap) * F.perRound, F.keep, F.plate);
+    });
+    // HK416 : hausse et guidon rabattus dès qu'une optique est montée (seule la lame pivote, l'embase reste sur le rail)
+    if (C.fold) Object.entries(C.fold).forEach(([pid, F]) => this.wrapBuild(sp, pid, function (b0, g, ctx) {
+      b0.call(this, g, ctx); if (!ctx.L || !ctx.L.optic || ctx.L.optic === 'none') return;
+      NewArms.foldLeaf(g, F.y, F.z, F.dz, F.a);
+    }));
+    // Uzi : crosse repliée sous l'arrière du boîtier
+    if (id === 'uzi') this.wrapBuild(sp, 'stock', function (b0, g, ctx) {
+      b0.call(this, g, ctx); if (!ctx.L || ctx.L.ustock !== 'fold') return;
+      NewArms.foldStock(g);
+    });
+  },
+  /* crosse de l'Uzi : les bras pivotent vers le bas autour de la charnière arrière du boîtier, la plaque de couche
+     se range derrière la poignée (deux sections qui pivotent) */
+  foldStock(g) {
+    const [A, B] = g.children; if (!A) return;
+    const H1 = [-0.012, 0.152], a1 = Math.PI; // charnière au bas de l'arrière du boîtier
+    const M1 = new THREE.Matrix4().makeTranslation(0, H1[0], H1[1]).multiply(new THREE.Matrix4().makeRotationX(a1)).multiply(new THREE.Matrix4().makeTranslation(0, -H1[0], -H1[1]));
+    const H2 = [0.004, 0.247], M2 = new THREE.Matrix4().makeTranslation(0, H2[0], H2[1]).multiply(new THREE.Matrix4().makeRotationX(-Math.PI)).multiply(new THREE.Matrix4().makeTranslation(0, -H2[0], -H2[1]));
+    [A, B].forEach((h, i) => { if (!h) return; const M = i === 0 ? M1 : M1.clone().multiply(M2); if (h.matrixAutoUpdate === false) h.matrix.premultiply(M); else h.applyMatrix4(M); });
+  },
+};
+(() => {
+  const e0 = Assets.ensureWeapon.bind(Assets);
+  Assets.ensureWeapon = async function (id) {
+    const sp = await e0(id);
+    if (sp && NEWW[id] && !sp.pending && !sp._v21 && sp.parts) { try { NewArms.fit(sp, id); } catch (e) { console.warn('armes V21', id, e); } }
+    return sp;
+  };
+})();
+
+/* ---------- atelier : pièces refaites quand l'option change, libellés et fiche ---------- */
+(() => {
+  const co = Shop.chooseOpt;
+  Shop.chooseOpt = function (slot) {
+    const r = co.apply(this, arguments); const G = this.gun, sp = this.spec;
+    if (G && sp && NEWW[sp.id]) {
+      const re = (id) => { const p = G.parts[id]; if (!p) return; G.rebuildPart(id); this.tagShadows(p); };
+      if (slot === 'optic' && NEWW[sp.id].fold) Object.keys(NEWW[sp.id].fold).forEach(re);
+      if (slot === 'ustock') re('stock');
+      if (slot === 'optic' || slot === 'ustock') { this.refreshAllMats && this.refreshAllMats(); }
+    }
+    return r;
+  };
+  const rs = Shop.renderSide;
+  Shop.renderSide = function () {
+    const r = rs.apply(this, arguments);
+    try { NewArms.patchShop(this); } catch (e) { console.warn('atelier V21', e); }
+    return r;
+  };
+  NewArms.patchShop = function (S) {
+    const sp = S.spec, G = S.gun; if (!sp || !NEWW[sp.id]) return;
+    const side = document.querySelector('#sSide'); if (!side) return;
+    side.querySelectorAll('.grp').forEach((el) => {
+      const nx = el.nextElementSibling, slot = nx && nx.dataset && nx.dataset.slot;
+      if (slot === 'ustock') el.textContent = 'Crosse';
+      else if (slot === 'bayo') el.textContent = 'Baïonnette';
+      else if (slot === 'mag' && sp.clip) el.textContent = 'Magasin';
+      else if (slot === 'mag' && sp.breakOpen) el.textContent = 'Cartouches';
+      else if (slot === 'mag' && sp.mags && Object.values(sp.mags).some((m) => m.kit)) el.textContent = 'Chargeur et calibre';
+    });
+    const kit = G && sp.mags[G.L.mag] && sp.mags[G.L.mag].kit;
+    const t = document.querySelector('.sTitle span'); if (t) t.textContent = kit ? kit.cal : sp.cal;
+    const kv = side.querySelector('.kv'); if (!kv) return;
+    const spans = [...kv.querySelectorAll('span')], val = (l) => { const s = spans.find((x) => x.textContent === l); return s && s.nextElementSibling; };
+    const cal = val('Calibre'), mv = val('Vitesse initiale'), cad = val('Cadence'), mass = val('Masse à vide');
+    if (kit && cal) cal.textContent = kit.cal;
+    if (mv) { const nt = kit ? kit.mvNote : sp.mvNote; mv.textContent = (kit ? kit.mv : sp.mv) + ' m/s' + (nt ? ' (' + nt + ')' : ''); }
+    if (cad && sp.cadence) cad.textContent = sp.cadence;
+    if (mass && sp.weightNote) mass.textContent += ' (' + sp.weightNote + ')';
+  };
+})();
+
+/* ---------- au stand : kit de calibre, sélecteur de tir, fusil qui se casse ---------- */
+SEL.uzi = { hand: 'Rt', side: -1, piv: [0, 0.4, 0], ang: { semi: 0, auto: 0.45 }, snd: [0.5, 1500, 0.035] };      // levier A-R-S au-dessus de la poignée, côté gauche
+SEL.hk416 = { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 0.785 }, snd: [0.55, 1900, 0.03] };     // sélecteur à 45° du A7
+(() => {
+  const pivXZ = (g, x, z) => { const inner = new THREE.Group(); inner.position.set(x, 0, z); g.children.slice().forEach((c) => { g.remove(c); if (c.matrixAutoUpdate === false) c.matrix.premultiply(new THREE.Matrix4().makeTranslation(-x, 0, -z)); else { c.position.x -= x; c.position.z -= z; } inner.add(c); }); g.add(inner); return inner; };
+  const sw = Game.setWeapon;
+  Game.setWeapon = function () {
+    const r = sw.apply(this, arguments); const w = this.weapon;
+    if (w && NEWW[w.spec.id]) {
+      const mg = w.spec.mags[w.L.mag]; if (mg && mg.kit) { w.spec = Object.assign({}, w.spec, mg.kit); this.toast(w.spec.name + ' · ' + mg.kit.cal); }
+      const B = w.spec.breakOpen;
+      if (B && !w._brk) {
+        const [hy, hz] = B.hinge;
+        w._brk = { inner: B.parts.map((id) => w.parts[id] && pivotize(w.parts[id].g, hy, hz)).filter(Boolean), lever: B.lever && w.parts[B.lever] ? pivXZ(w.parts[B.lever].g, B.leverPivot[0], B.leverPivot[1]) : null };
+      }
+    }
+    return r;
+  };
+  // canons qui basculent, clé qui pivote
+  const curve = (u) => (u < 0.1 ? 0 : u < 0.2 ? Ease.io((u - 0.1) / 0.1) : u < 0.82 ? 1 : u < 0.88 ? 1 - Ease.in((u - 0.82) / 0.06) : 0);
+  const ap = Weapon.prototype.applyPose;
+  Weapon.prototype.applyPose = function (dt, G) {
+    ap.call(this, dt, G);
+    const B = this.spec.breakOpen; if (!B || !this._brk) return;
+    const a = this.act, u = a && a.type === 'reload' && a.kind === 'break' ? a.t / a.dur : -1, open = u < 0 ? 0 : curve(u);
+    this._brk.inner.forEach((g) => (g.rotation.x = B.ang * open));
+    if (this._brk.lever) this._brk.lever.rotation.y = 0.5 * (u < 0 ? 0 : u < 0.04 ? 0 : u < 0.1 ? Ease.io((u - 0.04) / 0.06) : u < 0.86 ? 1 : u < 0.9 ? 1 - (u - 0.86) / 0.04 : 0);
+  };
+  const ml = Weapon.prototype.muzzleLocal;
+  Weapon.prototype.muzzleLocal = function () { const v = ml.call(this), B = this.spec.breakOpen; if (B && B.bores) v.x = this.ammo % 2 === 1 ? B.bores[0] : B.bores[1]; return v; };
+  // recharger : on casse l'arme, les étuis tirés sortent, deux cartouches, on referme
+  const sr = Weapon.prototype.startReload;
+  Weapon.prototype.startReload = function (G) {
+    const B = this.spec.breakOpen; if (!B) return sr.apply(this, arguments);
+    if (this.act) return;
+    if (this.ammo >= this.cap) { G.toast('Les deux canons sont chargés'); return; }
+    if (SFX.fol) setTimeout(() => SFX.fol('pouch', 0.42), 1300);
+    const spent = this.cap - this.ammo;
+    this.act = { type: 'reload', kind: 'break', t: 0, dur: 3.1, ev: [
+      { u: 0.05, f: () => SFX.click(0.55, 1500, 0.04) },
+      { u: 0.16, f: () => { SFX.clack(0.8); SFX.scrape(0.12, 0.3); } },
+      { u: 0.27, f: () => { NewArms.ejectShells(G, this, spent); } },
+      { u: 0.5, f: () => { this.carry = true; this.carryKind = 'shell'; } },
+      { u: 0.66, f: () => SFX.shellIn() },
+      { u: 0.74, f: () => { SFX.shellIn(); this.carry = false; this.ammo = this.cap; HUD.ammo(this); } },
+      { u: 0.86, f: () => SFX.clack(1) },
+    ] };
+    this.act.ev.forEach((e) => (e.done = false));
+    G.onReloadStart && G.onReloadStart(this);
+  };
+  NewArms.ejectShells = function (G, w, n) {
+    if (!G.world || !n) return; G.vmGun.updateMatrixWorld(true); G.cam.updateMatrixWorld(true);
+    const B = w.spec.breakOpen, q = G.vmGun.getWorldQuaternion(new THREE.Quaternion()).premultiply(G.cam.quaternion);
+    for (let i = 0; i < n; i++) {
+      const x = B.bores[i % 2], p = G.vmGun.localToWorld(V3(x, 0.03, 0.02)).applyMatrix4(G.cam.matrixWorld);
+      G.world.ejectCasing(p, V3(x * 25 + rnd(-0.2, 0.2), rnd(1.0, 1.5), rnd(1.0, 1.6)).applyQuaternion(q), '12ga');
+    }
+  };
+  // bouton d'action : casser l'arme (recharger)
+  const ab = Game.actionBtn;
+  Game.actionBtn = function () { const w = this.weapon; if (w && w.spec.breakOpen) { this.reload(); return; } return ab.apply(this, arguments); };
+  const bc = Game.buildCarry;
+  Game.buildCarry = function (w) {
+    const r = bc.apply(this, arguments);
+    if (w && w.spec.breakOpen) { this.carryObj.clear(); const mat = new THREE.MeshStandardMaterial({ color: C(0xc43322), roughness: 0.6 }); [-1, 1].forEach((s) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.0103, 0.0103, 0.07, 10), mat); m.rotation.x = Math.PI / 2; m.position.x = s * 0.0112; this.carryObj.add(m); }); }
+    return r;
+  };
+  // HUD est défini plus loin (ui.js) : on l'enveloppe une fois tout le script lu
+  Promise.resolve().then(() => {
+    const hw = HUD.weapon, ha = HUD.ammo;
+    HUD.weapon = function (w) { const r = hw.apply(this, arguments); if (w && w.spec.breakOpen) { const t = document.querySelector('[data-b="act"] .tx'); if (t) t.textContent = 'OUVRIR'; } return r; };
+    HUD.ammo = function (w) { const r = ha.apply(this, arguments); if (w && w.spec && w.spec.breakOpen) { const f = document.querySelector('#fmode'); if (f) f.textContent = 'DEUX CANONS' + (w.act && w.act.kind === 'break' ? ' · OUVERT' : ''); } return r; };
+  });
+})();
+
+/* ---------- SKS : magasin fixe rempli par le dessus avec une lame-chargeur de 10 ----------
+   culasse tirée (ou déjà ouverte après la dernière cartouche), lame posée dans le guide du porte-culasse,
+   pouce qui enfonce les cartouches, lame retirée, culasse relâchée qui chambre une cartouche */
+(() => {
+  const sr = Weapon.prototype.startReload;
+  Weapon.prototype.startReload = function (G) {
+    if (!this.spec.clip) return sr.apply(this, arguments);
+    if (this.act) return;
+    if (this.ammo >= this.cap) { G.toast('Le magasin est plein'); return; }
+    if (SFX.fol) setTimeout(() => SFX.fol('pouch', 0.42), 1400);
+    const open = this.slideLock;
+    this.act = { type: 'reload', kind: 'clip', t: 0, dur: 3.2, open, ev: [
+      // culasse tirée : la cartouche chambrée est éjectée (elle n'irait pas dans le magasin)
+      { u: 0.07, f: () => { if (open) return; SFX.boltBack(); if (this.chamber) { this.chamber = false; G.ejectLiveRound && G.ejectLiveRound(this); HUD.ammo(this); } } },
+      { u: 0.6, f: () => { this.carry = true; this.carryKind = 'clip'; SFX.click(0.35, 1500, 0.03); } },
+      { u: 0.7, f: () => { SFX.scrape(0.1, 0.3); SFX.shellIn(); } },
+      { u: 0.76, f: () => { SFX.shellIn(); this.ammo = this.cap; HUD.ammo(this); } },
+      { u: 0.83, f: () => { this.carry = false; SFX.click(0.3, 900, 0.03); } },
+      { u: 0.89, f: () => { SFX.boltFwd(); this.slideLock = false; this.cycT = 1; if (!this.chamber && this.ammo > 0) { this.ammo--; this.chamber = true; } HUD.ammo(this); } },
+    ] };
+    this.act.ev.forEach((e) => (e.done = false));
+    G.onReloadStart && G.onReloadStart(this);
+  };
+  // porte-culasse tenu en arrière pendant le remplissage
+  const ap = Weapon.prototype.applyPose;
+  Weapon.prototype.applyPose = function (dt, G) {
+    ap.call(this, dt, G);
+    const a = this.act; if (!this.spec.clip || !a || a.kind !== 'clip' || !this.moverG) return;
+    const u = a.t / a.dur, m = u < 0.07 ? (a.open ? 1 : Ease.io(u / 0.07)) : u < 0.89 ? 1 : u < 0.93 ? 1 - Ease.in((u - 0.89) / 0.04) : 0;
+    this.moverG.position.copy(this.travel).multiplyScalar(m); this.followG.forEach((g) => g.position.copy(this.travel).multiplyScalar(m));
+  };
+  // la lame-chargeur : posée dans le guide au-dessus du magasin, elle descend quand le pouce pousse les cartouches
+  const bc = Game.buildCarry;
+  Game.buildCarry = function (w) {
+    const r = bc.apply(this, arguments);
+    if (w && w.spec.clip) {
+      this.carryObj.clear(); const g = new THREE.Group(); this.carryObj.add(g);
+      // lame verticale qui tient les culots, cartouches couchées balle vers l'avant, en quinconce
+      box(g, 'steel', 0.013, 0.064, 0.0025, 0, 0, 0.0013);
+      const R = new THREE.Group(); g.add(R);
+      for (let i = 0; i < 10; i++) { const y = -0.027 + i * 0.006, x = (i % 2 ? 1 : -1) * 0.0025; cyl(R, 'brass', 0.0056, 0.039, x, y, -0.0195, { rf: 0.0045 }); cyl(R, 'copper', 0.0039, 0.014, x, y, -0.046, { rf: 0.0012 }); }
+    }
+    return r;
+  };
+  const uv = Game.updateViewmodel;
+  Game.updateViewmodel = function (dt, w) {
+    const r = uv.apply(this, arguments);
+    if (w && w.spec.clip && w.carry && w.act && w.act.kind === 'clip' && this.carryObj) {
+      const u = w.act.t / w.act.dur, C = w.spec.clipAt || [0, 0.06, 0.08], down = u < 0.66 ? 0 : Math.min(1, (u - 0.66) / 0.1);
+      this.vmGun.updateMatrixWorld(true);
+      this.carryObj.position.copy(this.vmGun.localToWorld(V3(C[0], C[1], C[2])));
+      this.vmGun.getWorldQuaternion(this.carryObj.quaternion);
+      const R = this.carryObj.children[0] && this.carryObj.children[0].children[1]; // les cartouches glissent hors de la lame, dans le magasin
+      if (R) { R.position.y = -0.055 * down; R.visible = down < 1; }
+    }
+    return r;
+  };
+})();
+
+/* ---------- Uzi : culasse ouverte (spec.openBolt) ----------
+   Aucune cartouche n'attend dans la chambre : prête à tirer, la culasse est retenue en arrière et toutes les cartouches
+   sont dans le chargeur. Dans le code, chamber = culasse armée ; la cartouche correspondante est comptée dans le chargeur.
+   Total = capacité du chargeur, jamais « +1 ». */
+(() => {
+  const ob = (w) => w && w.spec && w.spec.openBolt;
+  const fix = (w) => { if (ob(w) && w.chamber && w.ammo >= w.cap) w.ammo = w.cap - 1; };
+  const sw = Game.setWeapon;
+  Game.setWeapon = function () { const r = sw.apply(this, arguments); fix(this.weapon); return r; };
+  const sr = Weapon.prototype.startReload;
+  Weapon.prototype.startReload = function (G) {
+    if (!ob(this)) return sr.apply(this, arguments);
+    if (this.act) return;
+    if (this.total >= this.cap) { G.toast('Le chargeur est plein'); return; }
+    sr.apply(this, arguments);
+    const a = this.act; if (!a || a.type !== 'reload') return;
+    // chargeur neuf avec la culasse déjà armée : la cartouche « armée » est l'une des siennes
+    a.ev.forEach((e) => { const f = e.f; e.f = () => { f(); fix(this); }; });
+  };
+  const ab = Game.actionBtn;
+  Game.actionBtn = function () {
+    const w = this.weapon; if (!ob(w)) return ab.apply(this, arguments);
+    if (w.act) return;
+    if (w.chamber) { this.toast('Culasse déjà armée, retenue en arrière'); return; }
+    if (w.ammo > 0) { w.ammo--; w.chamber = true; SFX.boltBack(); HUD.ammo(w); }
+  };
+  Promise.resolve().then(() => {
+    const ha = HUD.ammo;
+    HUD.ammo = function (w) {
+      fix(w); const r = ha.apply(this, arguments); if (!ob(w)) return r;
+      const el = document.querySelector('#ammo'), n = w.total;
+      if (el) el.innerHTML = `<b class="${n === 0 ? 'z' : n <= Math.ceil(w.cap * 0.25) ? 'low' : ''}">${n}</b><small>/ ${w.cap}</small>`;
+      return r;
+    };
+  });
+})();
+
+/* ============================================================
    V22 : son des armes façon jeux vidéo réalistes (couches, distances, réflexions du décor, queues selon le lieu,
    mixage). Enveloppes autour du moteur SFX existant. Inclus seulement avec BUILD_WITH=son tant qu'il n'est pas validé.
    ============================================================
@@ -14010,19 +14445,19 @@ const Forces = (() => {
         st.textContent = '#fcLv{position:absolute;left:50%;top:64px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:rgba(10,12,15,.72);border:1px solid var(--line);border-radius:10px;padding:4px 7px;font-size:11px;pointer-events:auto;z-index:12;white-space:nowrap}' +
           '#fcLv span{color:var(--mut);text-transform:uppercase;letter-spacing:.06em;font-weight:700}#fcLv button{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}' +
           '#fcLv button.on{background:var(--acc);color:#111;border-color:var(--acc)}#fcLv[hidden],#fcRep[hidden]{display:none}' +
-          '#fcRep{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,80vw);max-height:94%;overflow:auto;background:rgba(12,14,16,.93);border:1px solid var(--line);border-radius:14px;padding:8px 14px 10px;pointer-events:auto;z-index:31;font-family:var(--font)}' +
+          '#fcRep{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,80vw);max-height:min(94%,92dvh);overflow:auto;overscroll-behavior:contain;background:rgba(12,14,16,.93);border:1px solid var(--line);border-radius:14px;padding:8px 14px 10px;pointer-events:auto;z-index:31;font-family:var(--font)}' +
           '#fcRep h3{margin:0 0 5px;font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--brass)}#fcRep .g{display:grid;grid-template-columns:1fr auto 1fr auto;gap:1px 12px;font-size:12px;line-height:1.35}#fcRep .g small{color:var(--mut);font-weight:400}#fcRep .g span{color:var(--mut)}#fcRep .g b{text-align:right;font-variant-numeric:tabular-nums}' +
           '#fcRep .g .bad{color:var(--bad)}#fcRep .g .ok{color:var(--ok)}#fcRep .note{margin:5px 0 1px;font-size:18px;font-weight:800;letter-spacing:.04em;color:var(--acc)}#fcRep .hint{margin:2px 0 4px;font-size:10px;line-height:1.3}#fcRep .bt{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}' +
           '#fcRep .bt button{flex:1;min-width:76px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}#fcRep .bt button.pri{background:var(--acc);color:#111;border-color:var(--acc)}';
         document.head.appendChild(st);
       }
       const h = $('#hud');
-      if (!$('#fcLv')) { const el = document.createElement('div'); el.id = 'fcLv'; el.hidden = true; h.appendChild(el); el.addEventListener('pointerdown', (e) => { e.stopPropagation(); const b = e.target.closest('[data-lv]'); if (b) { e.preventDefault(); Forces.setLevel(b.dataset.lv); } }); }
-      if (!$('#fcRep')) { const el = document.createElement('div'); el.id = 'fcRep'; el.hidden = true; h.appendChild(el); el.addEventListener('pointerdown', (e) => { e.stopPropagation(); const b = e.target.closest('[data-fc]'); if (!b) return; e.preventDefault(); if (b.dataset.fc === 'again') Forces.again(); else Forces.setLevel(b.dataset.fc); }); }
+      if (!$('#fcLv')) { const el = document.createElement('div'); el.id = 'fcLv'; el.hidden = true; h.appendChild(el); el.addEventListener('pointerdown', (e) => { e.stopPropagation(); const b = e.target.closest('[data-lv]'); if (b) { e.preventDefault(); if (b.dataset.lv === 'bilan') Forces.openReport(); else Forces.setLevel(b.dataset.lv); } }); }
+      if (!$('#fcRep')) { const el = document.createElement('div'); el.id = 'fcRep'; el.hidden = true; h.appendChild(el); el.addEventListener('pointerdown', (e) => { e.stopPropagation(); const b = e.target.closest('[data-fc]'); if (!b) return; e.preventDefault(); if (b.dataset.fc === 'again') Forces.again(); else if (b.dataset.fc === 'close') Forces.closeReport(); else Forces.setLevel(b.dataset.fc); }); }
     },
     level(S, on) {
       const el = $('#fcLv'); if (!el) return; el.hidden = !on; if (!on) return;
-      el.innerHTML = '<span>Niveau</span>' + Object.keys(LEVELS).map((k) => `<button data-lv="${k}" class="${S.level === k ? 'on' : ''}">${LEVELS[k].name}</button>`).join('') + `<span>Parcours ${String(S.seed % 10000).padStart(4, '0')} · meilleur ${BEST.get('forces_' + S.level) || '–'}</span>`;
+      el.innerHTML = '<span>Niveau</span>' + Object.keys(LEVELS).map((k) => `<button data-lv="${k}" class="${S.level === k ? 'on' : ''}">${LEVELS[k].name}</button>`).join('') + (S.done && S.report ? '<button data-lv="bilan">Bilan</button>' : '') + `<span>Parcours ${String(S.seed % 10000).padStart(4, '0')} · meilleur ${BEST.get('forces_' + S.level) || '–'}</span>`;
     },
     report(S, r) {
       const el = $('#fcRep'); if (!el) return;
@@ -14035,7 +14470,7 @@ const Forces = (() => {
         row('Tirs à la tête', r.heads) + row('Pénalités', r.pen ? '-' + r.pen : '0', r.pen ? 'bad' : '') +
         row('Score', r.score) + row('Meilleur à ce niveau', r.best + (r.newBest ? ' <small>(record !)</small>' : '')) +
         `</div><div class="note">Note : ${r.note} / 100 · ${r.grade}</div><div class="mini hint">Barème du jeu, indicatif (pas un barème officiel). Pénalités : civil ${PTS.civil}, hostile oublié ${PTS.escaped}, tir perdu ${PTS.wasted}, retard ${PTS.late}/s. Parcours ${String(S.seed % 10000).padStart(4, '0')}.</div>` +
-        `<div class="bt"><button class="pri" data-fc="again">Refaire</button>` + Object.keys(LEVELS).map((k) => `<button data-fc="${k}">${LEVELS[k].name}</button>`).join('') + '</div>';
+        `<div class="bt"><button class="pri" data-fc="again">Refaire</button><button data-fc="close">Fermer</button>` + Object.keys(LEVELS).map((k) => `<button data-fc="${k}">${LEVELS[k].name}</button>`).join('') + '</div>';
       el.hidden = false;
     },
     hide() { const el = $('#fcRep'); if (el) el.hidden = true; },
@@ -14114,6 +14549,8 @@ const Forces = (() => {
     setLevel(lv) { const G = Game, S = G.modeState; if (!LEVELS[lv] || !S || !S.pool) return; S.level = lv; store.set('fc_level', lv); newRun(G); G.toast('Niveau : ' + LEVELS[lv].name); },
     seed(n) { if (Game.modeState && Game.modeState.pool) newRun(Game, n); },
     again() { if (Game.modeState && Game.modeState.pool) newRun(Game); },
+    closeReport() { const S = Game.modeState; UI.hide(); if (S && S.pool) UI.level(S, true); },   // le bilan ne bloque plus l'écran : on revient dans le bâtiment, le bouton « Bilan » le rouvre
+    openReport() { const S = Game.modeState; if (S && S.report) { UI.report(S, S.report); UI.level(S, false); } },
     ROOMS, DOORS, LEVELS, PTS, DMG, roomAt, FURN, fmtT, FcTarget, segBox, distBox, ROOM_IDS, CHECK_IDS, ZF,
   };
 
