@@ -9453,17 +9453,30 @@ ATT.sel = {
   auto: { name: 'Sélecteur automatique (type Glock 18)', desc: 'Levier à l’arrière gauche de la culasse, comme sur le Glock 18 d’usine : tir automatique à environ 1 100 coups par minute. Le chargeur se vide en une seconde et le relèvement est très dur à tenir.', stats: { recoil: 1.12, recoilV: 1.12, spread: 1.1 },
     build(g) { box(g, 'steel', 0.0032, 0.009, 0.0065, -0.0006, 0, 0); box(g, 'steel', 0.0016, 0.0045, 0.012, -0.0019, -0.0042, 0.0035); } },
 };
+/* switch arrière (demande de William, 05/12) : plaque montée à l'arrière de la culasse de n'importe quel Glock, à la place du levier du Glock 18 ;
+   le pistolet ne tire plus qu'en rafale. Pièce à l'origine au milieu de la face arrière de la culasse, dessinée vers l'arrière (+z). */
+ATT.sel.switch = { name: 'Switch arrière (rafale)', desc: 'Plaque fixée à l’arrière de la culasse, en option sur n’importe quel Glock : le pistolet ne tire plus qu’en rafale, à environ 1 100 coups par minute. Le chargeur se vide en une seconde et le relèvement est très dur à tenir.', stats: { recoil: 1.12, recoilV: 1.12, spread: 1.1 },
+  build(g) {
+    box(g, 'dark', 0.0152, 0.0128, 0.0078, 0, 0, 0.0034);                              // plaque (0,5 mm dans la culasse pour le contact)
+    box(g, 'dark', 0.0100, 0.0034, 0.0092, 0, -0.0072, 0.0040);                        // languette basse
+    cyl(g, 'steel', 0.0030, 0.0030, -0.0014, 0.0016, 0.0075, { axis: 'z' });          // encoche ronde
+    cyl(g, 'dark', 0.0019, 0.0034, -0.0014, 0.0016, 0.0078, { axis: 'z' });           // fond de l'encoche
+    cyl(g, 'steel', 0.0015, 0.0044, 0.0050, -0.0010, 0.0070, { axis: 'z' });          // goupille
+  } };
 (() => {
   const e0 = Assets.ensureWeapon.bind(Assets);
   Assets.ensureWeapon = async function (id) {
     const sp = await e0(id);
-    if (sp && (id === 'g17' || id === 'g34') && sp.slots && !sp.slots.sel) { sp.slots.sel = { base: 'slide', pos: [-0.0129, 0.001, id === 'g34' ? 0.068 : 0.071], ex: [-0.05, 0, 0], cat: 'sel', def: 'none', opts: ['none', 'auto'] }; sp.modes = ['semi', 'auto']; sp.selAuto = true; sp.rpmAuto = 1100; }
+    // G17 seulement (05/12) : le Glock 18 à rafale a une carcasse de G17 ; aucun G34 à rafale d'usine (synthese.md, correction 4)
+    // switch arrière sur tous les Glocks du jeu (05/12) : z = face arrière de la culasse mesurée dans le jeu (G17 0,0806 ; G34 0,0781), 3,5 mm sous l'axe
+    const REAR = { g17: 0.0806, g34: 0.0781 };
+    if (sp && REAR[id] != null && sp.slots) { sp.slots.sel = { base: 'slide', pos: [0, -0.0035, REAR[id]], ex: [0, 0.03, 0.06], cat: 'sel', def: 'none', opts: ['none', 'switch'] }; sp.modes = ['semi', 'auto']; sp.selAuto = true; sp.rpmAuto = 1100; }
     return sp;
   };
   const sw0 = Game.setWeapon;
   Game.setWeapon = function () {
     const r = sw0.apply(this, arguments); const w = this.weapon;
-    if (w && w.spec.selAuto) { const auto = w.L.sel === 'auto'; w.modes = auto ? ['semi', 'auto'] : ['semi']; w.modeIdx = auto ? 1 : 0; if (auto) w.spec = Object.assign({}, w.spec, { rpm: w.spec.rpmAuto || 1100 }); HUD.ammo(w); HUD.updateVisibility(); }
+    if (w && w.spec.selAuto) { const auto = w.L.sel === 'switch' || w.L.sel === 'auto'; w.modes = auto ? ['auto'] : ['semi']; w.modeIdx = 0; /* avec le switch : rafale seulement, pas de levier */ if (auto) w.spec = Object.assign({}, w.spec, { rpm: w.spec.rpmAuto || 1100 }); HUD.ammo(w); HUD.updateVisibility(); }
     return r;
   };
 })();
@@ -9597,7 +9610,8 @@ function extendSlots(sp) {
     if (cat === 'Pistolet') {
       const bb = sp.parts.some((p) => p.id === 'barrel') ? 'barrel' : 'frame';
       S.barrelP = S.barrelP || V({ cat: 'barrelP', base: bb, pos: (sp.muzzle || [0, 0, -0.1]).slice(), opts: ['none', 'match', 'thread'] });
-      const std = sp.mags && sp.mags.std; if (std && !sp.mags.plus && S.mag) { sp.mags.plus = { name: `Chargeur + talon (${std.cap + 5} coups)`, cap: std.cap + 5, desc: 'Talon allongé : cinq cartouches de plus, un peu plus lourd.', stats: { ads: 1.01 } }; S.mag.opts = (S.mag.opts || ['std']).concat(['plus']); }
+      // 05/12 : plus de talon « +5 » ajouté à tous les pistolets (Glock 22 coups, 1911 12 coups, TEC-9 37 coups) : aucun produit trouvé.
+      // Un talon de Glock donne +1 à +3 ; un 1911 à une rangée ne passe pas à 12 (research_notes/Options réelles des armes/pistolets.md).
     }
     if (S.under && S.under.opts && !S.under.opts.includes('combo')) S.under.opts = S.under.opts.concat(['combo']);
   } else {
@@ -9716,13 +9730,48 @@ const HEAD_C = [0, 0.79, 0.005], HEAD_R = [0.084, 0.108, 0.094];
 const ARM_C = 0.215, ARM_Y = 0.44, ARM_ROT = 0.42, ARM_RAD = 0.052, ARM_HALF = 0.085;
 const gelR = (y) => { if (y < 0 || y > 0.71) return 0; for (let i = 1; i < TORSO_PROF.length; i++) if (y <= TORSO_PROF[i][1]) { const a = TORSO_PROF[i - 1], b = TORSO_PROF[i], t = (y - a[1]) / Math.max(1e-6, b[1] - a[1]); return a[0] + (b[0] - a[0]) * t; } return 0.057; };
 /* dégagement (m) du point local au bord du gel : positif dedans, négatif dehors (réunion du buste, de la tête et des bras) */
-function gelClear(x, y, z) {
+function bustClear(x, y, z) { // buste de secours (si le corps entier ne se charge pas)
   let best = -1; const r = gelR(y);
   if (r > 0.02) best = (1 - Math.hypot(x / r, z / (TORSO_RZ * r))) * TORSO_RZ * r;
   { const e = Math.hypot((x - HEAD_C[0]) / HEAD_R[0], (y - HEAD_C[1]) / HEAD_R[1], (z - HEAD_C[2]) / HEAD_R[2]); best = Math.max(best, (1 - e) * HEAD_R[0]); }
   for (let s = -1; s <= 1; s += 2) { const qx = x - s * ARM_C, qy = y - ARM_Y, ax = -Math.sin(s * ARM_ROT), ay = Math.cos(s * ARM_ROT), t = qx * ax + qy * ay, rad = Math.sqrt(Math.max(0, qx * qx + qy * qy + z * z - t * t)); best = Math.max(best, Math.min(ARM_RAD - rad, ARM_HALF - Math.abs(t))); }
   return best;
 }
+function gelClear(x, y, z) { return GelSDF.ready ? GelSDF.at(x, y, z) : bustClear(x, y, z); }
+/* ---------- corps entier (v23) : homme de 1,78 m, peau de gel, os et organes en pièces séparées ----------
+   Fichiers assets/web/gelbody/ (tools/gelbody/build_web.mjs) : peau MakeHuman (CC0), squelette d'aplanva, cœur de marxtrax, poumons et reins de neshallads,
+   tube digestif de jrdnether, diaphragme de Devden (tous CC-BY 4.0) ; cerveau, rate, vessie, aorte et veine cave sont des formes simples.
+   Repère du corps : mètres, pieds à y = 0, avant vers +Z (vers le tireur), gauche du mannequin vers +X. Chargés au premier passage dans le mode. */
+const GelSDF = { // distance signée au bord du gel (m, positive dedans), grille de 1,25 cm calculée sur la peau
+  ready: false, o: null, h: 0, n: null, q: null,
+  at(x, y, z) {
+    const h = this.h, o = this.o, n = this.n, fx = (x - o[0]) / h, fy = (y - o[1]) / h, fz = (z - o[2]) / h;
+    if (!(fx >= 0 && fy >= 0 && fz >= 0 && fx < n[0] - 1 && fy < n[1] - 1 && fz < n[2] - 1)) return -0.03;
+    const ix = fx | 0, iy = fy | 0, iz = fz | 0, tx = fx - ix, ty = fy - iy, tz = fz - iz, q = this.q, sy = n[0], sz = n[0] * n[1], i = ix + sy * iy + sz * iz;
+    const c00 = q[i] + (q[i + 1] - q[i]) * tx, c10 = q[i + sy] + (q[i + sy + 1] - q[i + sy]) * tx, c01 = q[i + sz] + (q[i + sz + 1] - q[i + sz]) * tx, c11 = q[i + sy + sz] + (q[i + sy + sz + 1] - q[i + sy + sz]) * tx;
+    return ((c00 + (c10 - c00) * ty) * (1 - tz) + (c01 + (c11 - c01) * ty) * tz) * 0.001;
+  },
+};
+const GelBodyAsset = {
+  p: null, data: null,
+  load() {
+    return this.p || (this.p = (async () => {
+      const base = Assets.base + 'web/gelbody/', get = async (f) => { const r = await fetch(base + f); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + f); return r; };
+      const [rs, ro, rg, rd] = await Promise.all(['peau.json', 'os.json', 'organes.json', 'sdf.json'].map(get));
+      const parse = async (r) => (await Import.parse(await r.arrayBuffer(), base)).scene;
+      const parts = (sc, pre) => { const a = []; sc.updateMatrixWorld(true); sc.traverse((m) => { if (!m.isMesh) return; const g = m.geometry.clone(); g.applyMatrix4(m.matrixWorld); g.deleteAttribute('normal'); g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()); if (pre) g.translate(-c.x, -c.y, -c.z); else c.set(0, 0, 0); g.computeVertexNormals(); g.computeBoundingSphere(); g.computeBoundingBox(); a.push({ name: String(m.name || '').replace(/^(os|org)_/, ''), geo: g, c }); }); return a; };
+      const S = parts(await parse(rs), false), O = parts(await parse(ro), true), G = parts(await parse(rg), true), sdf = await rd.json();
+      const bin = atob(sdf.data), q = new Int8Array(bin.length); for (let i = 0; i < bin.length; i++) q[i] = (bin.charCodeAt(i) << 24) >> 24;
+      Object.assign(GelSDF, { o: sdf.o, h: sdf.h, n: sdf.n, q, ready: true });
+      return (this.data = { skin: S[0].geo, bones: O, organs: G, volume: sdf.volume_m3 });
+    })());
+  },
+};
+/* nom de pièce -> [clé utilisée par la balistique, nom affiché] ; _L = gauche du mannequin, _R = droite */
+const BODY_BONES = { crane: ['skull', 'crâne'], machoire: ['jaw', 'mâchoire'], vertebres_cervicales: ['spine', 'vertèbres cervicales'], vertebres_thoraciques: ['spine', 'vertèbres thoraciques'], vertebres_lombaires: ['spine', 'vertèbres lombaires'], sternum: ['rib', 'sternum'], cotes: ['rib', 'côtes'], clavicule: ['clavicle', 'clavicule'], omoplate: ['scapula', 'omoplate'], humerus: ['humerus', 'humérus'], radius: ['radius', 'radius'], cubitus: ['ulna', 'cubitus'], main: ['hand', 'os de la main'], bassin: ['pelvis', 'bassin'], femur: ['femur', 'fémur'], rotule: ['patella', 'rotule'], tibia: ['tibia', 'tibia'], perone: ['fibula', 'péroné'], pied: ['foot', 'os du pied'] };
+/* organes : [clé, nom affiché, couleur, veines] ; liquide coloré des poches de simulant */
+const BODY_ORGANS = { coeur: ['cœur', 'cœur', 0x7d1714], poumon_g: ['poumon', 'poumon gauche', 0xc06a66], poumon_d: ['poumon', 'poumon droit', 0xc06a66], trachee: ['trachée', 'trachée', 0xd8c2b0], foie: ['foie', 'foie', 0x6a2418], estomac: ['estomac', 'estomac', 0xb0605a], pancreas: ['pancréas', 'pancréas', 0xd9b98a], intestins: ['intestins', 'intestin grêle', 0xb36a5c], colon: ['côlon', 'côlon', 0x9a6a4c], oesophage: ['œsophage', 'œsophage', 0xb0605a], rein_g: ['rein', 'rein gauche', 0x8a3228], rein_d: ['rein', 'rein droit', 0x8a3228], vaisseaux_renaux: ['vaisseaux', 'vaisseaux rénaux', 0x9a1e2a], diaphragme: ['diaphragme', 'diaphragme', 0xa8504a], cerveau: ['cerveau', 'cerveau', 0xd9a09a], rate: ['rate', 'rate', 0x6a2040], vessie: ['vessie', 'vessie', 0xd8c070], aorte: ['aorte', 'aorte', 0xa01818], veine_cave: ['veine cave', 'veine cave', 0x2a3a8a] };
+const GEL_RHO = 1000; // kg/m3 : densité du gel prise égale à celle de l'eau [à confirmer] ; masse = volume de la peau (69 L) x densité
 /* ---------- constantes de simulation ---------- */
 const GEL_SLOW = 30;        // relecture au ralenti : 1 ms réelle de cavité = 30 ms à l'écran (une image à 60 i/s dure 0,55 ms réelle)
 const GS = { SLOTS: 40, NS: 32, NRT: 12, NRP: 8, FR: 96, NRF: 5, NFR: 4, HOLES: 80, NRH: 12, BUB: 600, LINES: 24, EMIT: 40, STAINS: 8, LEAKS: 12 };
@@ -9763,8 +9812,9 @@ const GB = {
 const rng = (a) => (Array.isArray(a) ? rnd(a[0], a[1]) : a);
 /* coût d'un os en gel équivalent (multiple de son épaisseur) et déviation maximale après un os : indicatif */
 const BONE_K = 1.0, BONE_KICK = { 5: 5, 8: 8 };
-const ORGAN_K = { poumon: 0.35, 'cœur': 1.0, estomac: 1.0, intestins: 1.0, foie: 1.3 }; // éclatement par la cavité : le poumon tolère l'étirement, le foie non (WebPath, JMVH)
+const ORGAN_K = { poumon: 0.35, 'cœur': 1.0, estomac: 1.0, intestins: 1.0, 'côlon': 1.0, foie: 1.3, rate: 1.3, rein: 1.3, cerveau: 1.3, vessie: 1.0, 'pancréas': 1.0, diaphragme: 0.6, 'trachée': 0.6, 'œsophage': 0.6, aorte: 1.0, 'veine cave': 1.0, vaisseaux: 1.0 }; // éclatement par la cavité : le poumon tolère l'étirement, le foie non (WebPath, JMVH, Fabeck 2017) ; les organes pleins peu élastiques (rate, rein, cerveau) sont rangés avec le foie et les autres valeurs sont indicatives
 const PART_FR = { skull: 'Crâne', spine: 'Colonne', rib: 'Côte', clavicle: 'Clavicule', jaw: 'Mâchoire', poumon: 'Poumon', 'cœur': 'Cœur', foie: 'Foie', estomac: 'Estomac', intestins: 'Intestins' };
+const HIT_PRIO = ['cerveau', 'skull', 'cœur', 'aorte', 'veine cave', 'spine', 'poumon', 'foie', 'rate', 'rein', 'vaisseaux', 'estomac', 'pancréas', 'intestins', 'côlon', 'vessie', 'trachée', 'œsophage', 'diaphragme', 'pelvis', 'femur', 'humerus', 'tibia', 'rib', 'clavicle', 'scapula', 'jaw', 'radius', 'ulna', 'fibula', 'patella', 'hand', 'foot'];
 const MAN_MASS = 30, MAN_H = 0.71;                // masse du buste : HYPOTHÈSE non sourcée (30 kg, gel_mannequin_science.md section 3) ; I = M h² / 3
 /* balistique d'un coup : tirage de la profondeur, de la bascule, masse et énergie */
 function gelBallistics(b) {
@@ -9799,9 +9849,62 @@ class GelDummy {
     this.w = 0.3; this.t = 0; this.tilt = V3(); this.om = V3(); this.fallen = 0; this.ray = new THREE.Raycaster(); this.shotCount = 0; this.log = [];
     this._v = [V3(), V3(), V3(), V3()]; this._P = { h: new Float32Array(49), F: new Float32Array(49), NP: 48, hmax: 1 };
     this.group = new THREE.Group(); this.group.position.set(o.x || 0, 0, o.z || -6);
-    this.buildStand(); this.buildBody(); this.buildWoundPools();
+    this.full = false; this.bust = false; this.man = { m: MAN_MASS, h: MAN_H }; this.tableTop = 0.025;
+    this.pivot = new THREE.Group(); this.group.add(this.pivot); this.body = new THREE.Group(); this.pivot.add(this.body);
+    this.buildWoundPools();
     world.addTarget(this, true);
+    // corps entier chargé au premier passage dans le mode ; buste de secours si les fichiers manquent
+    const A = GelBodyAsset;
+    if (o.full === false) this.buildBust();
+    else if (A.data) this.buildFull(A.data);
+    else { this.buildPlate(); A.load().then((d) => { if (this.alive && !this.bust) this.buildFull(d); }).catch((e) => { console.warn('corps du mannequin indisponible', e); if (this.alive && !this.full) this.buildBust(); }); }
   }
+  buildPlate() { // plaque d'acier au sol, montant derrière le dos et collier à la hauteur des reins (le montant bascule avec le mannequin)
+    if (this.plateG) return; const steel = new THREE.MeshStandardMaterial({ color: C(0x5e6266), metalness: 0.6, roughness: 0.45 });
+    const g = this.plateG = new THREE.Group(); this.group.add(g);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.025, 0.62), new THREE.MeshStandardMaterial({ color: C(0x8d9399), metalness: 0.3, roughness: 0.55 })); plate.position.set(0, 0.0125, -0.03); plate.receiveShadow = true; g.add(plate);
+    this.tableTop = 0.025; this.pivot.position.y = this.tableTop;
+    const post = this.postG = new THREE.Group(); this.pivot.add(post);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.08, 10), steel); tube.position.set(0, 0.54, -0.21); post.add(tube);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.11), steel); arm.position.set(0, 1.05, -0.16); post.add(arm);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.12), steel); shoe.position.set(0, 0.01, -0.21); post.add(shoe);
+  }
+  buildBust() { // ancien buste sur table (secours)
+    if (this.full || this.bust) return; this.bust = true;
+    if (this.plateG) { this.group.remove(this.plateG); this.pivot.remove(this.postG); this.plateG = this.postG = null; }
+    this.buildStand(); this.buildBody(); this.hitMeshes.forEach((m) => { if (!this.world.colliders.includes(m)) this.world.colliders.push(m); });
+  }
+  buildFull(d) {
+    if (this.full) return; this.full = true; this.buildPlate(); const B = this.body;
+    this.gelMat = new THREE.MeshPhysicalMaterial({ color: C(0xc4dcec), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide });
+    this.gelMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'float fr = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.6); gl_FragColor = vec4(outgoingLight + vec3(0.10, 0.17, 0.22) * fr, diffuseColor.a + 0.42 * fr);'); };
+    this.gelMat.customProgramCacheKey = () => 'gelfresnel1';
+    const skin = this.skin = new THREE.Mesh(d.skin, this.gelMat); skin.renderOrder = 5; skin.userData = { surface: 'gel', owner: this }; B.add(skin);
+    this.hitMeshes.push(skin); if (!this.world.colliders.includes(skin)) this.world.colliders.push(skin); this.world._obsDirty = true; this.shells = [skin]; this.headGel = skin;
+    this.boneMat = new THREE.MeshStandardMaterial({ color: C(0xe2d6bc), roughness: 0.62 });
+    this.skullMat = new THREE.MeshStandardMaterial({ color: C(0xe2d6bc), roughness: 0.6, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+    for (const p of d.bones) {
+      const key = p.name.replace(/_(L|R)$/, ''), side = /_L$/.test(p.name) ? ' (côté gauche)' : /_R$/.test(p.name) ? ' (côté droit)' : '', def = BODY_BONES[key] || ['bone', key];
+      const m = new THREE.Mesh(p.geo, def[0] === 'skull' ? this.skullMat : this.boneMat); m.position.copy(p.c); m.renderOrder = def[0] === 'skull' ? 4 : 1;
+      m.userData = { kind: 'bone', part: def[0], label: def[1] + side, name: p.name, hollow: def[0] === 'skull' }; if (key === 'sternum') m.userData.sternum = true; B.add(m); this.inner.push(m); if (key === 'crane') this.skullMesh = m;
+    }
+    for (const p of d.organs) {
+      const def = BODY_ORGANS[p.name] || [p.name, p.name, 0xb06a60], col = C(def[2]), thin = p.name === 'diaphragme';
+      let mat; if (p.name === 'cerveau') mat = this.brainMat = new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.2, transparent: true, opacity: 0.6, depthWrite: false, clearcoat: 0.6 });
+      else mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.45, emissive: col, emissiveIntensity: 0.12, transparent: thin, opacity: thin ? 0.32 : 1, depthWrite: !thin, side: THREE.DoubleSide });
+      const m = new THREE.Mesh(p.geo, mat); m.position.copy(p.c); m.renderOrder = p.name === 'cerveau' ? 3 : 1;
+      const pa = p.geo.attributes.position, st = Math.max(1, Math.floor(pa.count / 90)), pts = []; for (let i = 0; i < pa.count; i += st) pts.push(pa.getX(i) + p.c.x, pa.getY(i) + p.c.y, pa.getZ(i) + p.c.z);
+      const sz = p.geo.boundingBox.getSize(V3()); m.userData = { kind: 'organ', part: def[0], label: def[1], name: p.name, rad: Math.cbrt(sz.x * sz.y * sz.z) / 2, pts: new Float32Array(pts) };
+      B.add(m); this.inner.push(m); if (p.name === 'cerveau') this.brain = m;
+    }
+    this.organs = this.inner.filter((m) => m.userData.kind === 'organ');
+    this.skullC = this.skullMesh.position.clone(); this.skullR = this.skullMesh.geometry.boundingBox.getSize(V3()).multiplyScalar(0.48);
+    this.skull = [this.skullMesh, this.brain].filter(Boolean);
+    this.man = { m: d.volume * GEL_RHO, h: 1.78 };
+    B.updateMatrixWorld(true);
+  }
+  /* centre (repère du corps) d'une pièce par son nom de fichier (ex. femur_L, foie) : sert aux essais et aux tirs ciblés */
+  partCenter(name) { const m = this.inner.find((x) => x.userData.name === name); return m ? m.position.clone() : null; }
   buildStand() {
     const g = this.group, steel = new THREE.MeshStandardMaterial({ color: C(0x5e6266), metalness: 0.6, roughness: 0.45 });
     const top = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.035, 0.5), new THREE.MeshStandardMaterial({ color: C(0x8d9399), metalness: 0.25, roughness: 0.6 })); top.position.y = 0.78; top.receiveShadow = true; g.add(top); this.tableTop = 0.7975;
@@ -9809,8 +9912,7 @@ class GelDummy {
   }
   buildBody() {
     // pivot au pied du buste : c'est autour de lui que le mannequin oscille sur son tube
-    this.pivot = new THREE.Group(); this.pivot.position.y = this.tableTop; this.group.add(this.pivot);
-    const B = this.body = new THREE.Group(); this.pivot.add(B);
+    this.pivot.position.y = this.tableTop; const B = this.body;
     // gel synthétique : transparent, très légèrement bleuté, bords plus lumineux (effet Fresnel bon marché, sans passe de transmission)
     this.gelMat = new THREE.MeshPhysicalMaterial({ color: C(0xc4dcec), roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
     this.gelMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'float fr = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.6); gl_FragColor = vec4(outgoingLight + vec3(0.10, 0.17, 0.22) * fr, diffuseColor.a + 0.42 * fr);'); };
@@ -9877,9 +9979,10 @@ class GelDummy {
     this.cs = []; this.sn = []; for (let j = 0; j < GS.NRT; j++) { this.cs.push(Math.cos((j / GS.NRT) * TAU)); this.sn.push(Math.sin((j / GS.NRT) * TAU)); }
     this.cs8 = []; this.sn8 = []; for (let j = 0; j < GS.NRP; j++) { this.cs8.push(Math.cos((j / GS.NRP) * TAU)); this.sn8.push(Math.sin((j / GS.NRP) * TAU)); }
   }
-  obstacle() { this.group.updateMatrixWorld(true); const p = this.group.position; return { x0: p.x - 0.31, x1: p.x + 0.31, z0: p.z - 0.25, z1: p.z + 0.25 }; }
+  obstacle() { this.group.updateMatrixWorld(true); const p = this.group.position; return this.bust ? { x0: p.x - 0.31, x1: p.x + 0.31, z0: p.z - 0.25, z1: p.z + 0.25 } : { x0: p.x - 0.4, x1: p.x + 0.4, z0: p.z - 0.34, z1: p.z + 0.28 }; }
   /* ---------- outils de trajet (repère local du buste) ---------- */
-  gelLen(p, d, maxL) { // distance parcourue dans le gel avant d'en sortir (marche de 3 mm puis dichotomie)
+  gelLen(p, d, maxL) { // distance parcourue dans le gel avant d'en sortir : rayon sur la peau (corps entier), sinon marche de 3 mm puis dichotomie
+    if (this.full) { const M = this.body.matrixWorld, o = this._v[0].copy(p).applyMatrix4(M), dd = this._v[1].copy(d).transformDirection(M); this.ray.set(o, dd); this.ray.near = 0.0015; this.ray.far = maxL + 0.002; const h = this.ray.intersectObject(this.skin, false); this.ray.near = 0; if (h.length) return Math.min(maxL, h[0].distance); if (gelClear(p.x + d.x * 0.004, p.y + d.y * 0.004, p.z + d.z * 0.004) < 0) return 0; }
     let s = 0; const st = 0.003; while (s < maxL && gelClear(p.x + d.x * (s + st), p.y + d.y * (s + st), p.z + d.z * (s + st)) > -0.0012) s += st;
     if (s >= maxL) return maxL; let a = s, b = s + st; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (gelClear(p.x + d.x * m, p.y + d.y * m, p.z + d.z * m) > -0.0012) a = m; else b = m; } return a;
   }
@@ -9889,7 +9992,7 @@ class GelDummy {
   }
   firstBone(p, d, len) { // premier os rencontré : { m, t0, t1 } (profondeurs le long du segment)
     const hs = this.rayHits(p, d, len); let best = null; const seen = new Map();
-    for (const h of hs) { const m = h.object, u = m.userData; if (u.kind !== 'bone' || !m.visible) continue; let e = seen.get(m); if (!e) { e = { m, t0: h.distance, t1: h.distance, n: 0 }; seen.set(m, e); } e.t1 = h.distance; e.n++; }
+    for (const h of hs) { const m = h.object, u = m.userData; if (u.kind !== 'bone' || !m.visible) continue; let e = seen.get(m); if (!e) { e = { m, t0: h.distance, t1: h.distance, n: 0 }; seen.set(m, e); } if (e.n === 1) e.t1 = h.distance; e.n++; } // entrée et sortie de la même paroi : les deux premiers croisements (une pièce peut regrouper plusieurs os, comme les côtes)
     seen.forEach((e) => { if (!best || e.t0 < best.t0) best = e; }); return best;
   }
   /* trace la trajectoire dans le gel : segments droits (la direction ne change qu'aux os et à la bascule), profondeur de résistance en cm de gel */
@@ -9928,7 +10031,16 @@ class GelDummy {
     }
   }
   /* ---------- le coup ---------- */
+  /* le rayon du monde peut passer entre deux triangles pile sur une arête (couture du maillage en x = 0) et ne trouver que la face du fond :
+     on retrouve alors la vraie face d'entrée avec un rayon décalé de 0,3 mm */
+  fixEntry(hit, dir) {
+    if (!this.full || !hit.face || hit.object !== this.skin) return; const n = hit.face.normal.clone().transformDirection(this.skin.matrixWorld); if (n.dot(dir) <= 0) return;
+    const t = Math.abs(dir.y) < 0.9 ? V3(0, 1, 0) : V3(1, 0, 0), off = t.cross(dir).normalize().multiplyScalar(0.0003), o = hit.point.clone().addScaledVector(dir, -1.2).add(off);
+    this.ray.set(o, dir); this.ray.far = 1.2; const hs = this.ray.intersectObject(this.skin, false);
+    if (hs.length && hs[0].distance < 1.199) { hit.point.copy(hs[0].point).sub(off); const nn = hs[0].face.normal.clone().transformDirection(this.skin.matrixWorld); if (nn.dot(dir) > 0) nn.negate(); hit.normal = nn; }
+  }
   onHit(hit, b) {
+    this.fixEntry(hit, b.dir.clone().normalize());
     const w = this.world, depth = b.depth || 0, dist = hit.point.distanceTo(w.player.pos), pan = w.pan(hit.point);
     const B = gelBallistics(b), cal = B.cal, P = gelProfile(B, this._P);
     this.body.updateMatrixWorld(true); const M = this.body.matrixWorld, inv = new THREE.Matrix4().copy(M).invert();
@@ -9976,9 +10088,9 @@ class GelDummy {
     for (const bn of tr.bones) { hitParts.bones.push(bn.part); this.breakBone(bn.m, B, bn); }
     const organHit = new Set(); tr.segs.forEach((sg) => { if (sg.len < 0.002) return; for (const h of this.rayHits(sg.a, sg.d, sg.len)) { const m = h.object; if (m.userData.kind === 'organ' && !organHit.has(m)) organHit.add(m); } });
     for (const m of this.organs) {
-      const c = m.position; let dmin = 1e9, sAt = 0;
-      for (const sg of tr.segs) { const rx = c.x - sg.a.x, ry = c.y - sg.a.y, rz = c.z - sg.a.z, t = clamp(rx * sg.d.x + ry * sg.d.y + rz * sg.d.z, 0, sg.len), dd = Math.hypot(rx - sg.d.x * t, ry - sg.d.y * t, rz - sg.d.z * t); if (dd < dmin) { dmin = dd; sAt = sg.s0 + t; } }
-      const Rn = slot.rt[Math.min(N, Math.round((sAt / Ls) * N))] || 0, direct = organHit.has(m), near = dmin - (m.userData.rad || 0.04) < (ORGAN_K[m.userData.part] || 1) * Rn * 0.9;
+      const u = m.userData, pts = u.pts || [m.position.x, m.position.y, m.position.z], r0 = u.pts ? 0 : (u.rad || 0.04); let dmin = 1e9, sAt = 0;
+      for (let k = 0; k < pts.length; k += 3) for (const sg of tr.segs) { const rx = pts[k] - sg.a.x, ry = pts[k + 1] - sg.a.y, rz = pts[k + 2] - sg.a.z, t = clamp(rx * sg.d.x + ry * sg.d.y + rz * sg.d.z, 0, sg.len), dd = Math.hypot(rx - sg.d.x * t, ry - sg.d.y * t, rz - sg.d.z * t); if (dd < dmin) { dmin = dd; sAt = sg.s0 + t; } }
+      const Rn = slot.rt[Math.min(N, Math.round((sAt / Ls) * N))] || 0, direct = organHit.has(m), near = dmin - r0 < (ORGAN_K[u.part] || 1) * Rn * 0.9;
       if ((direct || near) && tr.L > 0.004) { burst.push(m); hitParts.organs.push(m.userData.part + (direct ? '' : '~')); }
     }
     burst.forEach((m) => this.hurt(m));
@@ -9999,8 +10111,8 @@ class GelDummy {
     const skullHit = tr.bones.some((x) => x.part === 'skull');
     if (skullHit) this.headBurst(tr, B, p0, d0, exitP, exitD, dist);
     // 8. mouvement : quantité de mouvement réellement transmise (aucun envol)
-    const dp = B.m * (B.v - vOut) * (B.pellet ? 1 : 1), lever = clamp(p0.y, 0.05, 0.7), dh = V3(b.dir.x, 0, b.dir.z); if (dh.lengthSq() < 1e-6) dh.set(0, 0, -1); dh.normalize();
-    const dw = (dp * lever) / ((MAN_MASS * MAN_H * MAN_H) / 3); this.om.x += dh.z * dw; this.om.z += -dh.x * dw;
+    const dp = B.m * (B.v - vOut) * (B.pellet ? 1 : 1), lever = clamp(p0.y, 0.05, this.man.h), dh = V3(b.dir.x, 0, b.dir.z); if (dh.lengthSq() < 1e-6) dh.set(0, 0, -1); dh.normalize();
+    const dw = (dp * lever) / ((this.man.m * this.man.h * this.man.h) / 3); this.om.x += dh.z * dw; this.om.z += -dh.x * dw;
     const spine = tr.bones.some((x) => x.part === 'spine');
     if (!this.fallen && spine && Edep > 1400) { this.fallen = 0.001; this.fallAxis = V3(dh.z, 0, -dh.x).normalize(); SFX.thud(0.5, 140); }       // liaison colonne-tube rompue : seul cas de chute (règle de jeu indicative)
     // 9. sons
@@ -10011,8 +10123,10 @@ class GelDummy {
     const rec = this.lastShot = { v: 2, id: ++this.shotCount, entry: hit.point.clone(), dir: b.dir.clone().normalize(), pts: null, L: tr.L, pen: B.pen, through: tr.through, exit: exitP ? exitP.clone().applyMatrix4(M) : null, exitDir: exitD ? exitD.clone().transformDirection(M) : null, kind: B.kind, key: B.key, E0: B.E0, Edep, Eout, vOut, m: B.m, speed: B.v, slot: slot.k, Tc, maxRt, neck: B.neck, dfsp: B.dfsp, dev: B.dev, parts: hitParts, frag: fragN, rEnt, rExit, fragBullet: this._fb, fragBone: this._fo, dp, omegaAdd: dw, tcv0: slot.tcv[0], tcv: Array.from(slot.tcv), rp: Array.from(slot.rp), rt: Array.from(slot.rt), ta: Array.from(slot.ta), segs: tr.segs.map((sg) => ({ a: sg.a.clone(), d: sg.d.clone(), len: sg.len })), p0, d0, depth, bones: tr.bones.map((x) => x.part) };
     if (this.log.length > 80) this.log.shift(); this.log.push(rec);
     if (depth === 0) {
-      const pr = ['skull', 'cœur', 'spine', 'poumon', 'foie', 'estomac', 'intestins', 'rib', 'clavicle', 'jaw'], all = tr.bones.map((x) => x.part).concat(burst.map((m) => m.userData.part)), top = pr.find((k) => all.includes(k));
-      const lab = top ? (PART_FR[top] + (burst.some((m) => m.userData.part === top) ? ' percé' : ' touché')) : 'Mannequin touché'; w.session.hit({ score: 1, label: lab.replace('Côte touché', 'Côte brisée').replace('Colonne touché', 'Colonne brisée').replace('Crâne touché', 'Crâne fracturé'), kind: 'dummy', dist, target: this, fresh: true });
+      let lab = 'Mannequin touché';
+      if (this.full) { const cand = burst.map((m) => ({ m, o: 1 })).concat(tr.bones.map((x) => ({ m: x.m, o: 0 }))); let best = null, bi = 1e9; for (const c of cand) { const i = HIT_PRIO.indexOf(c.m.userData.part); const k = i < 0 ? 99 : i; if (k < bi) { bi = k; best = c; } } if (best) lab = (best.o ? 'Organe percé : ' : 'Os touché : ') + best.m.userData.label; }
+      else { const all = tr.bones.map((x) => x.part).concat(burst.map((m) => m.userData.part)), top = HIT_PRIO.find((k) => all.includes(k)); if (top && PART_FR[top]) lab = (PART_FR[top] + (burst.some((m) => m.userData.part === top) ? ' percé' : ' touché')).replace('Côte touché', 'Côte brisée').replace('Colonne touché', 'Colonne brisée').replace('Crâne touché', 'Crâne fracturé'); }
+      w.session.hit({ score: 1, label: lab, kind: 'dummy', dist, target: this, fresh: true });
     }
     return true;
   }
@@ -10106,15 +10220,15 @@ class GelDummy {
     const u = this.headGel; if (!u.visible) return; const M = this.body.matrixWorld;
     // fractures rayonnantes sur le crâne depuis l'entrée (Taylor 2022 : dans les dix sphères), plus longues avec un fusil
     const k = this.lineN; this.lineN = (this.lineN + 1) % GS.LINES; const pa = this.lineGeo.attributes.position.array, base = k * 56 * 3, nR = 7, nS = 4, long = B.rifle || B.kind === 'slug' ? 1 : 0.55;
-    const ent = tr.bones.find((x) => x.part === 'skull' && x.p); if (!ent) return; const cen = V3(HEAD_C[0], 0.8, 0.004), p = ent.p.clone(); let o = base;
+    const ent = tr.bones.find((x) => x.part === 'skull' && x.p); if (!ent) return; const cen = this.skullC ? this.skullC.clone() : V3(HEAD_C[0], 0.8, 0.004), SR = this.skullR || V3(0.0705, 0.082, 0.0845), p = ent.p.clone(); let o = base;
     const dirN = p.clone().sub(cen).normalize(); const ref = Math.abs(dirN.y) < 0.9 ? V3(0, 1, 0) : V3(1, 0, 0), t1 = ref.clone().cross(dirN).normalize(), t2 = dirN.clone().cross(t1);
     for (let r = 0; r < nR; r++) { const az = (r / nR) * TAU + rnd(-0.2, 0.2), dr = t1.clone().multiplyScalar(Math.cos(az)).addScaledVector(t2, Math.sin(az)), len = rnd(0.03, 0.09) * long; let prev = p.clone();
-      for (let sgi = 1; sgi <= nS; sgi++) { const ang = (len * sgi / nS) / 0.085, q = dirN.clone().multiplyScalar(Math.cos(ang)).addScaledVector(dr, Math.sin(ang)); q.set(q.x * 0.0705, q.y * 0.082, q.z * 0.0845).add(cen).add(V3(rnd(-0.002, 0.002), rnd(-0.002, 0.002), rnd(-0.002, 0.002)));
+      for (let sgi = 1; sgi <= nS; sgi++) { const ang = (len * sgi / nS) / 0.085, q = dirN.clone().multiplyScalar(Math.cos(ang)).addScaledVector(dr, Math.sin(ang)); q.set(q.x * SR.x, q.y * SR.y, q.z * SR.z).add(cen).add(V3(rnd(-0.002, 0.002), rnd(-0.002, 0.002), rnd(-0.002, 0.002)));
         pa[o++] = prev.x; pa[o++] = prev.y; pa[o++] = prev.z; pa[o++] = q.x; pa[o++] = q.y; pa[o++] = q.z; prev = q; } }
     this.lineGeo.attributes.position.needsUpdate = true;
     if (B.rifle || B.kind === 'slug') { // éclatement hydraulique : projection large par la sortie
       const sp = exitP || p, dv = exitD || d0; this.addEmit(sp, dv, 0.4, 3.2, 26, rnd(8, 22), 30 * DEG, [0.85, 0.62, 0.6], 0.016);
-      if (B.key === '7.62x39:fmj' && dist < 1.5) { this.brain.visible = false; this.headGel.visible = false; this.addEmit(sp, dv, 0.3, 4, 40, rnd(10, 25), 35 * DEG, [0.85, 0.55, 0.55], 0.02); }  // Krönlein : simulant de cerveau éjecté
+      if (B.key === '7.62x39:fmj' && dist < 1.5) { this.brain.visible = false; if (!this.full) this.headGel.visible = false; this.addEmit(sp, dv, 0.3, 4, 40, rnd(10, 25), 35 * DEG, [0.85, 0.55, 0.55], 0.02); }  // Krönlein : simulant de cerveau éjecté
     }
   }
   addEmit(p, d, t0, t1, rate, sp, cone, col, size) { const e = this.emit.find((x) => !x.on); if (!e) return; e.on = true; e.t = 0; e.t0 = t0; e.t1 = t1; e.next = t0; e.rate = rate; e.p.copy(p); e.d.copy(d); e.sp = sp; e.cone = cone; e.r = col[0]; e.g = col[1]; e.b = col[2]; e.size = size; }
@@ -10132,7 +10246,7 @@ class GelDummy {
     this.bubGeo.attributes.position.array.fill(0); this.bubGeo.attributes.position.needsUpdate = true; this.lineGeo.attributes.position.array.fill(0); this.lineGeo.attributes.position.needsUpdate = true;
     this.slotIdx = 0; this.fragIdx = 0; this.holeIdx = 0; this.bubN = 0; this.bubCount = 0; this.bubGeo.setDrawRange(0, 0); this.lineN = 0; for (let i = 0; i < this.emit.length; i++) this.emit[i].on = false;
     this.inner.forEach((m) => { const u = m.userData; if (u.hurt) { u.hurt = false; if (u.col0) { m.material.color.copy(u.col0); m.material.emissive.copy(u.em0); m.material.emissiveIntensity = u.ei0; m.scale.copy(u.s0); } if (u.mat0) { m.material.dispose(); m.material = u.mat0; u.mat0 = null; } } });
-    this.headGel.visible = true; this.brain.visible = true; this.anim = []; this.leaks = []; this.stains.forEach((s) => { s.visible = false; s.scale.setScalar(0.01); });
+    if (this.headGel) this.headGel.visible = true; if (this.brain) this.brain.visible = true; this.anim = []; this.leaks = []; this.stains.forEach((s) => { s.visible = false; s.scale.setScalar(0.01); });
     this.tilt.set(0, 0, 0); this.om.set(0, 0, 0); this.fallen = 0; this.pivot.position.set(0, this.tableTop, 0); this.pivot.rotation.set(0, 0, 0); this.body.scale.set(1, 1, 1); this.lastShot = null; this.log = []; this.shotCount = 0; this.stainIdx = 0;
   }
   /* mesure de test : rayon courant de l'anneau i du canal `slot`, lu dans le maillage de la cavité (m) */
@@ -10145,7 +10259,7 @@ class GelDummy {
       const k = 34, c = 3.2; this.om.x += (-k * this.tilt.x - c * this.om.x) * dt; this.om.z += (-k * this.tilt.z - c * this.om.z) * dt; this.tilt.x += this.om.x * dt; this.tilt.z += this.om.z * dt; P.rotation.set(this.tilt.x, 0, this.tilt.z);
     } else if (this.fallen < 1) {
       this.fallen = Math.min(1, this.fallen + dt * 1.4); const u = Ease.in(this.fallen), ang = lerp(0.1, 1.5, u), fa = this.fallAxis || V3(-1, 0, 0);
-      P.rotation.set(fa.x * ang, 0, fa.z * ang); P.position.y = lerp(this.tableTop, 0.16, u); P.position.x = -fa.z * 0.35 * u; P.position.z = fa.x * 0.35 * u;
+      P.rotation.set(fa.x * ang, 0, fa.z * ang); P.position.y = lerp(this.tableTop, this.full ? 0.14 : 0.16, u); P.position.x = -fa.z * 0.35 * u; P.position.z = fa.x * 0.35 * u;
       if (this.fallen >= 1) { SFX.thud(0.9, 80); SFX.impact('dirt', 6, 0); for (let i = 0; i < this.stains.length; i++) this.stains[i].position.y = 0.012; }
     }
     // cavités : gonflement, effondrement, rebond puis canal permanent fin ; fissures et bulles au premier effondrement
@@ -10191,12 +10305,12 @@ class GelDummy {
     this.bubGeo.attributes.position.needsUpdate = true;
   }
 }
-GelDummy.v2 = true; GelDummy.cavF = cavF; GelDummy.GB = GB;
+GelDummy.v2 = true; GelDummy.v3 = true; GelDummy.asset = GelBodyAsset; GelDummy.cavF = cavF; GelDummy.GB = GB;
 MODES.dummy = {
   id: 'dummy', name: 'Mannequin balistique', icon: '◍', maps: ['indoor', 'outdoor'],
-  hint: 'Buste de gel transparent avec squelette, organes et crâne remplis de liquide. Chaque balle suit sa vraie trajectoire : canal fin puis bascule pour une balle de fusil, champignon pour une pointe creuse, neuf petits canaux pour la chevrotine. La cavité temporaire gonfle, s’effondre et rebondit, rejouée au ralenti (x30, comme une caméra rapide). Le mannequin oscille sur son support, il ne vole jamais. Va voir de près avec CIBLES, change de munition avec BALLES.',
+  hint: 'Homme entier en gel transparent (1,78 m) : squelette complet en pièces (crâne, vertèbres, côtes, bassin, os des bras et des jambes) et organes séparés (cerveau, cœur, poumons, foie, estomac, intestins, reins, rate, vessie, gros vaisseaux). Chaque balle suit sa vraie trajectoire et touche les os et organes qui se trouvent sur son chemin ; la cavité temporaire gonfle, s’effondre et rebondit, rejouée au ralenti (x30). Le mannequin oscille sur son support, il ne vole jamais. Va voir de près avec CIBLES, change de munition avec BALLES.',
   setup(G, W) {
-    const S = G.modeState;
+    const S = G.modeState; if (!GelBodyAsset.data) { G.toast('Chargement du mannequin…'); GelBodyAsset.load().catch(() => {}); }
     if (W.kind === 'indoor') { W.lanes[2].dist = 25; if (W.lanes[2].cmd) W.lanes[2].cmd('stop'); S.dummies = [new GelDummy(W, { x: 0, z: -5 }), new GelDummy(W, { x: 1.6, z: -9 })]; }
     else S.dummies = [new GelDummy(W, { x: 0, z: -7 }), new GelDummy(W, { x: 2.4, z: -15 })];
   },
@@ -11345,8 +11459,14 @@ const AKF = {
     }
     w.spec = Object.assign({}, sp, { hands: Object.assign({}, H, { l, lreload: lr }) });
   },
+  /* 05/12 : une optique sur le rail latéral gauche et une crosse repliable (sous le boîtier ou sur le côté) ne vont pas ensemble
+     (communauté : Gun Digest, AK Red Dot Mount Buyer's Guide, A. Borisenko, 24/02/2023, lu en entier ;
+     research_notes/Options réelles des armes/famille-ak.md). Optiques du montage latéral : acog, lpvo, scope. */
+  SIDE_OPT: ['acog', 'lpvo', 'scope'], FOLD_STK: ['fold_under', 'fold_side'],
+  sideClash(L, slot, opt) { const o = slot === 'optic' ? opt : L.optic, k = slot === 'stockR' ? opt : L.stockR; return this.SIDE_OPT.includes(o) && this.FOLD_STK.includes(k); },
   sanitize(sp, L) {
     Object.keys(sp.slots).forEach((s) => { if (s === 'mag') return; const sd = sp.slots[s]; if (!sd.opts.includes(L[s])) L[s] = sd.def || sd.opts[0]; });
+    if (this.sideClash(L) && sp.slots.stockR) L.stockR = sp.slots.stockR.def || 'none'; // ancienne sauvegarde : la crosse repliable cède la place
     if (!sp.mags[L.mag]) L.mag = Object.keys(sp.mags)[0];
     return L;
   },
@@ -11890,7 +12010,14 @@ Object.assign(ATT, { akOptic: AKOPT, akMuzzle: AKMZ, akUnder: AKUN, akBipod: AKB
   const ap0 = GunModel.prototype.applyPaint;
   GunModel.prototype.applyPaint = function () { const r = ap0.apply(this, arguments); if (AKF.is(this.spec)) AKF.sync(this); return r; };
   const co0 = Shop.chooseOpt;
-  Shop.chooseOpt = function () { const r = co0.apply(this, arguments); if (this.gun && AKF.is(this.gun.spec)) { AKF.sync(this.gun); this.refreshAllMats(); } return r; };
+  Shop.chooseOpt = function (slot, opt) {
+    const G = this.gun;
+    if (G && AKF.is(G.spec) && (slot === 'optic' || slot === 'stockR') && AKF.sideClash(G.L, slot, opt)) { // rail latéral monté : pas de crosse repliable
+      this.toast(slot === 'optic' ? 'Remets d’abord la crosse fixe : une crosse repliable ne va pas avec une optique sur le rail latéral' : 'Impossible avec l’optique sur le rail latéral : choisis la crosse fixe ou télescopique');
+      this.renderSide(); return;
+    }
+    const r = co0.apply(this, arguments); if (this.gun && AKF.is(this.gun.spec)) { AKF.sync(this.gun); this.refreshAllMats(); } return r;
+  };
   const su0 = Shop.update;
   Shop.update = function () { const r = su0.apply(this, arguments); const G = this.gun; if (G && this.active && AKF.is(G.spec) && G._akKey !== AKF.key(G.L)) { AKF.sync(G); this.refreshAllMats(); } return r; };
   const lf0 = Game.loadoutFor;
@@ -11931,6 +12058,11 @@ Object.assign(ATT, { akOptic: AKOPT, akMuzzle: AKMZ, akUnder: AKUN, akBipod: AKB
    Repère des armes : canon vers -Z, haut +Y, axe du canon à y = 0, mètres. Les cotes ci-dessous ont été
    mesurées sur les modèles (rayons lancés depuis l'accessoire vers l'arme) ; test/t_montages.js les vérifie.
    ============================================================ */
+/* chargeur 24 coups et viseur réflexe des Glock (fabricant : fiche Glock G34 Gen5 MOS, chargeurs 10/17/24, culasse MOS et plaques) */
+const GLOCK24 = { name: 'Chargeur 24 coups', cap: 24, desc: 'Chargeur long proposé par Glock : 24 cartouches, il dépasse sous la poignée.', stats: { ads: 1.02 } };
+const GLOCK_MOS = ['Viseur réflexe compact (culasse MOS)', 'Il faut une culasse MOS (le G34 Gen5 MOS est livré avec des plaques d’adaptation) ou une culasse fraisée : la culasse d’origine n’a pas de logement.'];
+/* M14 : pas de filetage standard, un adaptateur 5/8x24 remplace le cache-flamme pour visser un silencieux (communauté : SniperShide) */
+const M14_SUPP = [['Silencieux sur adaptateur 5/8x24', 'Le M14 n’a pas de filetage standard : un adaptateur 5/8x24 prend la place du cache-flamme, le silencieux se visse dessus.'], ['Silencieux court sur adaptateur 5/8x24', 'Plus court et plus léger, vissé sur l’adaptateur 5/8x24 qui remplace le cache-flamme.']];
 const MT = {
   /* ---------- fiche de corrections par arme réaliste ----------
      slots : champs remplacés dans l'emplacement (pos, base, opts) ; del : emplacements supprimés ;
@@ -11946,26 +12078,47 @@ const MT = {
       thread: true,
       slots: { under: { pos: [0, -0.0265, -0.058] } }, // pince sur le rail, corps de la lampe devant le pontet
       dots: { f: [0, 0.0135, -0.0782], r: [0.0042, 0.0134, 0.0744] },
+      // options réelles (05/12) : chargeur 24 coups d'usine (fabricant : fiche Glock G34 Gen5 MOS, chargeurs 10/17/24) ;
+      // viseur réflexe = culasse MOS ou fraisée (fabricant : même fiche) ; adaptateur 1/2x28 (fabricant : Glock EU). Notes : research_notes/Options réelles des armes/pistolets.md
+      mags: { m24: GLOCK24 }, magOrder: ['std', 'm24', 'ext'],
+      names: { 'optic.rmr': GLOCK_MOS, 'barrelP.thread': ['Canon fileté (1/2x28)', 'Dépasse d’environ 12 mm, filetage 1/2x28 en bout pour visser un silencieux ou un compensateur. Le canon d’origine n’est pas fileté.'] },
     },
     g34: {
       thread: true,
-      slots: { under: { pos: [0, -0.0262, -0.066] }, optic: { pos: [0, 0.0102, 0.0345] }, sel: { pos: [-0.0147, 0.001, 0.068] } },
+      slots: { under: { pos: [0, -0.0262, -0.066] }, optic: { pos: [0, 0.0102, 0.0345] } }, // plus de sélecteur type G18 : il n'existe pas d'usine sur le G34 (realism.js)
       drop: { isight: ['fiber'] }, // le G34 TTI a déjà un guidon à fibre
       dots: { f: [0, 0.0150, -0.0996], r: [0.0042, 0.0140, 0.0760] },
+      // fabricant : fiche Glock G34 Gen5 MOS (chargeurs 10/17/24, culasse MOS livrée avec plaques). Notes : research_notes/Options réelles des armes/pistolets.md
+      mags: { m24: GLOCK24 }, magOrder: ['std', 'm24', 'ext'],
+      names: { 'optic.rmr': GLOCK_MOS },
     },
     m1911: {
       thread: true,
       slots: { under: { opts: ['none'] }, muzzle: { opts: ['none', 'supp', 'suppS', 'comp'] } },
       dots: { f: [0, 0.0125, -0.1643], r: [0.0042, 0.0115, 0.0037] },
       magMax: 1.55, // chargeur à une rangée : le talon allongé ne descend pas indéfiniment
+      // filetage .578x28 (communauté : SilencerCo, Brownells, Sig) ; booster Nielsen exigé par le canon basculant (fabricant : SilencerCo,
+      // Ed Brown). Chargeur 8 coups NON ajouté : source « connaissance générale » non revérifiée. Notes : research_notes/Options réelles des armes/pistolets.md
+      names: {
+        'barrelP.thread': ['Canon fileté (.578x28)', 'Canon de .45 ACP fileté en .578x28 au bout pour visser un silencieux ou un compensateur. Le 1911 d’origine n’est pas fileté.'],
+        'muzzle.supp': ['Silencieux avec booster', 'Se visse sur le canon fileté. Le canon du 1911 bascule au recul : il faut un booster (dispositif Nielsen) entre le filetage et le silencieux pour que l’arme cycle.'],
+        'muzzle.suppS': ['Silencieux court avec booster', 'Plus court et plus léger. Comme le grand, il demande un booster (dispositif Nielsen) pour que le canon basculant cycle.'],
+      },
     },
     rev357: {
-      slots: { under: { opts: ['none'] }, muzzle: { opts: ['none'] }, optic: { opts: ['none'] } }, // pas de rail, canon non fileté, pas de logement d'optique
+      // optique remise (05/12) : platine pour viseur réflexe vendue par Colt pour le Python depuis 2025 (fabricant, via The Firearm Blog,
+      // SHOT Show 2025) ; EGW, Empire KURA en proposent aussi (communauté). Viseur posé devant la hausse, platine sur la bande du canon. Notes : research_notes/Options réelles des armes/pistolets.md
+      slots: { under: { opts: ['none'] }, muzzle: { opts: ['none'] }, optic: { opts: ['none', 'rmr'], pos: [0, 0.0165, -0.041] } }, // pas de rail, canon non fileté
+      optPlate: { h: 0.0025, len: 0.05, w: 0.022, key: 0.0012, keyW: 0.006 }, // la bande du canon n'a que 6 mm de plat (y 12,7 mm de z -50 à -15 mm) : semelle étroite posée dessus
+      names: { 'optic.rmr': ['Viseur réflexe sur platine', 'Viseur à point rouge compact vissé sur une platine posée sur le dessus de l’arme. Colt vend une platine pour le Python depuis 2025, d’autres fabricants aussi.'] },
       drop: { mag: ['speed'] }, // barillet déjà cannelé, et rien ne change sur le modèle
       dots: { f: [0, 0.0155, -0.1636], r: [0.0042, 0.0155, 0.0179] },
     },
     tec9: {
-      slots: { under: { opts: ['none'] }, muzzle: { opts: ['none', 'supp', 'suppS', 'comp'] }, mag: { opts: ['std', 'plus'] }, isight: { base: 'frame' }, optic: { opts: ['none'] } },
+      // filetage 3/4x10 à droite (communauté : Hughes Precision, adaptateurs Cobray M11/TEC-9). Compensateur retiré (aucune source).
+      // Chargeur « +5 = 37 » retiré avec tous les talons +5 (realism.js) ; 36 et 50 coups « à confirmer » : non ajoutés. Notes : research_notes/Options réelles des armes/pistolets-mitrailleurs.md
+      slots: { under: { opts: ['none'] }, muzzle: { opts: ['none', 'supp', 'suppS'] }, mag: { opts: ['std'] }, isight: { base: 'frame' }, optic: { opts: ['none'] } },
+      names: { 'muzzle.supp': ['Silencieux', 'Se visse sur le filetage du canon, 3/4x10 à droite sur le TEC-9.'], 'muzzle.suppS': ['Silencieux court', 'Plus court et plus léger, vissé sur le même filetage 3/4x10 du canon.'] },
       dots: { f: [0, 0.0232, -0.2458], r: [0.0042, 0.0222, 0.0127] },
       drop: { barrelP: ['thread'] }, // le canon dépasse déjà, fileté, du manchon
       ownStd: true,
@@ -11975,12 +12128,17 @@ const MT = {
       hide: { z: -0.2537, r: 0.0128 }, minR: 0.0128, // bouchon et trois tenons : les accessoires se clipsent dessus
       adapter: { h: 0.009, len: 0.05, sink: 0.003, tilt: 0.105 }, // le dessous du garde-main monte vers l'avant
       magShort: { short: 0.55 },
+      // interface à trois tenons : cache-flamme et silencieux seulement ; compensateur, frein, chargeur 50 coups et crosse de
+      // précision retirés : aucune source (communauté pour les 3 tenons : HKParts, revendeurs). Garde-main tri-rail NON fait :
+      // source « connaissance générale ». Notes : research_notes/Options réelles des armes/pistolets-mitrailleurs.md
+      drop: { muzzle: ['comp', 'brake'], stockR: ['cheek'] }, delMags: ['ext'],
       names: { 'muzzle.none': ['Bouchon de filetage d’origine', 'Bouchon moleté sur les trois tenons ; retiré quand un accessoire se monte à sa place.'], under: 'Sous le garde-main (rail ajouté)' },
     },
     mac10: {
       slots: { muzzle: { pos: [0, 0, -0.099] }, under: { pos: [0, -0.037, -0.080] }, optic: { pos: [0, 0.0443, 0] } },
       hide: { z: -0.099, r: 0.009 }, minR: 0.0130, // l'accessoire vient contre l'écrou de canon
-      drop: { optic: ['lpvo', 'acog'] }, del: ['charge', 'stockR'],
+      drop: { optic: ['lpvo', 'acog'], muzzle: ['comp'] }, del: ['charge', 'stockR'], // compensateur : aucune source (05/12). Aucun texte « 1/2x28 » ; chargeur 30 coups seul
+
       names: { 'muzzle.none': ['Bouchon de filetage d’origine', 'Protège le filetage du canon ; retiré quand un accessoire se visse à sa place.'] },
     },
     m4a1: {
@@ -11993,18 +12151,20 @@ const MT = {
     m14: {
       slots: { muzzle: { pos: [0, 0, -0.5838] }, under: { pos: [0, -0.0466, -0.314] }, stockR: { opts: ['none', 'cheek'] } }, // contre la bague du guidon
       hide: { z: -0.5836, r: 0.0112 }, minR: 0.0112, del: ['pgripR', 'charge'],
-      names: { 'muzzle.none': ['Cache-flamme d’origine', 'Cache-flamme à fentes d’usine ; retiré quand un accessoire se monte à sa place.'] },
+      names: { 'muzzle.none': ['Cache-flamme d’origine', 'Cache-flamme à fentes d’usine ; retiré quand un accessoire se monte à sa place.'], 'muzzle.supp': M14_SUPP[0], 'muzzle.suppS': M14_SUPP[1] }, // 05/12 : adaptateur 5/8x24 (communauté : SniperShide ; note : ar-et-fusils-assaut.md, synthese.md n° 13)
     },
     m14dmr: {
       slots: { muzzle: { pos: [0, 0, -0.7215] }, under: { pos: [0, -0.0466, -0.4517] }, stockR: { opts: ['none', 'cheek'] }, optic: { pos: [0, 0.0288, -0.130] } }, // optique au milieu du rail (z -179 à -81 mm, dessus des dents à 28,8 mm)
       hideParts: { scopep: { slot: 'optic', opts: ['scopeFFP', 'scopeBDC', 'scopeNV'] } }, // la lunette d'origine est déposée : la nouvelle se serre sur le même rail, pas par-dessus
       hide: { z: -0.7213, r: 0.0112 }, minR: 0.0112, del: ['pgripR', 'charge'],
-      names: { 'muzzle.none': ['Cache-flamme d’origine', 'Cache-flamme à fentes d’usine ; retiré quand un accessoire se monte à sa place.'] },
+      names: { 'muzzle.none': ['Cache-flamme d’origine', 'Cache-flamme à fentes d’usine ; retiré quand un accessoire se monte à sa place.'], 'muzzle.supp': M14_SUPP[0], 'muzzle.suppS': M14_SUPP[1] }, // 05/12 : adaptateur 5/8x24 (communauté : SniperShide ; note : ar-et-fusils-assaut.md, synthese.md n° 13)
     },
     rem870: {
       muzzleR: 0.0125, collar: { z: -0.6333, r: 0.0106 }, minR: 0.0118,
-      slots: { under: { pos: [0, -0.0538, -0.333], base: 'forend' }, saddle: { pos: [-0.0168, -0.024, 0.01] } }, // l'accessoire suit la pompe
-      adapter: { h: 0.009, len: 0.06, sink: 0.002, tilt: 0.017 }, del: ['stockR'],
+      slots: { under: { pos: [0, -0.0538, -0.333], base: 'forend' }, saddle: { pos: [-0.0168, -0.024, 0.01] }, stockR: { opts: ['none', 'hogue', 'pgrip', 'fold'] } }, // l'accessoire suit la pompe ; crosses : voir plus bas
+      adapter: { h: 0.009, len: 0.06, sink: 0.002, tilt: 0.017 },
+      // crosses rendues (05/12) : crosse surmoulée Hogue, poignée pistolet seule, crosse repliable (communauté : Eabco, rem870.com).
+      // Effet sur le comportement seulement, le modèle 3D garde sa crosse. Notes : research_notes/Options réelles des armes/fusils-a-pompe.md
       magDesc: { ext: 'Rallonge de tube : deux cartouches de plus. La rallonge n’est pas représentée sur ce modèle 3D.' },
       names: { under: 'Sous le fût (rail ajouté)' },
     },
@@ -12013,6 +12173,19 @@ const MT = {
       slots: { muzzle: { pos: [0, 0, -0.6335] }, under: { pos: [0, -0.024, -0.426] } }, // pince sur le premier tronçon du rail
       hide: { z: -0.6333, r: 0.0166 }, del: ['saddle', 'stockR'],
       names: { 'muzzle.none': ['Manchon de bouche d’origine', 'Manchon à évents d’usine ; retiré quand un accessoire se visse à sa place.'] },
+    },
+    /* Desert Eagle (05/12, fabricant : Magnum Research, fiches Desert Eagle, canon fileté DE50THR, L5/L6, lues en entier) :
+       vrai rail Picatinny sous la carcasse (lampe, laser) ; canon à frein de bouche intégral ; canon fileté 49/64"-20 pour un
+       silencieux, avec le piston L5 spécial. Le rail du dessus n'a que des fentes uniques : pas présenté comme un Picatinny complet.
+       Options listées dans armes_new.js (NEWW.deagle). Notes : research_notes/Options réelles des armes/armes-en-cours-d-ajout.md */
+    deagle: {
+      thread: true, threadR: 0.0097, minR: 0.0175, // 49/64" ≈ 19,4 mm de diamètre
+      slots: { under: { pos: [0, -0.0338, -0.062] } }, // dessous plat de la carcasse devant le pontet (y -33,8 mm de z -110 à -30 mm)
+      names: {
+        optic: 'Optique (rail du canon à fentes uniques)', under: 'Rail Picatinny sous la carcasse',
+        'barrelP.thread': ['Canon fileté d’usine (49/64"-20)', 'Canon de 6 pouces fileté en 49/64"-20 au bout, pour visser un silencieux.'],
+        'muzzle.supp': ['Silencieux (piston L5)', 'Se visse sur le canon fileté d’usine. Magnum Research demande son piston L5 spécial pour tirer avec un silencieux.'],
+      },
     },
     rem700: {
       muzzleR: 0.0045, minR: 0.0135,
@@ -12031,6 +12204,8 @@ const MT = {
     Object.keys(c.slots || {}).forEach((k) => { if (S[k]) S[k] = Object.assign({}, S[k], JSON.parse(JSON.stringify(c.slots[k]))); });
     (c.del || []).forEach((k) => { delete S[k]; });
     Object.keys(c.drop || {}).forEach((k) => { if (S[k] && S[k].opts) S[k] = Object.assign({}, S[k], { opts: S[k].opts.filter((o) => !c.drop[k].includes(o)) }); });
+    if (c.mags || c.delMags) { sp.mags = Object.assign({}, sp.mags, JSON.parse(JSON.stringify(c.mags || {}))); (c.delMags || []).forEach((k) => { delete sp.mags[k]; }); }
+    if (c.magOrder && S.mag) { const o = c.magOrder.filter((k) => sp.mags[k]); Object.keys(sp.mags).forEach((k) => { if (!o.includes(k)) o.push(k); }); S.mag = Object.assign({}, S.mag, { opts: o }); }
     if (c.muzzleR) sp.muzzleR = c.muzzleR;
     if (S.isight && c.dots) S.isight = Object.assign({}, S.isight, { dots: c.dots });
     if (c.magDesc) { sp.mags = Object.assign({}, sp.mags); Object.keys(c.magDesc).forEach((k) => { if (sp.mags[k]) sp.mags[k] = Object.assign({}, sp.mags[k], { desc: c.magDesc[k] }); }); }
@@ -12127,6 +12302,7 @@ const MT = {
     const m = spec.muzzle[2], sd = spec.slots.muzzle; let tip = m;
     if (sd && L.muzzle && L.muzzle !== 'none' && (sd.opts || []).includes(L.muzzle)) tip = ((sd.posBy && sd.posBy[L.muzzle]) || sd.pos)[2] - this.devLen(spec, L.muzzle);
     else if (spec.slots.barrelP && L.barrelP === 'thread') tip = spec.slots.barrelP.pos[2] - 0.013; // bout du canon fileté
+    else if (spec.slots.barrelP && ATT.barrelP[L.barrelP] && ATT.barrelP[L.barrelP].len) tip = spec.slots.barrelP.pos[2] - ATT.barrelP[L.barrelP].len; // canon plus long (frein intégral)
     return m - tip; // négatif quand l'accessoire est plus court que la pièce d'origine qu'il remplace
   },
   /* options d'une ancienne sauvegarde qui n'existent plus sur l'arme */
@@ -12153,6 +12329,12 @@ const MT = {
       g2.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(g2), r = (b.max.x - b.min.x) / 2;
       let s = 1; if (c.minR && r > 0 && r < c.minR) { s = c.minR / r; g2.scale.set(s, s, 1); }
       if (c.collar) { const len = c.collar.z - sd.pos[2]; if (len > 0.0005) cyl(g2, 'steel', c.collar.r / s, len + 0.0006, 0, 0, len / 2 - 0.0003); }
+    };
+    if (slot === 'optic' && c.optPlate && optId !== 'none') return (g2, o, opt) => { // platine d'optique (revolver sans logement)
+      const P = c.optPlate; box(g2, CLEANM.alu, P.w, P.h, P.len, 0, -P.h / 2, 0);
+      if (P.key) box(g2, CLEANM.alu, P.keyW, P.key, P.len, 0, -P.h - P.key / 2, 0); // semelle dans l'axe
+      [-1, 1].forEach((sz) => cyl(g2, 'steel', 0.0018, 0.0006, 0, 0.0001, sz * (P.len / 2 - 0.006), { axis: 'y', seg: 10 })); // vis de la platine
+      opt.build.call(opt, g2, o);
     };
     if (slot === 'under' && c.adapter && optId !== 'none') return (g2, o, opt) => {
       const A = c.adapter, top = A.sink, h = A.h + A.sink; // tronçon de rail Picatinny vissé sous le garde-main
@@ -12300,6 +12482,37 @@ if (ATT.saddle && ATT.saddle.six) ATT.saddle.six.build = function (g) {
   set('pgrip', 'stipple', 'Texture creusée au fer chaud : la main ne glisse plus, l’arme tremble moins.' + NV);
   set('pgrip', 'sleeve', 'Manchon antidérapant : il absorbe un peu le recul.' + NV);
   [['stockR', 'ext'], ['stockR', 'short'], ['stockR', 'cheek'], ['pgripR', 'ergo'], ['pgripR', 'vert'], ['charge', 'ext']].forEach(([c, k]) => { if (ATT[c] && ATT[c][k] && ATT[c][k].desc.indexOf(NV) < 0) ATT[c][k].desc += NV; });
+})();
+/* ---------- options réelles (05/12/2026) : pièces ajoutées au catalogue commun ----------
+   Sources : research_notes/Options réelles des armes/ (synthese.md, options_reelles.json). Seules les lignes « fabricant »
+   ou « communauté » avec une source nommée sont codées ; rien de marqué « à confirmer ». */
+(() => {
+  const NV = ' Changement de comportement seulement : pas de pièce visible sur le modèle 3D.';
+  // Remington 870 (communauté : Eabco, rem870.com) : crosse Hogue surmoulée, poignée pistolet Hogue seule, crosse repliable
+  Object.assign(ATT.stockR, {
+    hogue: { name: 'Crosse surmoulée Hogue', desc: 'Crosse recouverte de caoutchouc souple : l’épaule encaisse mieux le coup du calibre 12.' + NV, stats: { recoil: 0.92, ads: 1.02 } },
+    pgrip: { name: 'Poignée pistolet seule (sans crosse)', desc: 'Poignée Hogue à la place de la crosse : arme très courte, qui ne s’épaule plus. Le recul passe entièrement dans les poignets.' + NV, stats: { recoil: 1.3, sway: 1.35, spread: 1.15, ads: 0.85 } },
+    fold: { name: 'Crosse repliable (dépliée)', desc: 'Crosse en métal qui se replie sur le côté pour le transport, dépliée pour tirer.' + NV, stats: { recoil: 1.04, ads: 0.97 } },
+  });
+  // Desert Eagle (fabricant : Magnum Research, canons L5 et à frein intégral) : canon dont l'avant porte les évents du frein
+  ATT.barrelP.brakeI = {
+    name: 'Canon à frein de bouche intégral', desc: 'Canon Magnum Research dont l’avant est percé d’évents : une partie des gaz part sur les côtés, l’arme relève moins.',
+    stats: { recoil: 0.86, recoilV: 0.8, noise: 1.08, flash: 1.05 }, len: 0.026,
+    build(g) {
+      const W = 0.0202, yT = 0.0118, yB = -0.029, L = 0.026, h = yT - yB, yc = (yT + yB) / 2; // section du canon du modèle à la bouche (20,2 mm de large)
+      box(g, 'steelP', W, h, L, 0, yc, -L / 2); // acier poli comme le canon du modèle
+      for (let i = 0; i < 3; i++) box(g, 'dark', W + 0.0008, 0.011, 0.0034, 0, 0.0015, -0.0055 - i * 0.0072); // évents de chaque côté
+      box(g, 'dark', 0.009, 0.0008, 0.016, 0, yT + 0.0001, -0.013); // évents du dessus
+      cyl(g, 'dark', 0.0066, 0.0012, 0, 0, -L - 0.0002); // sortie du canon
+    },
+  };
+  // canon fileté : diamètre propre à l'arme (CFG.threadR), filetage plus gros sur le Desert Eagle (49/64"-20)
+  const tb0 = ATT.barrelP.thread.build;
+  ATT.barrelP.thread.build = function (g, o) {
+    const c = o && o.spec && o.spec._mt; if (!c || !c.threadR) return tb0.apply(this, arguments);
+    cyl(g, 'steelP', c.threadR, 0.014, 0, 0, -0.007); cyl(g, 'dark', c.threadR * 0.62, 0.002, 0, 0, -0.0141);
+    for (let i = 0; i < 6; i++) cyl(g, 'dark', c.threadR * 1.005, 0.0006, 0, 0, -0.002 - i * 0.002); // spires
+  };
 })();
 
 /* ============================================================
@@ -12755,14 +12968,16 @@ DRACO.blackPoly = function (orig) {
    ============================================================ */
 
 /* ---------- options qui existent vraiment pour chaque arme (après extendSlots) ----------
-   Desert Eagle : rail Weaver sur le canon (optiques), pas de rail inférieur, canon non fileté ;
-   kit de conversion .357 Magnum (canon, culasse, chargeur 9 coups). Uzi : ni rail ni montage d'optique d'origine,
+   Desert Eagle (corrigé le 05/12, fabricant : Magnum Research, fiches Desert Eagle, DE50THR, L5/L6) : rail du canon à fentes
+   uniques (optiques, pas un Picatinny complet), vrai rail Picatinny sous la carcasse (lampe, laser), canon à frein de bouche
+   intégral, canon fileté 49/64"-20 pour silencieux (piston L5) ; kit de conversion .357 Magnum (canon, culasse, chargeur 9 coups).
+   Réglages de montage et libellés : montages.js (MT.CFG.deagle). Note : research_notes/Options réelles des armes/armes-en-cours-d-ajout.md Uzi : ni rail ni montage d'optique d'origine,
    silencieux, chargeurs 20, 25, 32, 40 et 50 coups, crosse pliante. HK416 A7 : rails partout, chargeurs STANAG
    (20, 30, 40) et tambour double de 100. Juxtaposé : canons raccourcis donc lisses sans étranglement (cylindriques), pas de rail. SKS : magasin fixe de 10 rempli par lame-chargeur,
    baïonnette repliable, pas de rail ni de canon fileté. */
 const NEWW = {
   deagle: {
-    slots: { optic: ['none', 'rmr', 'reddot', 'pscope'], mag: ['std', 'c357'], trig: ['none', 'match', 'flat'], isight: ['none', 'tritium', 'fiber'], pgrip: ['none', 'sleeve'] },
+    slots: { optic: ['none', 'rmr', 'reddot', 'pscope'], barrelP: ['none', 'brakeI', 'thread'], muzzle: ['none', 'supp'], under: ['none', 'light', 'laser', 'combo'], mag: ['std', 'c357'], trig: ['none', 'match', 'flat'], isight: ['none', 'tritium', 'fiber'], pgrip: ['none', 'sleeve'] },
     mags: { c357: { name: 'Kit .357 Magnum (9 coups)', cap: 9, desc: 'Canon, culasse rotative et chargeur de .357 Magnum : la Mark XIX change de calibre en changeant ces trois pièces. Recul plus doux.', stats: { recoil: 0.8 }, kit: { ammo: '.357', cal: '.357 Magnum', mv: 410, mvNote: 'indicatif, 158 gr' } } },
     magFit: { cap: 7, perRound: 0, keep: 0.05, plate: 0.006 }, // le chargeur .357 a la même longueur que celui de .50 AE : il affleure la poignée
   },
@@ -12786,6 +13001,8 @@ const NEWW = {
     },
     magFit: { cap: 30, perRound: 0.004, keep: 0.091, plate: 0.008 },
     fold: { sightR: { y: 0.0445, z: 0.104, dz: 0.012, a: -1.5 }, sightF: { y: 0.0235, z: -0.33, dz: 0.01, a: -1.52 } },
+    // hausse cachée sous les optiques grossissantes, comme sur la M4A1 (montages.js, hideParts) : rabattue, elle restait visible derrière les lunettes
+    hideUnder: { sightR: ['acog', 'lpvo', 'scope', 'scopeFFP', 'scopeBDC', 'scopeNV'] },
   },
   // canons sciés : l'étranglement d'origine part avec la bouche, et les chokes à visser n'existent qu'à partir de la fin du XXe s. : pas d'emplacement choke
   dbshotgun: { slots: { mag: ['std'] } },
@@ -12943,6 +13160,7 @@ const NewArms = {
     if (C.fold) Object.entries(C.fold).forEach(([pid, F]) => this.wrapBuild(sp, pid, function (b0, g, ctx) {
       b0.call(this, g, ctx); if (!ctx.L || !ctx.L.optic || ctx.L.optic === 'none') return;
       NewArms.foldLeaf(g, F.y, F.z, F.dz, F.a);
+      if (C.hideUnder && (C.hideUnder[pid] || []).includes(ctx.L.optic)) g.traverse((m) => { if (m.isMesh) m.visible = false; });
     }));
     // Uzi : crosse repliée sous l'arrière du boîtier
     if (id === 'uzi') this.wrapBuild(sp, 'stock', function (b0, g, ctx) {
@@ -13183,6 +13401,1087 @@ SEL.hk416 = { hand: 'Rt', side: -1, piv: [0, 0, 0], ang: { semi: 0, auto: 0.785 
 })();
 
 /* ============================================================
+   V21 : voiture réaliste — son des balles sur la tôle et les vitres, dégâts (trous à la bonne taille,
+   verre trempé qui éclate en granulés, pare-brise feuilleté en toile d'araignée, pneus qui se dégonflent).
+   Enveloppes autour de CarTarget et des sons existants (src/realism.js).
+   Repères : rapport « Son et physique des tirs réalistes » (impacts par matière, tableau final) ;
+   les durées et niveaux marqués « réglage » ne sont pas des mesures.
+   ============================================================ */
+
+/* ---------- synthèse : chaque son est calculé une fois en JS (plusieurs variantes), puis rejoué ----------
+   Modèle des matières (Klatzky, Pai & Krotkov 2000) : somme de sinusoïdes amorties, constante de temps
+   te = 1 / (b0 + f / τd). τd fixe la matière (bois ≈ 3, verre ≈ 126, acier libre ≈ 450), b0 l'amortissement
+   par les fixations. Une tôle de portière bridée et garnie se place entre le bois et le verre. */
+const CarDSP = (() => {
+  const prng = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+  const U = (R, a, b) => a + (b - a) * R();
+  const L = (R, a, b) => a * Math.pow(b / a, R());
+  const coef = (type, f, q, sr) => { // filtres biquad (RBJ)
+    const w = 2 * Math.PI * Math.min(f, sr * 0.45) / sr, cw = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+    let b0, b1, b2;
+    if (type === 'lp') { b0 = (1 - cw) / 2; b1 = 1 - cw; b2 = b0; } else if (type === 'hp') { b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = b0; } else { b0 = al; b1 = 0; b2 = -al; }
+    return [b0 / a0, b1 / a0, b2 / a0, (-2 * cw) / a0, (1 - al) / a0];
+  };
+  const filt = (x, n, c) => { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < n; i++) { const xi = x[i], y = c[0] * xi + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2; x2 = x1; x1 = xi; y2 = y1; y1 = y; x[i] = y; } };
+  /* mode amorti : amp·e^(−t/te)·sin(2πft + φ), ajouté au tampon à partir de t0 (récurrence, sans trigonométrie par échantillon) */
+  const mode = (buf, sr, t0, f, amp, te, ph = 0) => {
+    const n0 = Math.max(0, Math.round(t0 * sr)), n = Math.min(buf.length - n0, Math.ceil(te * 7 * sr));
+    if (n <= 0 || f >= sr * 0.47) return;
+    const w = 2 * Math.PI * f / sr, r = Math.exp(-1 / (te * sr)), a = r * Math.cos(w), b = r * Math.sin(w);
+    let re = amp * Math.cos(ph), im = amp * Math.sin(ph);
+    for (let i = 0; i < n; i++) { buf[n0 + i] += im; const t = re * a - im * b; im = re * b + im * a; re = t; }
+  };
+  /* bruit filtré avec enveloppe (montée ta, extinction exponentielle td) et modulation éventuelle */
+  const noise = (buf, sr, R, t0, dur, amp, ta, td, filters, mod) => {
+    const n0 = Math.max(0, Math.round(t0 * sr)), n = Math.min(buf.length - n0, Math.ceil(dur * sr));
+    if (n <= 0) return;
+    const tmp = new Float32Array(n);
+    for (let i = 0; i < n; i++) tmp[i] = R() * 2 - 1;
+    if (filters) for (const c of filters) filt(tmp, n, coef(c[0], c[1], c[2] || 0.707, sr));
+    for (let i = 0; i < n; i++) { const t = i / sr; let e = t < ta ? t / ta : Math.exp(-(t - ta) / td); if (mod) e *= mod(t); buf[n0 + i] += tmp[i] * e * amp; }
+  };
+  /* modulation granuleuse aléatoire, non périodique (un détecteur de bris de verre rejette les sons périodiques) */
+  const grains = (R, seg0, seg1, lo) => { const pts = [], vals = []; let t = 0; while (t < 3) { pts.push(t); vals.push(lo + (1 - lo) * R() * R()); t += U(R, seg0, seg1); } return (tt) => { let i = 0; while (i < pts.length - 2 && pts[i + 1] < tt) i++; const k = (tt - pts[i]) / (pts[i + 1] - pts[i]); return vals[i] + (vals[i + 1] - vals[i]) * Math.min(1, Math.max(0, k)); }; };
+  const gauss = (R) => Math.sqrt(-2 * Math.log(1 - R() * 0.9999)) * Math.cos(6.2832 * R());
+  const finish = (buf, sr, peak = 0.9) => {
+    let m = 0; for (let i = 0; i < buf.length; i++) m = Math.max(m, Math.abs(buf[i]));
+    const k = m > 0 ? peak / m : 1, nf = Math.min(buf.length, Math.round(sr * 0.006));
+    for (let i = 0; i < buf.length; i++) buf[i] *= k;
+    for (let i = 0; i < nf; i++) buf[buf.length - 1 - i] *= i / nf;
+    return buf;
+  };
+  const make = (sr, len) => new Float32Array(Math.ceil(len * sr));
+
+  /* ---- tôle : attaque brève + modes inharmoniques d'une plaque appuyée + résonance dense + grave du panneau ----
+     attaque : un fusil (contact plus court, balle plus dure) donne une attaque plus claire (Freed 1990, cité par Klatzky).
+     corps : plaque rectangulaire, f_mn ∝ m² + (n/α)² ; le point de frappe pondère les modes ; τd 20-40 et b0 12-30 (réglage)
+     donnent 0,1 à 0,3 s audibles, un « tonk » métallique bref et pas une cloche. */
+  const METAL = {
+    pistol: { len: 0.34, tA: 0.003, ta: 1.5, hp: 1200, lp: 9500, f0: [350, 500], td: [26, 36], b0: [10, 15], nm: 14, tilt: -0.5, m1: 0.55, low: 0.1, dense: 1.1 },
+    rifle: { len: 0.32, tA: 0.0018, ta: 1.8, hp: 2000, lp: 16000, f0: [380, 540], td: [30, 40], b0: [10, 14], nm: 15, tilt: -0.7, m1: 0.45, low: 0.06, dense: 1.4 },
+    pellet: { len: 0.22, tA: 0.0025, ta: 1.3, hp: 1000, lp: 8000, f0: [400, 580], td: [18, 26], b0: [22, 28], nm: 10, tilt: -0.4, m1: 0.6, low: 0.08, dense: 0.9 },
+    thick: { len: 0.24, tA: 0.003, ta: 1.2, hp: 500, lp: 5000, f0: [240, 340], td: [10, 16], b0: [28, 36], nm: 9, tilt: 0.0, m1: 0.8, low: 0.35, dense: 0.6 },
+    roof: { len: 0.34, tA: 0.003, ta: 1.3, hp: 900, lp: 9000, f0: [220, 320], td: [24, 34], b0: [13, 18], nm: 14, tilt: -0.35, m1: 0.7, low: 0.3, dense: 1.0 },
+  };
+  /* une tôle mince rayonne mal sous sa fréquence de coïncidence (environ 15 kHz pour 0,8 mm d'acier) : le son rayonné penche vers l'aigu (tilt négatif) */
+  const metal = (R, sr, kind) => {
+    const K = METAL[kind], buf = make(sr, K.len);
+    noise(buf, sr, R, 0, K.tA * 4, K.ta, 0.00015, K.tA, [['hp', K.hp, 0.7], ['lp', K.lp, 0.7]]);
+    const f0 = U(R, K.f0[0], K.f0[1]), td = U(R, K.td[0], K.td[1]), b0 = U(R, K.b0[0], K.b0[1]), al = U(R, 0.5, 0.75), x0 = U(R, 0.15, 0.85), y0 = U(R, 0.15, 0.85);
+    const ms = [];
+    for (let m = 1; m <= 8; m++) for (let n = 1; n <= 8; n++) ms.push({ r: (m * m + (n / al) * (n / al)) / (1 + 1 / (al * al)), a: Math.abs(Math.sin(m * Math.PI * x0) * Math.sin(n * Math.PI * y0)) });
+    ms.sort((p, q) => p.r - q.r);
+    let k = 0;
+    for (const md of ms) {
+      if (k >= K.nm) break; const f = f0 * md.r * U(R, 0.985, 1.015); if (f > 9000) break; if (md.a < 0.12) continue;
+      mode(buf, sr, U(R, 0, 0.0004), f, 0.5 * md.a * Math.pow(f0 / f, K.tilt) * U(R, 0.7, 1.15) * (k < 2 ? K.m1 : 1), 1 / (b0 + f / td), U(R, 0, 6.283)); k++;
+    }
+    for (const fc of [700, 1250, 2200, 3600, 5600, 8200]) { const te = 1 / (b0 * 1.3 + fc / td); noise(buf, sr, R, 0, Math.min(K.len, te * 7), K.dense * 0.3 * Math.pow(1000 / fc, K.tilt * 0.6), 0.0005, te, [['bp', fc * U(R, 0.9, 1.1), 2.2], ['bp', fc, 2.2]]); }
+    mode(buf, sr, 0.0005, U(R, 110, 170) * (kind === 'thick' ? 1.3 : 1), K.low * 0.45, U(R, 0.012, 0.02), 0);
+    return finish(buf, sr);
+  };
+  /* déchirure de la tôle percée : bruit 3-8 kHz pendant 3 à 8 ms, haché ; deux parois pour un fusil */
+  const tear = (R, sr, rifle) => {
+    const buf = make(sr, 0.05), dur = rifle ? U(R, 0.003, 0.005) : U(R, 0.004, 0.008), g = grains(R, 0.0003, 0.0009, 0.15);
+    noise(buf, sr, R, 0, dur * 2.6, 1, 0.0003, dur * 0.45, [['hp', 3000, 0.7], ['lp', 8500, 0.7]], g);
+    if (rifle) noise(buf, sr, R, U(R, 0.0003, 0.0007), dur * 2.2, 0.7, 0.0002, dur * 0.4, [['hp', 3500, 0.7], ['lp', 10000, 0.7]], g);
+    mode(buf, sr, U(R, 0.0008, 0.0016), U(R, 3500, 6000), 0.25, U(R, 0.003, 0.005), 0);
+    return finish(buf, sr);
+  };
+  /* cliquetis intérieur : 2 à 6 grains (garniture plastique, éclat qui tombe dans la portière) 50 à 250 ms après */
+  const rattle = (R, sr) => {
+    const buf = make(sr, 0.3), n = 2 + Math.floor(R() * 5);
+    for (let i = 0; i < n; i++) {
+      const t = U(R, 0.05, 0.25), a = U(R, 0.3, 1);
+      if (R() < 0.6) noise(buf, sr, R, t, 0.01, a, 0.0003, U(R, 0.0012, 0.0025), [['bp', U(R, 1200, 3000), 1.6]]);
+      else { mode(buf, sr, t, U(R, 2500, 6000), a * 0.5, U(R, 0.004, 0.012), 0); noise(buf, sr, R, t, 0.003, a * 0.4, 0.0001, 0.0005, [['hp', 4000, 0.7]]); }
+    }
+    return finish(buf, sr);
+  };
+  /* ricochet sur la tôle sous incidence rasante : claquement clair, raclement bref, « ting » */
+  const rico = (R, sr) => {
+    const buf = make(sr, 0.26);
+    noise(buf, sr, R, 0, 0.005, 0.9, 0.0002, 0.0012, [['hp', 2000, 0.7]]);
+    noise(buf, sr, R, 0.001, 0.04, 0.45, 0.002, U(R, 0.008, 0.014), [['bp', U(R, 2800, 4200), 0.9]], grains(R, 0.0008, 0.002, 0.2));
+    mode(buf, sr, 0.001, U(R, 2600, 4200), 0.4, U(R, 0.015, 0.03), 0);
+    for (let i = 0; i < 3; i++) { const f = U(R, 400, 1500); mode(buf, sr, 0.0005, f, 0.22, 1 / (20 + f / 25), U(R, 0, 6.28)); }
+    return finish(buf, sr);
+  };
+  /* chevrotine : 5 à 8 plombs arrivent en quelques millisecondes (gerbe étirée) */
+  const buck = (R, sr) => {
+    const buf = make(sr, 0.3), n = 5 + Math.floor(R() * 4);
+    for (let i = 0; i < n; i++) {
+      const t = U(R, 0, 0.006), a = U(R, 0.4, 1);
+      noise(buf, sr, R, t, 0.008, a, 0.0002, 0.0018, [['hp', 900, 0.7], ['lp', 6500, 0.7]]);
+      for (let j = 0; j < 4; j++) { const f = U(R, 350, 2600); mode(buf, sr, t, f, a * 0.18, 1 / (22 + f / 24), U(R, 0, 6.28)); }
+    }
+    mode(buf, sr, 0.001, U(R, 120, 170), 0.3, 0.016, 0);
+    return finish(buf, sr);
+  };
+  /* grenaille : une pluie de petits chocs secs, la tôle à peine excitée */
+  const bird = (R, sr) => {
+    const buf = make(sr, 0.18), n = 12 + Math.floor(R() * 14);
+    for (let i = 0; i < n; i++) { const t = Math.abs(gauss(R)) * 0.004, a = U(R, 0.2, 1); noise(buf, sr, R, t, 0.003, a, 0.0001, 0.0006, [['hp', 2500, 0.7]]); mode(buf, sr, t, U(R, 3000, 7000), a * 0.15, 0.003, 0); }
+    for (let j = 0; j < 3; j++) { const f = U(R, 400, 1100); mode(buf, sr, 0.001, f, 0.15, 1 / (25 + f / 25), 0); }
+    return finish(buf, sr);
+  };
+  /* ---- verre trempé (vitre latérale ou arrière) : clic, flexion grave, fracas aigu, pluie de granulés ----
+     séquence des détecteurs de bris de verre : impact aigu, flexion vers 100-400 Hz, éclatement aléatoire vers 3-7 kHz et plus ;
+     granulés : te = 126/f (τd du verre chez Klatzky), plus denses au début ; arrivée au sol vers 0,45 s (chute d'environ 1 m) */
+  const glassBurst = (R, sr) => {
+    const buf = make(sr, 2.0);
+    noise(buf, sr, R, 0, 0.004, 1.0, 0.0002, 0.0009, [['hp', 4000, 0.7]]);
+    mode(buf, sr, 0.0004, U(R, 140, 300), 0.5, U(R, 0.01, 0.016), 0);
+    noise(buf, sr, R, 0, 0.07, 0.35, 0.002, 0.014, [['lp', 400, 0.7], ['hp', 90, 0.7]]);
+    noise(buf, sr, R, 0.001, 0.55, 0.85, 0.003, U(R, 0.07, 0.11), [['hp', 3000, 0.7], ['lp', 14000, 0.7]], grains(R, 0.001, 0.006, 0.12));
+    const n = 150 + Math.floor(R() * 130);
+    for (let i = 0; i < n; i++) {
+      const t = 0.004 + Math.min(1.7, -Math.log(1 - R() * 0.995) * 0.3), a = U(R, 0.05, 0.3) * Math.exp(-t / 0.7), nm = 1 + Math.floor(R() * 3);
+      for (let j = 0; j < nm; j++) { const f = L(R, 2800, 10000); mode(buf, sr, t + U(R, 0, 0.0005), f, (a / nm) * U(R, 0.6, 1.2), (126 / f) * U(R, 0.4, 1.0), U(R, 0, 6.28)); }
+      if (R() < 0.5) noise(buf, sr, R, t, 0.0015, a * 0.6, 0.0001, 0.0003, [['hp', 5000, 0.7]]);
+    }
+    const tl = U(R, 0.42, 0.5);
+    for (let i = 0; i < 90; i++) { const t = tl - 0.04 + Math.abs(gauss(R)) * 0.22, a = U(R, 0.04, 0.18) * Math.exp(-Math.max(0, t - tl) / 0.45); noise(buf, sr, R, t, 0.004, a, 0.0002, U(R, 0.0006, 0.0015), [['bp', U(R, 2000, 6500), 1.2]]); }
+    noise(buf, sr, R, U(R, 0.85, 1.1), 0.85, 0.05, 0.12, 0.16, [['bp', 3500, 0.8]]);
+    return finish(buf, sr, 0.92);
+  };
+  /* ---- pare-brise feuilleté : crack sec, craquement de propagation de plus en plus espacé, bref anneau vitreux, rien ne tombe ---- */
+  const windshield = (R, sr, rep) => {
+    const buf = make(sr, rep ? 0.26 : 0.34);
+    noise(buf, sr, R, 0, 0.006, 1.0, 0.0002, U(R, 0.0008, 0.0016), [['hp', 2000, 0.7]]);
+    mode(buf, sr, 0.0003, U(R, 160, 300), 0.22, U(R, 0.006, 0.01), 0);
+    let t = 0.002, gap = U(R, 0.0015, 0.0025); const tEnd = rep ? U(R, 0.05, 0.08) : U(R, 0.09, 0.15);
+    while (t < tEnd) { noise(buf, sr, R, t, 0.003, 0.5 * Math.exp(-t / (tEnd * 0.5)) * U(R, 0.4, 1), 0.0001, U(R, 0.0003, 0.0009), [['bp', L(R, 2000, 8000), 1.0]]); t += gap; gap *= U(R, 1.12, 1.35); }
+    for (let i = 0; i < 4; i++) { const f = L(R, 2000, 6000); mode(buf, sr, 0.0005, f, U(R, 0.08, 0.18), (126 / f) * U(R, 0.35, 0.6), U(R, 0, 6.28)); }
+    for (let i = 0, n = 2 + (R() < 0.5 ? 1 : 0); i < n; i++) mode(buf, sr, U(R, 0.12, rep ? 0.22 : 0.3), L(R, 4000, 9000), U(R, 0.02, 0.05), 0.006, 0);
+    return finish(buf, sr);
+  };
+  /* ---- pneu : « thup » de caoutchouc très amorti (τd ≈ 3), claquement dans la gomme, premier jet d'air ---- */
+  const tyre = (R, sr) => {
+    const buf = make(sr, 0.25);
+    for (const f of [U(R, 110, 150), U(R, 200, 260), U(R, 330, 420)]) mode(buf, sr, 0.0005, f, 0.4 * Math.sqrt(150 / f), (3 / f) * U(R, 0.8, 1.3), 0);
+    noise(buf, sr, R, 0, 0.06, 0.6, 0.001, U(R, 0.008, 0.014), [['lp', 500, 0.7], ['hp', 80, 0.7]]);
+    noise(buf, sr, R, 0, 0.006, 0.3, 0.0002, 0.001, [['hp', 800, 0.7], ['lp', 3000, 0.7]]);
+    noise(buf, sr, R, 0.004, 0.14, 0.22, 0.008, 0.045, [['bp', U(R, 2500, 4000), 0.7]]);
+    return finish(buf, sr);
+  };
+  /* « tink » de jante en acier (2-3 modes de 1 à 3 kHz, τd 50-150) */
+  const rim = (R, sr) => {
+    const buf = make(sr, 0.4);
+    noise(buf, sr, R, 0, 0.004, 0.8, 0.0002, 0.001, [['hp', 1500, 0.7]]);
+    for (let i = 0; i < 3; i++) { const f = U(R, 1000, 3000); mode(buf, sr, 0.0003, f, U(R, 0.25, 0.45), U(R, 50, 150) / f, U(R, 0, 6.28)); }
+    return finish(buf, sr);
+  };
+  /* tintements de petits morceaux qui tombent (verre : te = 126/f ; plastique : plus mat) */
+  const bits = (buf, sr, R, n, t0, t1, glass, a0) => { for (let i = 0; i < n; i++) { const t = U(R, t0, t1), a = a0 * U(R, 0.3, 1); if (glass) { const f = L(R, 2500, 8000); mode(buf, sr, t, f, a, (126 / f) * U(R, 0.4, 0.8), U(R, 0, 6.28)); } else noise(buf, sr, R, t, 0.006, a, 0.0002, U(R, 0.001, 0.002), [['bp', U(R, 1500, 3500), 1.4]]); } };
+  /* phare en verre : crack, éclats, morceaux sur le pare-chocs puis au sol (~0,4 s pour 0,7 m) */
+  const lamp = (R, sr) => {
+    const buf = make(sr, 0.65);
+    noise(buf, sr, R, 0, 0.005, 1, 0.0002, 0.001, [['hp', 3500, 0.7]]);
+    noise(buf, sr, R, 0.001, 0.15, 0.5, 0.002, 0.03, [['hp', 2500, 0.7]], grains(R, 0.001, 0.004, 0.15));
+    bits(buf, sr, R, 30, 0.004, 0.3, true, 0.25); bits(buf, sr, R, 7, 0.36, 0.48, false, 0.2);
+    return finish(buf, sr);
+  };
+  /* feu arrière en plastique : craquement mat (τd ≈ 8, réglage), petits morceaux */
+  const tail = (R, sr) => {
+    const buf = make(sr, 0.55);
+    noise(buf, sr, R, 0, 0.006, 1, 0.0002, 0.0012, [['hp', 1200, 0.7]]);
+    for (let i = 0; i < 4; i++) { const f = U(R, 700, 2500); mode(buf, sr, 0.0004, f, 0.35, 8 / f, U(R, 0, 6.28)); }
+    bits(buf, sr, R, 9, 0.02, 0.2, false, 0.3); bits(buf, sr, R, 6, 0.36, 0.46, false, 0.18);
+    return finish(buf, sr);
+  };
+  /* rétroviseur : glace qui se fend, éclats, coque en plastique */
+  const mirror = (R, sr) => {
+    const buf = make(sr, 0.6);
+    noise(buf, sr, R, 0, 0.005, 1, 0.0002, 0.0012, [['hp', 2500, 0.7]]);
+    for (let i = 0; i < 2; i++) { const f = U(R, 900, 1600); mode(buf, sr, 0.0006, f, 0.3, 6 / f, 0); }
+    bits(buf, sr, R, 16, 0.003, 0.25, true, 0.22); bits(buf, sr, R, 5, 0.42, 0.52, true, 0.12);
+    return finish(buf, sr);
+  };
+  /* siège, garniture : « thup » mou de mousse et de tissu */
+  const soft = (R, sr) => {
+    const buf = make(sr, 0.12);
+    noise(buf, sr, R, 0, 0.06, 1, 0.001, U(R, 0.01, 0.018), [['lp', 600, 0.7], ['hp', 70, 0.7]]);
+    noise(buf, sr, R, 0, 0.005, 0.25, 0.0002, 0.001, [['hp', 3000, 0.7]]);
+    return finish(buf, sr);
+  };
+  const hissLoop = (R, sr) => { const b = make(sr, 1.0); for (let i = 0; i < b.length; i++) b[i] = (R() * 2 - 1) * 0.9; return b; };
+  return { prng, metal, tear, rattle, rico, buck, bird, glassBurst, windshield, tyre, rim, lamp, tail, mirror, soft, hissLoop };
+})();
+
+/* ---------- banque de tampons et lecture : retard du son (distance ÷ 340 m/s), 1/distance adouci, air qui coupe les aigus ---------- */
+const CarSnd = {
+  /* nom : [variantes, fabrication, volume relatif (réglage)] */
+  R: {
+    metal_pistol: [5, (R, sr) => CarDSP.metal(R, sr, 'pistol'), 0.85], metal_rifle: [5, (R, sr) => CarDSP.metal(R, sr, 'rifle'), 1.0],
+    metal_pellet: [3, (R, sr) => CarDSP.metal(R, sr, 'pellet'), 0.6], metal_thick: [4, (R, sr) => CarDSP.metal(R, sr, 'thick'), 0.8],
+    metal_roof: [4, (R, sr) => CarDSP.metal(R, sr, 'roof'), 0.85], tear: [5, (R, sr) => CarDSP.tear(R, sr, R() < 0.5), 0.42],
+    rattle: [5, CarDSP.rattle, 0.22], rico: [4, CarDSP.rico, 0.6], buck: [3, CarDSP.buck, 0.75], bird: [3, CarDSP.bird, 0.5],
+    glass: [3, CarDSP.glassBurst, 0.95], windshield: [4, (R, sr) => CarDSP.windshield(R, sr, false), 0.75], windshield_rep: [3, (R, sr) => CarDSP.windshield(R, sr, true), 0.65],
+    tyre: [4, CarDSP.tyre, 0.8], rim: [3, CarDSP.rim, 0.4], lamp: [3, CarDSP.lamp, 0.6], tail: [3, CarDSP.tail, 0.55], mirror: [3, CarDSP.mirror, 0.55],
+    soft: [3, CarDSP.soft, 0.5], hiss: [1, CarDSP.hissLoop, 1],
+  },
+  gain: 0.8, banks: new WeakMap(), last: {}, voices: 0, hisses: new Set(),
+  seed(name, i) { let h = 2166136261; for (let k = 0; k < name.length; k++) h = Math.imul(h ^ name.charCodeAt(k), 16777619); return (h ^ (i * 40503)) >>> 0; },
+  data(name, i, sr) { return this.R[name][1](CarDSP.prng(this.seed(name, i)), sr); },
+  build(ctx, name, i) { const d = this.data(name, i, ctx.sampleRate), b = ctx.createBuffer(1, d.length, ctx.sampleRate); if (b.copyToChannel) b.copyToChannel(d, 0); else b.getChannelData(0).set(d); return b; },
+  bank(ctx) { let b = this.banks.get(ctx); if (!b) { b = {}; this.banks.set(ctx, b); } return b; },
+  list(ctx, name) { const b = this.bank(ctx), L = b[name] || (b[name] = []); if (!L.length) L.push(this.build(ctx, name, 0)); return L; },
+  /* une variante manquante par appel : la fabrication s'étale sur plusieurs images au lieu d'un à-coup */
+  tick() { const ctx = SFX.tools().ctx; if (!ctx) return false; const b = this.bank(ctx); for (const n in this.R) { const L = b[n] || (b[n] = []); if (L.length < this.R[n][0]) { L.push(this.build(ctx, n, L.length)); return false; } } return true; },
+  ready() { const ctx = SFX.tools().ctx; if (!ctx) return false; const b = this.bank(ctx); return Object.keys(this.R).every((n) => b[n] && b[n].length >= this.R[n][0]); },
+  airLP(d) { // passe-bas de l'air (réglage tiré du tableau d'absorption) : rien jusqu'à 12 m, ~8 kHz à 25 m, ~3,3 kHz à 100 m, ~2 kHz à 300 m
+    const P = [[12, 20000], [25, 8000], [100, 3300], [300, 2000]]; if (d <= P[0][0]) return 20000; if (d >= 300) return 2000;
+    for (let i = 1; i < P.length; i++) if (d <= P[i][0]) { const k = Math.log(d / P[i - 1][0]) / Math.log(P[i][0] / P[i - 1][0]); return P[i - 1][1] * Math.pow(P[i][1] / P[i - 1][1], k); }
+    return 2000;
+  },
+  distGain(d) { return 1 / (1 + d / 9); }, // 1/distance adouci près de la voiture (réglage)
+  where(pos) { const W = Game.world, cam = W && W.camera; return { dist: cam ? cam.position.distanceTo(pos) : 10, pan: W ? W.pan(pos) : 0 }; },
+  /* joue un son de la banque au point touché ; o : vol, delay (s), rate, rev, dist, pan */
+  play(name, pos, o = {}) {
+    const T = SFX.tools(), ctx = T.ctx; if (!ctx || ctx.state !== 'running' || (typeof App !== 'undefined' && App.paused)) return null;
+    if (this.voices > 26 && !o.must) return null;
+    const L = this.list(ctx, name); let i = (Math.random() * L.length) | 0; if (L.length > 1 && i === this.last[name]) i = (i + 1) % L.length; this.last[name] = i;
+    const w = o.dist != null ? { dist: o.dist, pan: o.pan || 0 } : this.where(pos), dist = w.dist;
+    const t0 = ctx.currentTime + dist / 340 + (o.delay || 0);
+    const src = ctx.createBufferSource(); src.buffer = L[i]; src.playbackRate.value = (o.rate || 1) * rnd(0.965, 1.035);
+    let node = src; const lp = this.airLP(dist);
+    if (lp < 16000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.6; node.connect(f); node = f; }
+    const g = ctx.createGain(); g.gain.value = (o.vol ?? 1) * this.R[name][2] * this.gain * this.distGain(dist) * rnd(0.84, 1.1); node.connect(g);
+    T.route(g, 1, o.rev ?? 0.16, w.pan);
+    src.start(t0); this.voices++; src.onended = () => { this.voices--; };
+    return { t0, dist };
+  },
+  /* attaque enregistrée (planche « imp » : imp:metal, imp:glass, imp:wood…) jouée par le moteur SON (src/son.js) quand il est là.
+     Seule la tête de l'extrait est gardée (len, en s) : le claquement réel, sans la queue qui sonnerait comme une cloche ;
+     la résonance courte vient de la synthèse ci-dessus. Calée sur la même date que le son synthétisé (distance ÷ 340 m/s).
+     o : vol, len, delay, lp, hp, rate. Sans SON (build sans le module son) : rien, la synthèse suffit. */
+  REC: { 'imp:metal': 0.42, 'imp:glass': 0.5, 'imp:wood': 0.3, 'imp:dirt': 0.3 },
+  rec(key, pos, o = {}) {
+    if (typeof SON === 'undefined' || !SON.live || !SON.has || !SON.has(key)) return null;
+    const eng = SON.live, ctx = eng.ctx; if (!ctx || ctx.state !== 'running' || (typeof App !== 'undefined' && App.paused)) return null;
+    const list = SON.bank[key], vi = (Math.random() * list.length) | 0, e = list[vi];
+    const w = o.dist != null ? { dist: o.dist, pan: o.pan || 0 } : this.where(pos), lp = Math.min(o.lp || 20000, this.airLP(w.dist));
+    const filters = [['highpass', o.hp || 250, 0.7]]; if (lp < 16000) filters.push(['lowpass', lp, 0.6]);
+    const gain = (o.vol ?? 1) * (this.REC[key] || 0.4) * this.gain * this.distGain(w.dist) * rnd(0.85, 1.1) * clamp(0.5 / Math.max(0.05, e.peak), 0.3, 6);
+    const len = o.len || 0.05, bus = (eng.live && SON.core && SON.core.dry) || eng.worldIn;
+    return SON.play(eng, key, { vi, at: 'on', hitAt: ctx.currentTime + w.dist / 340 + (o.delay || 0), pre: 0.001, len, rate: (o.rate || 1) * rnd(0.96, 1.04), gain, pan: clamp(w.pan, -1, 1), filters, fadeIn: 0.0005, fadeOut: Math.min(0.03, len * 0.6), bus, wet: 0.08, cat: 'foley', cap: 8 });
+  },
+  /* fuite d'air : bruit en bande 2-8 kHz ; le bruit d'un jet varie comme la vitesse puissance 8 (Lighthill),
+     donc il s'éteint plus vite que la pression et descend dans l'aigu quand le pneu se vide */
+  hiss(pos, tau, strength) {
+    const T = SFX.tools(), ctx = T.ctx; if (!ctx || ctx.state !== 'running' || (typeof App !== 'undefined' && App.paused)) return null;
+    const w = this.where(pos), t0 = ctx.currentTime + w.dist / 340, end = t0 + Math.min(30, 2.6 * tau);
+    const src = ctx.createBufferSource(); src.buffer = this.list(ctx, 'hiss')[0]; src.loop = true; src.loopStart = 0; src.playbackRate.value = rnd(0.9, 1.1);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.9; bp.frequency.setValueAtTime(rnd(5200, 6200), t0); bp.frequency.setTargetAtTime(2600, t0 + 0.05, tau);
+    const lfo = ctx.createOscillator(); lfo.frequency.value = rnd(0.6, 1.5); const lg = ctx.createGain(); lg.gain.value = 380; lfo.connect(lg); lg.connect(bp.frequency);
+    const g = ctx.createGain(), peak = 0.3 * strength * this.gain * this.distGain(w.dist);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + 0.04); g.gain.setTargetAtTime(0, t0 + 0.05, tau / 2);
+    src.connect(hp); hp.connect(bp); let node = bp; const lp = this.airLP(w.dist);
+    if (lp < 16000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; node.connect(f); node = f; }
+    node.connect(g); T.route(g, 1, 0.06, w.pan);
+    src.start(t0); lfo.start(t0); src.stop(end); lfo.stop(end);
+    const h = { end, stop: (now) => { try { g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(0.0001, now + 0.06); src.stop(now + 0.08); lfo.stop(now + 0.08); } catch (e) { /* déjà arrêté */ } } };
+    this.hisses.add(h); src.onended = () => this.hisses.delete(h);
+    return h;
+  },
+  stopAll() { const ctx = SFX.tools().ctx; if (ctx) for (const h of this.hisses) h.stop(ctx.currentTime); this.hisses.clear(); },
+  /* rendu hors ligne (tests et mesures) : même tampon que dans le jeu, avec la chaîne de distance */
+  async render(name, i = 0, o = {}) {
+    const sr = o.sr || 48000, d = this.data(name, i, sr), dist = o.dist || 0, len = d.length + Math.round(sr * (dist / 340 + 0.02));
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, ctx = new OAC(1, len, sr);
+    const b = ctx.createBuffer(1, d.length, sr); b.getChannelData(0).set(d);
+    const src = ctx.createBufferSource(); src.buffer = b; let node = src; const lp = this.airLP(dist);
+    if (lp < 16000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.6; node.connect(f); node = f; }
+    const g = ctx.createGain(); g.gain.value = o.raw ? 1 : this.R[name][2] * this.gain * this.distGain(dist); node.connect(g); g.connect(ctx.destination);
+    src.start(dist / 340);
+    const out = await new Promise((res) => { ctx.oncomplete = (e) => res(e.renderedBuffer); const p = ctx.startRendering(); if (p && p.then) p.then(res); });
+    return out.getChannelData(0);
+  },
+};
+
+/* ---------- textures et données partagées : calculées une fois depuis la géométrie du modèle (commune à toutes les voitures) ---------- */
+const _vA = new THREE.Vector3(), _vB = new THREE.Vector3(), _vC = new THREE.Vector3(), _vD = new THREE.Vector3(), _vE = new THREE.Vector3(), _vF = new THREE.Vector3();
+const _mA = new THREE.Matrix4(), _mB = new THREE.Matrix4();
+const CarFX = {
+  shared: null,
+  /* composantes connexes d'une géométrie (sommets soudés par position), en coordonnées de la voiture */
+  comps(m, M) {
+    const g = m.geometry, pos = g.attributes.position, idx = g.index, nt = idx ? idx.count / 3 : pos.count / 3, v = _vA;
+    const id = new Map(), rep = new Int32Array(pos.count); let k = 0;
+    for (let i = 0; i < pos.count; i++) { const key = Math.round(pos.getX(i) * 1e4) + ':' + Math.round(pos.getY(i) * 1e4) + ':' + Math.round(pos.getZ(i) * 1e4); let r = id.get(key); if (r === undefined) { r = k++; id.set(key, r); } rep[i] = r; }
+    const par = new Int32Array(k); for (let i = 0; i < k; i++) par[i] = i;
+    const f = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+    const vi = (t, j) => (idx ? idx.getX(t * 3 + j) : t * 3 + j);
+    const un = (a, b) => { a = f(a); b = f(b); if (a !== b) par[a] = b; };
+    for (let t = 0; t < nt; t++) { un(rep[vi(t, 0)], rep[vi(t, 1)]); un(rep[vi(t, 1)], rep[vi(t, 2)]); }
+    const map = new Map();
+    for (let t = 0; t < nt; t++) { const r = f(rep[vi(t, 0)]); let c = map.get(r); if (!c) { c = { tris: [], bb: new THREE.Box3() }; map.set(r, c); } c.tris.push(t); for (let j = 0; j < 3; j++) c.bb.expandByPoint(v.fromBufferAttribute(pos, vi(t, j)).applyMatrix4(M)); }
+    return [...map.values()].map((c) => { c.c = c.bb.getCenter(new THREE.Vector3()); c.s = c.bb.getSize(new THREE.Vector3()); return c; });
+  },
+  /* sous-géométrie (attributs copiés un par un : ils peuvent être entrelacés, on lit avec getX/getY/getZ/getW) */
+  sub(g, tris) {
+    const idx = g.index, map = new Map(), order = [], index = [];
+    for (const t of tris) for (let j = 0; j < 3; j++) { const v = idx ? idx.getX(t * 3 + j) : t * 3 + j; let n = map.get(v); if (n === undefined) { n = order.length; map.set(v, n); order.push(v); } index.push(n); }
+    const out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'tangent', 'uv']) {
+      const a = g.attributes[name]; if (!a) continue; const s = a.itemSize, arr = new Float32Array(order.length * s);
+      order.forEach((v, i) => { arr[i * s] = a.getX(v); if (s > 1) arr[i * s + 1] = a.getY(v); if (s > 2) arr[i * s + 2] = a.getZ(v); if (s > 3) arr[i * s + 3] = a.getW(v); });
+      out.setAttribute(name, new THREE.BufferAttribute(arr, s));
+    }
+    out.setIndex(index); out.computeBoundingSphere(); out.computeBoundingBox();
+    return out;
+  },
+  /* retire des triangles de la géométrie commune (une seule fois) : chaque voiture reçoit sa propre copie de ces pièces */
+  cut(g, tris) {
+    const idx = g.index, nt = idx ? idx.count / 3 : g.attributes.position.count / 3, drop = new Set(tris), out = [];
+    for (let t = 0; t < nt; t++) if (!drop.has(t)) for (let j = 0; j < 3; j++) out.push(idx ? idx.getX(t * 3 + j) : t * 3 + j);
+    g.setIndex(out);
+  },
+  setup(car) {
+    const key = car.model || 'lada'; this.cache = this.cache || {}; if (this.cache[key]) return this.cache[key];
+    const by = {}; car.hitMeshes.forEach((m) => { by[m.name] = m; });
+    car.body.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(car.body.matrixWorld).invert();
+    const toCar = (m) => new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);
+    const S = { panes: {}, wheels: [], lamps: [], mirrors: [], hm: null };
+    /* roues : la gomme du pneu (environ 62 cm de haut, 22 cm de large) dans le bas de caisse */
+    const bot = by.Car_Bottom_0, Mb = toCar(bot);
+    const tyres = this.comps(bot, Mb).filter((c) => c.s.y > 0.55 && c.s.y < 0.7 && c.s.x > 0.15 && c.s.x < 0.3 && Math.abs(c.c.x) > 0.5);
+    tyres.forEach((c) => {
+      const geo = this.sub(bot.geometry, c.tris), n = geo.attributes.position.count, rest = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { _vA.fromBufferAttribute(geo.attributes.position, i).applyMatrix4(Mb); rest[i * 3] = _vA.x; rest[i * 3 + 1] = _vA.y; rest[i * 3 + 2] = _vA.z; }
+      S.wheels.push({ name: (c.c.z > 0 ? (c.c.x > 0 ? 'rf' : 'lf') : (c.c.x > 0 ? 'rr' : 'lr')), cx: c.c.x, cy: c.c.y, cz: c.c.z, r: c.s.y / 2, geo, rest, toMesh: new THREE.Matrix4().copy(Mb).invert(), tris: c.tris });
+    });
+    if (S.wheels.length === 4) this.cut(bot.geometry, S.wheels.flatMap((w) => w.tris)); else S.wheels = [];
+    /* autres voitures (tools/car_convert.mjs) : la gomme des quatre pneus est dans Car_Tyres_0, rangée par coin (un pneu peut compter plusieurs îlots) */
+    const tyM = by.Car_Tyres_0;
+    if (tyM && S.wheels.length !== 4) {
+      S.wheels = []; const Mt = toCar(tyM), g = tyM.geometry, pos = g.attributes.position, idx = g.index, nt = idx ? idx.count / 3 : pos.count / 3, Qd = {};
+      const vi = (t, j) => (idx ? idx.getX(t * 3 + j) : t * 3 + j);
+      for (let t = 0; t < nt; t++) { _vD.set(0, 0, 0); for (let j = 0; j < 3; j++) _vD.add(_vA.fromBufferAttribute(pos, vi(t, j)).applyMatrix4(Mt)); const k = (_vD.z > 0 ? (_vD.x > 0 ? 'rf' : 'lf') : (_vD.x > 0 ? 'rr' : 'lr')); (Qd[k] || (Qd[k] = [])).push(t); }
+      for (const k in Qd) {
+        const geo = this.sub(g, Qd[k]), n = geo.attributes.position.count, rest = new Float32Array(n * 3), bb = new THREE.Box3();
+        for (let i = 0; i < n; i++) { _vA.fromBufferAttribute(geo.attributes.position, i).applyMatrix4(Mt); rest[i * 3] = _vA.x; rest[i * 3 + 1] = _vA.y; rest[i * 3 + 2] = _vA.z; bb.expandByPoint(_vA); }
+        const c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+        S.wheels.push({ name: k, cx: c.x, cy: c.y, cz: c.z, r: Math.max(sz.y, sz.z) / 2, geo, rest, toMesh: new THREE.Matrix4().copy(Mt).invert(), tris: Qd[k], ref: 'Car_Tyres_0' });
+      }
+      if (S.wheels.length === 4) this.cut(g, S.wheels.flatMap((w) => w.tris)); else S.wheels = [];
+    }
+    /* profil de la caisse (autres voitures que la Lada) : remplace les cotes de la Lada écrites en dur dans zone(), wheelNear() et heightmap() */
+    if (key !== 'lada' && by.Car_CarBody_0) {
+      const bm = by.Car_CarBody_0, bb = new THREE.Box3(); bm.geometry.computeBoundingBox(); bb.copy(bm.geometry.boundingBox).applyMatrix4(toCar(bm));
+      const sidePane = car.hitMeshes.filter((m) => /^win_[lr][fr]$/.test(m.name)), wf = by.win_front, wr = by.win_rear, ext = (m, f) => { if (!m) return null; m.geometry.computeBoundingBox(); return new THREE.Box3().copy(m.geometry.boundingBox).applyMatrix4(toCar(m)); };
+      const belt = sidePane.length ? Math.min(...sidePane.map((m) => ext(m).min.y)) : bb.min.y + (bb.max.y - bb.min.y) * 0.62;
+      const W4 = S.wheels, zF = W4.length ? Math.max(...W4.map((w) => w.cz)) : bb.max.z * 0.6, zR = W4.length ? Math.min(...W4.map((w) => w.cz)) : bb.min.z * 0.6, r = W4.length ? W4[0].r : 0.3, cy = W4.length ? W4[0].cy : 0.3;
+      const ef = ext(wf), er = ext(wr);
+      S.prof = { hw: Math.max(-bb.min.x, bb.max.x), z0: bb.min.z, z1: bb.max.z, top: bb.max.y, belt, sill: cy + 0.05, zF, zR, r, wsZ: ef ? ef.max.z : bb.max.z * 0.4, rwZ: er ? er.min.z : bb.min.z * 0.4 };
+    }
+    /* feux : les quatre glaces transparentes (phares en verre à l'avant, feux en plastique à l'arrière) */
+    const tr = by.Car_Details_Transparent_0;
+    if (tr && !S.prof) { const Mt = toCar(tr); this.comps(tr, Mt).forEach((c) => S.lamps.push({ name: (c.c.z > 0 ? 'av' : 'ar') + (c.c.x > 0 ? 'd' : 'g'), head: c.c.z > 0, c: c.c.clone(), geo: this.sub(tr.geometry, c.tris) })); }
+    else if (tr) { const Mt = toCar(tr), G4 = {}; this.comps(tr, Mt).forEach((c) => { const k = (c.c.z > 0 ? 'av' : 'ar') + (c.c.x > 0 ? 'd' : 'g'), L = G4[k] || (G4[k] = { tris: [], c: new THREE.Vector3(), n: 0 }); L.tris.push(...c.tris); L.c.add(c.c); L.n++; });
+      for (const k in G4) { const L = G4[k]; S.lamps.push({ name: k, head: k[1] === 'v', c: L.c.multiplyScalar(1 / L.n), geo: this.sub(tr.geometry, L.tris) }); } }
+    /* rétroviseurs : la tête (environ 14 × 9 cm) au bout du bras ; la glace regarde vers l'arrière */
+    const det = by.Car_Details_0;
+    if (det && !S.prof) {
+      const Md = toCar(det), parts = this.comps(det, Md).filter((c) => Math.abs(c.c.x) > 0.76 && Math.abs(c.c.x) < 0.88 && c.c.y > 0.98 && c.c.y < 1.12 && c.c.z > 0.4 && c.c.z < 0.65 && c.s.x > 0.06 && c.s.x < 0.2);
+      const heads = [1, -1].map((sd) => { const L = parts.filter((c) => Math.sign(c.c.x) === sd); if (!L.length) return null; const bb = new THREE.Box3(); L.forEach((c) => bb.union(c.bb)); return { tris: L.flatMap((c) => c.tris), bb, c: bb.getCenter(new THREE.Vector3()), s: bb.getSize(new THREE.Vector3()) }; }).filter(Boolean); // coque et glace peuvent être deux morceaux
+      const pos = det.geometry.attributes.position, idx = det.geometry.index, tri = new THREE.Triangle(), nrm = new THREE.Vector3();
+      heads.forEach((c) => {
+        const glass = [], shell = [];
+        c.tris.forEach((t) => { const ia = idx ? idx.getX(t * 3) : t * 3, ib = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, ic = idx ? idx.getX(t * 3 + 2) : t * 3 + 2; tri.set(_vA.fromBufferAttribute(pos, ia).applyMatrix4(Md), _vB.fromBufferAttribute(pos, ib).applyMatrix4(Md), _vC.fromBufferAttribute(pos, ic).applyMatrix4(Md)); tri.getNormal(nrm); tri.getMidpoint(_vD); (Math.abs(nrm.z) > 0.75 && _vD.z < c.c.z ? glass : shell).push(t); });
+        S.mirrors.push({ name: c.c.x > 0 ? 'd' : 'g', c: c.c.clone(), shell: this.sub(det.geometry, glass.length >= 2 ? shell : c.tris), glass: glass.length >= 2 ? this.sub(det.geometry, glass) : null, tris: c.tris });
+      });
+      if (S.mirrors.length) this.cut(det.geometry, S.mirrors.flatMap((m) => m.tris));
+    }
+    /* vitres : repère du plan, UV planes pour les calques, triangles pour semer les granulés, contour pour la frange */
+    car.hitMeshes.filter((m) => /^win_/.test(m.name)).forEach((m) => { S.panes[m.name] = this.pane(m, toCar(m), m.name !== 'win_front'); });
+    S.hm = this.heightmap([by.Car_CarBody_0, by.Car_Interior_0, det, bot, by.Car_Underbody_0].filter(Boolean).map((m) => [m, toCar(m)]), S.wheels, S.prof);
+    S.paint = this.paintSampler(by.Car_CarBody_0);
+    return (this.cache[key] = S);
+  },
+  pane(m, M, tempered) {
+    const g = m.geometry, pos = g.attributes.position, idx = g.index, nt = idx ? idx.count / 3 : pos.count / 3, nv = pos.count;
+    const P = []; for (let i = 0; i < nv; i++) P.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(M));
+    const vi = (t, j) => (idx ? idx.getX(t * 3 + j) : t * 3 + j), tri = new THREE.Triangle(), n = new THREE.Vector3(), nn = new THREE.Vector3(), c = new THREE.Vector3();
+    const tris = new Float32Array(nt * 9), cum = new Float32Array(nt); let area = 0;
+    for (let t = 0; t < nt; t++) { const a = P[vi(t, 0)], b = P[vi(t, 1)], d = P[vi(t, 2)]; tri.set(a, b, d); const ar = tri.getArea(); area += ar; cum[t] = area; tri.getNormal(nn); if (nn.dot(n) < 0 && n.lengthSq() > 0) nn.negate(); n.addScaledVector(nn, ar); [a, b, d].forEach((p, j) => { tris[t * 9 + j * 3] = p.x; tris[t * 9 + j * 3 + 1] = p.y; tris[t * 9 + j * 3 + 2] = p.z; }); }
+    P.forEach((p) => c.add(p)); c.multiplyScalar(1 / nv); n.normalize();
+    if (n.dot(c.clone().setY(0)) < 0 && Math.abs(n.y) < 0.9) n.negate(); // normale vers l'extérieur de la voiture
+    const span = (ax) => { let a = 1e9, b = -1e9; P.forEach((p) => { const d = p.dot(ax); a = Math.min(a, d); b = Math.max(b, d); }); return b - a; };
+    const ax = V3(1, 0, 0), az = V3(0, 0, 1), base = span(az) > span(ax) ? az : ax;
+    const e1 = base.clone().addScaledVector(n, -base.dot(n)).normalize(), e2 = new THREE.Vector3().crossVectors(n, e1);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; const U2 = P.map((p) => { const d = p.clone().sub(c), u = d.dot(e1), v = d.dot(e2); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); return [u, v]; });
+    const mg = 0.01; u0 -= mg; v0 -= mg; u1 += mg; v1 += mg;
+    const W = tempered ? 512 : 1024, H = tempered ? 256 : 512, s = Math.min(W / (u1 - u0), H / (v1 - v0)), ox = (W - (u1 - u0) * s) / 2, oy = (H - (v1 - v0) * s) / 2;
+    const uv = new Float32Array(nv * 2); U2.forEach(([u, v], i) => { uv[i * 2] = (ox + (u - u0) * s) / W; uv[i * 2 + 1] = 1 - (oy + (v - v0) * s) / H; });
+    const og = new THREE.BufferGeometry(); og.setAttribute('position', pos); if (g.attributes.normal) og.setAttribute('normal', g.attributes.normal); og.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); if (idx) og.setIndex(idx);
+    // contour : arêtes qui n'appartiennent qu'à un triangle, chaînées
+    const key = (i) => Math.round(P[i].x * 1e4) + ':' + Math.round(P[i].y * 1e4) + ':' + Math.round(P[i].z * 1e4), kid = new Map(), K = []; for (let i = 0; i < nv; i++) { const k = key(i); if (!kid.has(k)) kid.set(k, i); K.push(kid.get(k)); }
+    const ec = new Map(); for (let t = 0; t < nt; t++) for (let j = 0; j < 3; j++) { const a = K[vi(t, j)], b = K[vi(t, (j + 1) % 3)], e = a < b ? a + '_' + b : b + '_' + a; ec.set(e, (ec.get(e) || 0) + 1); }
+    const adj = new Map(); ec.forEach((cnt, e) => { if (cnt !== 1) return; const [a, b] = e.split('_').map(Number); (adj.get(a) || adj.set(a, []).get(a)).push(b); (adj.get(b) || adj.set(b, []).get(b)).push(a); });
+    const px = (i) => [ox + (U2[i][0] - u0) * s, oy + (U2[i][1] - v0) * s];
+    let outline = [];
+    if (adj.size >= 3) { const st = adj.keys().next().value; let prev = -1, cur = st, guard = 0; do { outline.push(px(cur)); const nb = adj.get(cur).find((x) => x !== prev); prev = cur; cur = nb; } while (cur !== undefined && cur !== st && guard++ < 500); }
+    if (outline.length < 3) { // repli : enveloppe convexe des sommets projetés
+      const pts = U2.map((q, i) => px(i)).sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], hi = [];
+      pts.forEach((p) => { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }); pts.slice().reverse().forEach((p) => { while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); });
+      outline = lo.slice(0, -1).concat(hi.slice(0, -1));
+    }
+    const d = { tempered, tris, cum, area, c, n, e1, e2, u0, v0, s, ox, oy, W, H, og, outline, M };
+    if (tempered) { d.crazed = CarTex.crazed(d, false); d.fringe = CarTex.crazed(d, true); }
+    return d;
+  },
+  /* hauteur de la surface la plus haute sous la ceinture de caisse (1 m), cellules de 2,5 cm : là où les granulés se posent */
+  heightmap(list, wheels, P) {
+    const cs = 0.025, x0 = P ? -(P.hw + 0.06) : -1.05, z0 = P ? P.z0 - 0.06 : -2.45, nx = P ? Math.ceil(2 * (P.hw + 0.06) / cs) : 84, nz = P ? Math.ceil((P.z1 - P.z0 + 0.12) / cs) : 176, h = new Float32Array(nx * nz).fill(-1), YMAX = P ? P.belt + 0.04 : 1.0;
+    const tri = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
+      if (Math.min(ay, by, cy) > YMAX) return;
+      const minx = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / cs)), maxx = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - x0) / cs));
+      const minz = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / cs)), maxz = Math.min(nz - 1, Math.floor((Math.max(az, bz, cz) - z0) / cs));
+      const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(det) < 1e-9) return;
+      for (let iz = minz; iz <= maxz; iz++) for (let ix = minx; ix <= maxx; ix++) {
+        const px = x0 + (ix + 0.5) * cs, pz = z0 + (iz + 0.5) * cs;
+        const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / det, l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / det, l3 = 1 - l1 - l2;
+        if (l1 < -0.001 || l2 < -0.001 || l3 < -0.001) continue;
+        const y = l1 * ay + l2 * by + l3 * cy; if (y <= YMAX && y > h[iz * nx + ix]) h[iz * nx + ix] = y;
+      }
+    };
+    for (const [m, M] of list) {
+      const g = m.geometry, pos = g.attributes.position, idx = g.index, nt = idx ? idx.count / 3 : pos.count / 3, V = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) { _vA.fromBufferAttribute(pos, i).applyMatrix4(M); V[i * 3] = _vA.x; V[i * 3 + 1] = _vA.y; V[i * 3 + 2] = _vA.z; }
+      for (let t = 0; t < nt; t++) { const a = (idx ? idx.getX(t * 3) : t * 3) * 3, b = (idx ? idx.getX(t * 3 + 1) : t * 3 + 1) * 3, c = (idx ? idx.getX(t * 3 + 2) : t * 3 + 2) * 3; tri(V[a], V[a + 1], V[a + 2], V[b], V[b + 1], V[b + 2], V[c], V[c + 1], V[c + 2]); }
+    }
+    for (const w of wheels) { const g = w.geo, idx = g.index.array, R = w.rest; for (let t = 0; t < idx.length; t += 3) { const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3; tri(R[a], R[a + 1], R[a + 2], R[b], R[b + 1], R[b + 2], R[c], R[c + 1], R[c + 2]); } }
+    return { h, x0, z0, cs, nx, nz };
+  },
+  /* couleur de la peinture à l'endroit touché (texture de la carrosserie réduite une fois) */
+  paintSampler(m) {
+    let data = null, N = 64;
+    try { const img = m && m.material && m.material.map && m.material.map.image; if (img && img.width) { const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'); g.drawImage(img, 0, 0, N, N); data = g.getImageData(0, 0, N, N).data; } } catch (e) { data = null; }
+    return (uv) => { if (!data || !uv) return [0.5, 0.12, 0.08]; const fx = uv.x - Math.floor(uv.x), fy = uv.y - Math.floor(uv.y), i = ((Math.min(N - 1, (fy * N) | 0) * N) + Math.min(N - 1, (fx * N) | 0)) * 4; return [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255]; };
+  },
+};
+
+/* ---------- textures dessinées : trous d'entrée et de sortie, bosses, éraflures, toile d'araignée, verre trempé fracturé ---------- */
+const CarTex = {
+  /* contour irrégulier autour d'un centre */
+  blob(g, cx, cy, r0, r1, n, rot = 0) { g.beginPath(); for (let i = 0; i < n; i++) { const a = rot + (i / n) * TAU, r = rnd(r0, r1), x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.closePath(); },
+  /* trou d'entrée (rh = rayon du trou, 23 % de la largeur de la case) : cuvette, peinture écaillée, métal nu, lèvre repoussée */
+  entry(g, cx, cy, S, big) {
+    const rh = 0.115 * S;
+    let gr = g.createRadialGradient(cx, cy, rh * 0.9, cx, cy, rh * (big ? 3.4 : 2.3)); gr.addColorStop(0, 'rgba(0,0,0,0.45)'); gr.addColorStop(0.4, 'rgba(0,0,0,0.14)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, rh * 3.4, 0, TAU); g.fill();
+    const hx = cx - rh * 1.1, hy = cy - rh * 1.1; gr = g.createRadialGradient(hx, hy, 0, hx, hy, rh * 1.6); gr.addColorStop(0, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(hx, hy, rh * 1.6, 0, TAU); g.fill();
+    for (let i = 0; i < (big ? 6 : 3); i++) { const a = rnd(0, TAU), r = rh * rnd(2.0, 3.0); g.fillStyle = 'rgba(120,118,112,0.9)'; this.blob(g, cx + Math.cos(a) * r, cy + Math.sin(a) * r, rh * 0.08, rh * 0.22, 6); g.fill(); }
+    g.fillStyle = 'rgba(112,110,104,0.97)'; this.blob(g, cx, cy, rh * (big ? 1.55 : 1.22), rh * (big ? 2.25 : 1.5), 24); g.fill();
+    g.strokeStyle = 'rgba(235,190,175,0.45)'; g.lineWidth = 1.2; g.stroke();
+    g.fillStyle = 'rgba(176,176,170,1)'; this.blob(g, cx, cy, rh * 1.1, rh * (big ? 1.42 : 1.22), 18); g.fill();
+    gr = g.createRadialGradient(cx, cy, rh * 0.85, cx, cy, rh * 1.25); gr.addColorStop(0, 'rgba(40,40,40,1)'); gr.addColorStop(1, 'rgba(40,40,40,0)'); g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, rh * 1.25, 0, TAU); g.fill();
+    g.fillStyle = '#030303'; this.blob(g, cx, cy, rh * 0.92, rh * 1.02, 16); g.fill();
+  },
+  /* trou de sortie : pétales de tôle repoussés vers l'extérieur, trou déchiqueté, peinture fendue et arrachée */
+  exit(g, cx, cy, S, rifle) {
+    const rh = 0.15 * S, n = rifle ? 7 + ((Math.random() * 3) | 0) : 5 + ((Math.random() * 3) | 0), a0 = rnd(0, TAU);
+    g.strokeStyle = 'rgba(40,30,28,0.55)'; g.lineWidth = 1;
+    for (let i = 0; i < n * 2; i++) { const a = a0 + (i / (n * 2)) * TAU + rnd(-0.2, 0.2); let r = rh * 1.3, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; g.beginPath(); g.moveTo(x, y); const L = rh * rnd(1.4, 2.6); while (r < L) { r += rh * 0.25; const aa = a + rnd(-0.25, 0.25); x = cx + Math.cos(aa) * r; y = cy + Math.sin(aa) * r; g.lineTo(x, y); } g.stroke(); }
+    g.fillStyle = 'rgba(112,110,104,0.95)'; this.blob(g, cx, cy, rh * 1.5, rh * 2.1, 20); g.fill();
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * TAU + rnd(-0.15, 0.15), w = (TAU / n) * rnd(0.32, 0.48), L = rh * rnd(1.5, 2.3);
+      const bx = Math.cos(a), by = Math.sin(a), lx = cx + Math.cos(a - w) * rh * 0.7, ly = cy + Math.sin(a - w) * rh * 0.7, rx = cx + Math.cos(a + w) * rh * 0.7, ry = cy + Math.sin(a + w) * rh * 0.7, tx = cx + bx * L, ty = cy + by * L;
+      const lit = Math.cos(a + 2.3) * 0.5 + 0.5, gr = g.createLinearGradient(cx, cy, tx, ty); gr.addColorStop(0, `rgba(${(150 + lit * 70) | 0},${(150 + lit * 70) | 0},${(146 + lit * 70) | 0},1)`); gr.addColorStop(1, `rgba(${(80 + lit * 60) | 0},${(78 + lit * 60) | 0},${(74 + lit * 60) | 0},0.95)`);
+      g.fillStyle = gr; g.beginPath(); g.moveTo(lx, ly); g.lineTo(tx + by * rh * 0.12, ty - bx * rh * 0.12); g.lineTo(tx - by * rh * 0.1, ty + bx * rh * 0.1); g.lineTo(rx, ry); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(230,230,225,0.8)'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx, ly); g.lineTo(tx, ty); g.stroke();
+    }
+    g.fillStyle = '#030303'; this.blob(g, cx, cy, rh * 0.75, rh * 1.05, 14, a0); g.fill();
+  },
+  /* bosse sans trou (balle arrêtée de l'autre côté, ou plomb de grenaille) */
+  dent(g, cx, cy, S, small) {
+    const r = (small ? 0.12 : 0.3) * S;
+    let gr = g.createRadialGradient(cx + r * 0.25, cy + r * 0.25, 0, cx, cy, r); gr.addColorStop(0, 'rgba(0,0,0,0.38)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fill();
+    gr = g.createRadialGradient(cx - r * 0.35, cy - r * 0.35, 0, cx - r * 0.35, cy - r * 0.35, r * 0.6); gr.addColorStop(0, 'rgba(255,255,255,0.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(cx - r * 0.35, cy - r * 0.35, r * 0.6, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(112,110,104,0.95)'; this.blob(g, cx, cy, r * 0.12, r * (small ? 0.35 : 0.22), 10); g.fill();
+    if (!small) { g.strokeStyle = 'rgba(40,30,28,0.5)'; g.lineWidth = 1; for (let i = 0; i < 6; i++) { const a = rnd(0, TAU); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * r * rnd(0.4, 0.8), cy + Math.sin(a) * r * rnd(0.4, 0.8)); g.stroke(); } }
+  },
+  /* trou dans une garniture ou un siège : bord effiloché */
+  soft(g, cx, cy, S) {
+    const rh = 0.115 * S; g.strokeStyle = 'rgba(190,180,160,0.7)'; g.lineWidth = 1;
+    for (let i = 0; i < 26; i++) { const a = rnd(0, TAU); g.beginPath(); g.moveTo(cx + Math.cos(a) * rh, cy + Math.sin(a) * rh); g.lineTo(cx + Math.cos(a) * rh * rnd(1.3, 1.9), cy + Math.sin(a) * rh * rnd(1.3, 1.9)); g.stroke(); }
+    g.fillStyle = '#060606'; this.blob(g, cx, cy, rh * 0.85, rh * 1.05, 14); g.fill();
+  },
+  /* éraflure de ricochet : peinture arrachée en longueur, métal nu au centre (dessinée sur 86 % × 12 % de la case) */
+  skid(g, cx, cy, S) {
+    const L = 0.43 * S, w = 0.06 * S;
+    g.fillStyle = 'rgba(112,110,104,0.95)'; g.beginPath(); g.moveTo(cx - L, cy); for (let i = 0; i <= 20; i++) { const x = cx - L + (i / 20) * 2 * L; g.lineTo(x, cy - w * (0.5 + 0.5 * Math.sin((i / 20) * Math.PI)) * rnd(0.7, 1.1)); } for (let i = 20; i >= 0; i--) { const x = cx - L + (i / 20) * 2 * L; g.lineTo(x, cy + w * (0.5 + 0.5 * Math.sin((i / 20) * Math.PI)) * rnd(0.7, 1.1)); } g.closePath(); g.fill();
+    const gr = g.createLinearGradient(cx, cy - w * 0.5, cx, cy + w * 0.5); gr.addColorStop(0, 'rgba(150,150,145,0)'); gr.addColorStop(0.5, 'rgba(200,200,195,1)'); gr.addColorStop(1, 'rgba(150,150,145,0)'); g.fillStyle = gr; g.fillRect(cx - L * 0.85, cy - w * 0.5, L * 1.7, w);
+  },
+  atlas(draw) {
+    return canvasTex(512, 512, (g) => { g.clearRect(0, 0, 512, 512); for (let c = 0; c < 4; c++) { const x0 = (c % 2) * 256, y0 = 256 - Math.floor(c / 2) * 256; g.save(); g.beginPath(); g.rect(x0 + 4, y0 + 4, 248, 248); g.clip(); draw(g, c, x0 + 128, y0 + 128, 256); g.restore(); } });
+  },
+  /* verre trempé fracturé en dés : mosaïque de petits polygones (la vitre entière, ou la frange restée dans le cadre) */
+  crazed(d, fringe) {
+    return canvasTex(d.W, d.H, (g, W, H) => {
+      g.clearRect(0, 0, W, H); const O = d.outline, cell = Math.max(5, 0.011 * d.s);
+      const path = () => { g.beginPath(); O.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); };
+      g.save(); path(); g.clip();
+      g.fillStyle = fringe ? 'rgba(170,200,190,0.55)' : 'rgba(170,200,190,0.35)'; g.fillRect(0, 0, W, H);
+      g.strokeStyle = fringe ? 'rgba(235,245,240,0.85)' : 'rgba(235,245,240,0.75)'; g.lineWidth = 1;
+      for (let y = 0; y < H + cell; y += cell * rnd(0.8, 1.2)) { g.beginPath(); for (let x = -cell; x < W + cell; x += cell) g.lineTo(x, y + rnd(-0.3, 0.3) * cell); g.stroke(); let x = rnd(0, cell); while (x < W) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + rnd(-0.3, 0.3) * cell, y + cell); g.stroke(); x += cell * rnd(0.7, 1.4); } }
+      g.restore();
+      if (fringe) { // on efface l'intérieur : il ne reste qu'une bande déchiquetée de 1 à 4 cm le long du cadre
+        let cx = 0, cy = 0; O.forEach((p) => { cx += p[0]; cy += p[1]; }); cx /= O.length; cy /= O.length;
+        g.save(); g.globalCompositeOperation = 'destination-out'; g.beginPath();
+        const pts = []; for (let i = 0; i < O.length; i++) { const a = O[i], b = O[(i + 1) % O.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(L / (0.008 * d.s))); for (let j = 0; j < k; j++) pts.push([a[0] + (b[0] - a[0]) * (j / k), a[1] + (b[1] - a[1]) * (j / k)]); }
+        pts.forEach((p, i) => { const dx = cx - p[0], dy = cy - p[1], l = Math.hypot(dx, dy) || 1, ins = Math.min(l * 0.6, d.s * rnd(0.012, 0.038)), x = p[0] + (dx / l) * ins, y = p[1] + (dy / l) * ins; if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+        g.closePath(); g.fill(); g.restore();
+      }
+    }, { aniso: 4 });
+  },
+  /* toile d'araignée d'un pare-brise feuilleté : trou, verre pilé, fissures radiales et concentriques, voile blanchâtre */
+  web(g, x, y, R, rh) {
+    g.save(); g.translate(x, y);
+    let gr = g.createRadialGradient(0, 0, 0, 0, 0, R * 0.55); gr.addColorStop(0, 'rgba(232,240,240,0.32)'); gr.addColorStop(1, 'rgba(232,240,240,0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, R * 0.55, 0, TAU); g.fill();
+    const nr = 9 + ((Math.random() * 8) | 0), rays = [];
+    for (let i = 0; i < nr; i++) {
+      const a = (i / nr) * TAU + rnd(-0.18, 0.18), len = R * rnd(0.55, 1.15), pts = [[0, 0]]; let r = 0, aa = a;
+      while (r < len) { r += R * rnd(0.06, 0.14); aa += rnd(-0.12, 0.12); pts.push([Math.cos(aa) * r, Math.sin(aa) * r]); }
+      rays.push({ a, len, pts });
+      if (Math.random() < 0.4) { const p = pts[Math.min(pts.length - 1, 1 + ((Math.random() * (pts.length - 1)) | 0))], b = a + rnd(0.3, 0.6) * (Math.random() < 0.5 ? -1 : 1), bl = R * rnd(0.12, 0.3); rays.push({ a: b, len: 0, pts: [p, [p[0] + Math.cos(b) * bl, p[1] + Math.sin(b) * bl]] }); }
+    }
+    const stroke = (pts, w) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.strokeStyle = 'rgba(20,26,26,0.32)'; g.lineWidth = w + 1.4; g.stroke(); g.strokeStyle = 'rgba(240,248,248,0.92)'; g.lineWidth = w; g.stroke(); };
+    rays.forEach((r) => stroke(r.pts, 1.1));
+    const main = rays.filter((r) => r.len > 0).sort((p, q) => p.a - q.a), nc = 2 + ((Math.random() * 4) | 0);
+    for (let k = 1; k <= nc; k++) {
+      const rk = R * (0.15 + (0.75 * k) / (nc + 0.5)) * rnd(0.9, 1.1);
+      for (let i = 0; i < main.length; i++) {
+        const A = main[i], B = main[(i + 1) % main.length]; if (A.len < rk || B.len < rk || Math.random() > 0.75) continue;
+        const ca = Math.cos(A.a) * rk, sa = Math.sin(A.a) * rk, cb = Math.cos(B.a) * rk, sb = Math.sin(B.a) * rk, mid = (A.a + B.a + (B.a < A.a ? TAU : 0)) / 2;
+        g.beginPath(); g.moveTo(ca, sa); g.quadraticCurveTo(Math.cos(mid) * rk * rnd(1.02, 1.1), Math.sin(mid) * rk * rnd(1.02, 1.1), cb, sb);
+        g.strokeStyle = 'rgba(20,26,26,0.25)'; g.lineWidth = 2; g.stroke(); g.strokeStyle = 'rgba(238,246,246,0.8)'; g.lineWidth = 0.9; g.stroke();
+      }
+    }
+    for (let i = 0; i < 90; i++) { const a = rnd(0, TAU), r = rh * rnd(1, 2.6); g.fillStyle = `rgba(245,250,250,${rnd(0.35, 0.9)})`; g.fillRect(Math.cos(a) * r, Math.sin(a) * r, rnd(0.8, 2), rnd(0.8, 2)); }
+    gr = g.createRadialGradient(0, 0, rh, 0, 0, rh * 2.4); gr.addColorStop(0, 'rgba(230,238,238,0.75)'); gr.addColorStop(1, 'rgba(230,238,238,0)'); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rh * 2.4, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(6,8,8,0.95)'; this.blob(g, 0, 0, rh * 0.85, rh * 1.05, 12); g.fill();
+    g.restore();
+  },
+  _shared: null,
+  shared() {
+    if (this._shared) return this._shared;
+    const entry = this.atlas((g, c, x, y, S) => this.entry(g, x, y, S, c < 2));
+    const exit = this.atlas((g, c, x, y, S) => this.exit(g, x, y, S, c >= 2));
+    const misc = this.atlas((g, c, x, y, S) => (c === 0 ? this.dent(g, x, y, S, false) : c === 1 ? this.dent(g, x, y, S, true) : c === 2 ? this.soft(g, x, y, S) : this.skid(g, x, y, S)));
+    const mat = (map) => { const m = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8, roughness: 0.55, metalness: 0.25 });
+      m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <uv_pars_vertex>', '#include <uv_pars_vertex>\nattribute vec2 aCell;').replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_UV\n\tvUv = vUv * 0.5 + aCell;\n#endif'); };
+      m.customProgramCacheKey = () => 'carDecal'; return m; };
+    return (this._shared = {
+      entry: mat(entry), exit: mat(exit), misc: mat(misc),
+      cubeGeo: new THREE.BoxGeometry(1, 1, 1), cubeMat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1, metalness: 0.05, envMapIntensity: 2.2 }),
+    });
+  },
+};
+
+/* ---------- granulés de verre trempé et éclats : pool de petits cubes dessinés en une fois, sans allocation par image ----------
+   A (repère du groupe) : en vol et au sol ; B (repère de la caisse) : posés sur la voiture, ils suivent l'affaissement. */
+const carTRS = (e, o, x, y, z, rx, ry, rz, s, fl) => { // matrice translation × rotation (Euler XYZ) × échelle (s, s·fl, s)
+  const a = Math.cos(rx), b = Math.sin(rx), c = Math.cos(ry), d = Math.sin(ry), ce = Math.cos(rz), f = Math.sin(rz), ae = a * ce, af = a * f, be = b * ce, bf = b * f, sy = s * fl;
+  e[o] = c * ce * s; e[o + 1] = (af + be * d) * s; e[o + 2] = (bf - ae * d) * s; e[o + 3] = 0;
+  e[o + 4] = -c * f * sy; e[o + 5] = (ae - bf * d) * sy; e[o + 6] = (be + af * d) * sy; e[o + 7] = 0;
+  e[o + 8] = d * s; e[o + 9] = -b * c * s; e[o + 10] = a * c * s; e[o + 11] = 0;
+  e[o + 12] = x; e[o + 13] = y; e[o + 14] = z; e[o + 15] = 1;
+};
+class CarGlass {
+  constructor(dmg) {
+    const X = CarTex.shared(); this.d = dmg; this.cap = 1500; this.capB = 1200;
+    const mk = (cap, parent) => { const m = new THREE.InstancedMesh(X.cubeGeo, X.cubeMat, cap), c = new THREE.Color(1, 1, 1); for (let i = 0; i < cap; i++) m.setColorAt(i, c); m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); parent.add(m); return m; };
+    this.A = mk(this.cap, dmg.group); this.B = mk(this.capB, dmg.body);
+    const n = this.cap, F = (k) => new Float32Array(n * k);
+    this.p = F(3); this.v = F(3); this.r = F(3); this.w = F(3); this.cr = F(3); this.sz = F(1); this.fl = F(1); this.rel = F(1); this.age = F(1);
+    this.st = new Uint8Array(n); this.bo = new Uint8Array(n); this.act = new Int32Array(n); this.nAct = 0; this.next = 0; this.used = 0; this.nextB = 0; this.usedB = 0; this.t = 0; this.landT = []; this.col = new THREE.Color();
+  }
+  alloc() { for (let k = 0; k < 16; k++) { const i = this.next; this.next = (i + 1) % this.cap; const s = this.st[i]; if (s === 1 || s === 2) continue; if (i + 1 > this.used) { this.used = i + 1; this.A.count = this.used; } return i; } return -1; }
+  put(i, x, y, z, vx, vy, vz, s, fl, rel, r, g, b) {
+    const o = i * 3; this.p[o] = x; this.p[o + 1] = y; this.p[o + 2] = z; this.v[o] = vx; this.v[o + 1] = vy; this.v[o + 2] = vz;
+    this.r[o] = rnd(0, TAU); this.r[o + 1] = rnd(0, TAU); this.r[o + 2] = rnd(0, TAU); this.w[o] = rnd(-25, 25); this.w[o + 1] = rnd(-25, 25); this.w[o + 2] = rnd(-25, 25);
+    this.sz[i] = s; this.fl[i] = fl; this.rel[i] = rel; this.age[i] = 0; this.st[i] = 1; this.bo[i] = 0; this.cr[o] = r; this.cr[o + 1] = g; this.cr[o + 2] = b;
+    this.act[this.nAct++] = i; carTRS(this.A.instanceMatrix.array, i * 16, x, y, z, this.r[o], this.r[o + 1], this.r[o + 2], s, fl); this.A.setColorAt(i, this.col.setRGB(r, g, b));
+  }
+  /* vitre trempée : des centaines de dés semés sur toute la surface de la vitre ; ceux proches de l'impact partent dans le sens de la balle,
+     le reste s'effondre sur place ; la vitre se désagrège depuis le point touché (environ 4,5 m/s, réglage) */
+  spawnPane(pd, pc, dc, power) {
+    const N = Math.round(clamp(pd.area * 2600, 250, 900)), T = pd.tris, cum = pd.cum, tot = pd.area, bm = this.d.body.matrix.elements; let k = 0;
+    for (; k < N; k++) {
+      const i = this.alloc(); if (i < 0) break;
+      const rr = Math.random() * tot; let lo = 0, hi = cum.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < rr) lo = mid + 1; else hi = mid; }
+      let u = Math.random(), v = Math.random(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+      const o = lo * 9, x = T[o] + (T[o + 3] - T[o]) * u + (T[o + 6] - T[o]) * v, y = T[o + 1] + (T[o + 4] - T[o + 1]) * u + (T[o + 7] - T[o + 1]) * v, z = T[o + 2] + (T[o + 5] - T[o + 2]) * u + (T[o + 8] - T[o + 2]) * v;
+      const dd = Math.hypot(x - pc.x, y - pc.y, z - pc.z), imp = power * Math.exp(-dd / 0.13) + 0.2;
+      let vx = dc.x * imp + rnd(-0.3, 0.3), vy = dc.y * imp + rnd(-0.25, 0.3), vz = dc.z * imp + rnd(-0.3, 0.3);
+      if (dd < 0.12 && Math.random() < 0.15) { const kb = rnd(0.5, 2); vx = -dc.x * kb + rnd(-0.5, 0.5); vy = -dc.y * kb + rnd(0, 0.8); vz = -dc.z * kb + rnd(-0.5, 0.5); } // éclats renvoyés vers le tireur
+      const g = rnd(0.62, 0.74);
+      this.put(i, bm[0] * x + bm[4] * y + bm[8] * z + bm[12], bm[1] * x + bm[5] * y + bm[9] * z + bm[13], bm[2] * x + bm[6] * y + bm[10] * z + bm[14],
+        bm[0] * vx + bm[4] * vy + bm[8] * vz, bm[1] * vx + bm[5] * vy + bm[9] * vz, bm[2] * vx + bm[6] * vy + bm[10] * vz,
+        rnd(0.005, 0.0095), rnd(0.55, 0.95), this.t + 0.012 + dd / 4.5 + rnd(0, 0.025), g, g + 0.12, g + 0.07);
+    }
+    this.A.instanceMatrix.needsUpdate = true; if (this.A.instanceColor) this.A.instanceColor.needsUpdate = true;
+    return k;
+  }
+  /* éclats d'un phare, d'un feu ou d'un rétroviseur : plats, tirés près du point touché */
+  spawnShards(pc, dc, n, r, g, b, flat) {
+    const bm = this.d.body.matrix.elements;
+    for (let k = 0; k < n; k++) {
+      const i = this.alloc(); if (i < 0) break;
+      const x = pc.x + rnd(-0.03, 0.03), y = pc.y + rnd(-0.02, 0.02), z = pc.z + rnd(-0.03, 0.03), sp = rnd(0.3, 1.6), vx = dc.x * sp + rnd(-0.5, 0.5), vy = dc.y * sp + rnd(-0.1, 0.9), vz = dc.z * sp + rnd(-0.5, 0.5), sh = rnd(0.85, 1.15);
+      this.put(i, bm[0] * x + bm[4] * y + bm[8] * z + bm[12], bm[1] * x + bm[5] * y + bm[9] * z + bm[13], bm[2] * x + bm[6] * y + bm[10] * z + bm[14], bm[0] * vx + bm[4] * vy + bm[8] * vz, bm[1] * vx + bm[5] * vy + bm[9] * vz, bm[2] * vx + bm[6] * vy + bm[10] * vz, rnd(0.006, 0.016), flat, this.t, r * sh, g * sh, b * sh);
+    }
+    this.A.instanceMatrix.needsUpdate = true; if (this.A.instanceColor) this.A.instanceColor.needsUpdate = true;
+  }
+  toB(i) { // posé sur la voiture : passe dans le repère de la caisse
+    const o = i * 3, d = this.d; if (!this._invOk) { _mB.copy(d.body.matrix).invert(); this._invOk = true; }
+    const e = _mB.elements, x = this.p[o], y = this.p[o + 1], z = this.p[o + 2], j = this.nextB; this.nextB = (j + 1) % this.capB; if (j + 1 > this.usedB) { this.usedB = j + 1; this.B.count = this.usedB; }
+    carTRS(this.B.instanceMatrix.array, j * 16, e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14], this.r[o], this.r[o + 1], this.r[o + 2], this.sz[i], this.fl[i]);
+    this.B.setColorAt(j, this.col.setRGB(this.cr[o], this.cr[o + 1], this.cr[o + 2])); this.B.instanceMatrix.needsUpdate = true; this.B.instanceColor.needsUpdate = true;
+    carTRS(this.A.instanceMatrix.array, i * 16, 0, -10, 0, 0, 0, 0, 0, 1); this.st[i] = 0;
+  }
+  update(dt) {
+    this.t += dt; if (!this.nAct) return;
+    const d = this.d, A = this.A.instanceMatrix.array, drag = Math.exp(-0.6 * dt); let w = 0; this._invOk = false;
+    for (let k = 0; k < this.nAct; k++) {
+      const i = this.act[k], o = i * 3;
+      if (this.st[i] === 1) { if (this.t < this.rel[i]) { this.act[w++] = i; continue; } this.st[i] = 2; }
+      this.age[i] += dt;
+      this.v[o] *= drag; this.v[o + 2] *= drag; this.v[o + 1] = this.v[o + 1] * drag - 9.81 * dt;
+      let x = this.p[o] + this.v[o] * dt, y = this.p[o + 1] + this.v[o + 1] * dt, z = this.p[o + 2] + this.v[o + 2] * dt;
+      this.r[o] += this.w[o] * dt; this.r[o + 1] += this.w[o + 1] * dt; this.r[o + 2] += this.w[o + 2] * dt;
+      const half = this.sz[i] * 0.5 * this.fl[i], gh = d.surf(x, z);
+      if (y - half < gh) {
+        const sl = Math.hypot(d._gx, d._gz);
+        if (d._car && sl > 0.9 && this.age[i] < 1.6) { y = gh + half; this.v[o + 1] = 0; this.v[o] = (this.v[o] - (d._gx / sl) * 6.5 * dt) * 0.92; this.v[o + 2] = (this.v[o + 2] - (d._gz / sl) * 6.5 * dt) * 0.92; } // pente raide : il glisse (puis reste où il est)
+        else if (this.v[o + 1] < -0.7 && this.bo[i] < 2) { y = gh + half; this.v[o + 1] *= -0.28; this.v[o] *= 0.55; this.v[o + 2] *= 0.55; this.w[o] *= 0.5; this.w[o + 1] *= 0.5; this.w[o + 2] *= 0.5; this.bo[i]++; if (this.bo[i] === 1 && this.landT.length < 64) this.landT.push(this.t); }
+        else { // il se pose à plat
+          y = gh + half; this.st[i] = 3; this.r[o] = Math.random() < 0.5 ? 0 : Math.PI; this.r[o + 2] = Math.random() < 0.5 ? 0 : Math.PI;
+          this.p[o] = x; this.p[o + 1] = y; this.p[o + 2] = z;
+          if (d._car) { this.toB(i); continue; }
+        }
+      }
+      this.p[o] = x; this.p[o + 1] = y; this.p[o + 2] = z;
+      carTRS(A, i * 16, x, y, z, this.r[o], this.r[o + 1], this.r[o + 2], this.sz[i], this.fl[i]);
+      if (this.st[i] === 2) this.act[w++] = i;
+    }
+    this.nAct = w; this.A.instanceMatrix.needsUpdate = true;
+  }
+  clear() { this.st.fill(0); this.nAct = 0; this.next = 0; this.used = 0; this.nextB = 0; this.usedB = 0; this.A.count = 0; this.B.count = 0; this.landT = []; }
+  counts() { let fly = 0, rest = 0; for (let i = 0; i < this.used; i++) { if (this.st[i] === 1 || this.st[i] === 2) fly++; else if (this.st[i] === 3) rest++; } return { fly, ground: rest, onCar: this.usedB }; }
+}
+
+/* ---------- dégâts d'une voiture ---------- */
+/* réglages de jeu tirés des classes de pénétration du rapport (FM 3-06.11, Police Magazine) : pas des mesures.
+   [traverse la première paroi, ressort par la paroi opposée] ; vitesse gardée après une paroi */
+const CAR_PEN = { pistol: [0.8, 0.55], r556: [0.7, 0.45], r762: [0.97, 0.92], slug: [0.95, 0.6], buck: [0.3, 0.05], bird: [0, 0] };
+const CAR_KEEP = { pistol: 0.75, r556: 0.85, r762: 0.92, slug: 0.8, buck: 0.6, bird: 0.5 };
+const CAR_MAXDROP = 0.085; // affaissement d'un coin quand le pneu est à plat (le coin descend d'environ 6 cm, la jante reste au-dessus du sol)
+class CarDamage {
+  constructor(car) {
+    const S = (this.S = CarFX.setup(car)), X = CarTex.shared(), W = (this.world = car.world);
+    this.car = car; this.body = car.body; this.group = car.group; this.cosR = Math.cos(car.group.rotation.y); this.sinR = Math.sin(car.group.rotation.y);
+    const by = (this.by = {}); car.hitMeshes.forEach((m) => { by[m.name] = m; });
+    this.ray = new THREE.Raycaster(); this.ray.near = 0;
+    const reg = (m, part, surface) => { m.userData = { surface, owner: car, part }; m.castShadow = true; m.receiveShadow = true; car.hitMeshes.push(m); W.colliders.push(m); return m; };
+    const sib = (ref, geo, mat) => { const m = new THREE.Mesh(geo, mat || ref.material); m.position.copy(ref.position); m.quaternion.copy(ref.quaternion); m.scale.copy(ref.scale); ref.parent.add(m); return m; };
+    const bot = by.Car_Bottom_0, tr = by.Car_Details_Transparent_0, det = by.Car_Details_0;
+    this.tyres = S.wheels.map((wd) => { const mesh = reg(sib((wd.ref && by[wd.ref]) || bot, wd.geo.clone()), 'tyre_' + wd.name, 'rubber'); return { wd, mesh, geo: mesh.geometry, p: 1, leak: 0, drop: 0, holes: 0, nAcc: 0, hiss: [] }; });
+    this.lamps = S.lamps.map((ld) => ({ ld, mesh: reg(sib(tr, ld.geo), 'lamp_' + ld.name, 'glass'), broken: false }));
+    if (tr && this.lamps.length) tr.visible = false;
+    this.mirrors = S.mirrors.map((md) => ({ md, shell: reg(sib(det, md.shell), 'mirror_' + md.name, 'metal'), glass: md.glass ? reg(sib(det, md.glass), 'mirror_' + md.name, 'glass') : null, broken: false }));
+    this.panes = {};
+    for (const name in S.panes) {
+      const pd = S.panes[name], m = by[name]; if (!m) continue;
+      let cv = null, tex = pd.crazed;
+      if (!pd.tempered) { cv = document.createElement('canvas'); cv.width = pd.W; cv.height = pd.H; tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4; }
+      const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: pd.tempered ? 0.25 : 0.35, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+      const over = sib(m, pd.og, mat); over.visible = false; over.renderOrder = 3;
+      this.panes[name] = { name, pd, m, over, mat, cv, g: cv && cv.getContext('2d'), tex, broken: false, phase: 0, t: 0, hits: 0 };
+    }
+    this.dec = {};
+    [['entry', X.entry, 160], ['exit', X.exit, 120], ['misc', X.misc, 200]].forEach(([k, mat, cap]) => {
+      const geo = new THREE.PlaneGeometry(1, 1), cell = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); geo.setAttribute('aCell', cell);
+      const mesh = new THREE.InstancedMesh(geo, mat, cap); mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 2; this.body.add(mesh);
+      this.dec[k] = { mesh, cell, cap, next: 0, used: 0 };
+    });
+    this.glass = new CarGlass(this);
+    this.pathMeshes = [by.Car_CarBody_0, by.Car_Interior_0, det].filter(Boolean).concat(Object.values(this.panes).map((p) => p.m), this.lamps.map((l) => l.mesh), this.mirrors.flatMap((m) => [m.shell, m.glass].filter(Boolean)));
+    this.pel = null; this.pelDone = false; this.stats = { holes: 0, exits: 0, webs: 0, rico: 0 };
+    W._obsDirty = true;
+    /* préchauffage : les nouveaux matériaux sont dessinés deux images, invisibles, pour compiler leurs shaders dès le chargement
+       (sinon la première vitre cassée fige l'écran le temps de la compilation) */
+    this.warm = 2;
+    for (const k in this.dec) { const D = this.dec[k]; D.mesh.instanceMatrix.array.fill(0); D.mesh.count = 1; }
+    this.glass.A.instanceMatrix.array.fill(0); this.glass.B.instanceMatrix.array.fill(0); this.glass.A.count = 1; this.glass.B.count = 1;
+    for (const k in this.panes) { const P = this.panes[k]; P.mat.opacity = 0; P.over.visible = true; }
+  }
+  endWarm() {
+    for (const k in this.dec) { const D = this.dec[k]; D.mesh.count = D.used; }
+    this.glass.A.count = this.glass.used; this.glass.B.count = this.glass.usedB;
+    for (const k in this.panes) { const P = this.panes[k]; P.mat.opacity = 1; P.over.visible = P.broken || P.hits > 0; }
+  }
+  cls(b) { const t = b.type || {}; if (b.pellet) return t.id === 'bird' ? 'bird' : 'buck'; if (b.ammoKey === '12ga') return 'slug'; if (b.ammoKey === '5.56') return 'r556'; if (b.ammoKey === '7.62x39' || b.ammoKey === '.308') return 'r762'; return 'pistol'; }
+  /* diamètre du trou d'entrée dans une tôle mince : à peu près celui de la balle */
+  holeD(b, c) { if (c === 'slug') return 0.0185; if (c === 'buck') return 0.0088; if (c === 'bird') return 0.0025; return ({ '9x19': 0.0095, '.45': 0.0118, '.357': 0.0095, '5.56': 0.006, '7.62x39': 0.0082, '.308': 0.0082 })[b.ammoKey] || 0.009; }
+  inv() { this.body.updateMatrixWorld(true); return _mB.copy(this.body.matrixWorld).invert(); }
+  toCar(pW, out) { return out.copy(pW).applyMatrix4(this.inv()); }
+  dirToCar(dW, out) { return out.copy(dW).transformDirection(this.inv()); }
+  rawNormal(h, out) { return h.face ? out.copy(h.face.normal).transformDirection(h.object.matrixWorld) : out.set(0, 1, 0); }
+  /* calque dans le repère de la caisse ; « along » : étiré dans le sens de la balle (trou ovale d'un tir oblique, éraflure) */
+  decal(set, cell, pW, nW, dirW, sx, sy, along) {
+    const D = this.dec[set], i = D.next; D.next = (i + 1) % D.cap; if (i + 1 > D.used) { D.used = i + 1; D.mesh.count = D.used; }
+    const M = this.inv(), p = _vA.copy(pW).applyMatrix4(M), n = _vB.copy(nW).transformDirection(M), d = _vC.copy(dirW).transformDirection(M), x = _vD.copy(d).addScaledVector(n, -d.dot(n));
+    if (!along || x.lengthSq() < 1e-6) { const a = _vE.set(Math.abs(n.y) < 0.9 ? 0 : 1, Math.abs(n.y) < 0.9 ? 1 : 0, 0).cross(n).normalize(), bb = _vF.crossVectors(n, a), th = rnd(0, TAU); x.copy(a).multiplyScalar(Math.cos(th)).addScaledVector(bb, Math.sin(th)); }
+    x.normalize(); const y = _vE.crossVectors(n, x), e = D.mesh.instanceMatrix.array, o = i * 16;
+    e[o] = x.x * sx; e[o + 1] = x.y * sx; e[o + 2] = x.z * sx; e[o + 3] = 0; e[o + 4] = y.x * sy; e[o + 5] = y.y * sy; e[o + 6] = y.z * sy; e[o + 7] = 0;
+    e[o + 8] = n.x; e[o + 9] = n.y; e[o + 10] = n.z; e[o + 11] = 0; e[o + 12] = p.x + n.x * 0.0015; e[o + 13] = p.y + n.y * 0.0015; e[o + 14] = p.z + n.z * 0.0015; e[o + 15] = 1;
+    D.mesh.instanceMatrix.needsUpdate = true; D.cell.setXY(i, (cell % 2) * 0.5, Math.floor(cell / 2) * 0.5); D.cell.needsUpdate = true;
+  }
+  /* la balle continue (après la voiture, ou ricochet) */
+  cont(p, dir, b, k) {
+    const depth = (b.depth || 0) + 1; if (depth > 3) return null;
+    const nb = this.world.fire(_vA.copy(p).addScaledVector(dir, 0.012), dir.clone(), b.ammoKey, { mv: Math.max(40, b.speed * k), pellet: b.pellet, type: b.type });
+    if (nb) { nb.depth = depth; nb.fromCar = this.car; }
+    return nb;
+  }
+  hit(hit, b) {
+    const part = hit.object.userData.part || hit.object.name || '', W = this.world;
+    let label = null;
+    if (part.indexOf('win_') === 0) label = this.onPane(this.panes[part], hit.point, hit.normal, b.dir, b, false);
+    else if (part.indexOf('tyre_') === 0) label = this.onTyre(this.tyres.find((t) => t.mesh === hit.object), hit, b);
+    else if (part.indexOf('lamp_') === 0) label = this.onLamp(this.lamps.find((l) => l.mesh === hit.object), hit, b);
+    else if (part.indexOf('mirror_') === 0) label = this.onMirror(this.mirrors.find((m) => m.shell === hit.object || m.glass === hit.object), hit, b);
+    else if (part === 'Car_Interior_0') label = this.onSoft(hit, b);
+    else label = this.onMetal(hit, b, part);
+    if (label && !(b.depth > 0) && !(b.pellet && this.pelDone)) { if (b.pellet) this.pelDone = true; W.session.hit({ score: 1, label, kind: 'car', dist: hit.point.distanceTo(W.player.pos), target: this.car, fresh: true }); }
+    return true;
+  }
+  zone(lp, ln, part) {
+    const P = this.S.prof;
+    if (P) { // autres voitures : mêmes règles, cotes tirées de la géométrie (profil calculé dans CarFX.setup)
+      if (part === 'Car_Bottom_0') return this.wheelNear(lp) ? 'rim' : 'thick';
+      if (part !== 'Car_CarBody_0') return 'thick';
+      const ax = Math.abs(lp.x);
+      if (Math.abs(ln.y) > 0.6 && (lp.y > P.belt + 0.25 || lp.z > P.wsZ || lp.z < P.rwZ)) return 'roof'; // pavillon, capot, coffre
+      if (lp.y < P.sill) return 'thick'; // bas de caisse
+      if (ax > P.hw - 0.3 && lp.y > P.belt - 0.02) return 'thick'; // montants et encadrements des vitres
+      if (ax > P.hw - 0.3 && lp.z > P.zR + P.r + 0.12 && lp.z < P.zF - P.r - 0.1) return 'door';
+      return 'panel';
+    }
+    if (part === 'Car_Bottom_0') return this.wheelNear(lp) ? 'rim' : 'thick';
+    if (part !== 'Car_CarBody_0') return 'thick'; // pare-chocs, calandre, poignées : pièces épaisses
+    const ax = Math.abs(lp.x);
+    if (Math.abs(ln.y) > 0.6 && (lp.y > 1.3 || lp.z > 0.78 || lp.z < -1.55)) return 'roof'; // pavillon, capot, coffre : grands panneaux
+    if (lp.y < 0.36) return 'thick'; // bas de caisse
+    if (ax > 0.55 && (lp.y > 1.34 || (lp.y > 0.96 && ((lp.z > -0.34 && lp.z < -0.19) || (lp.z > 0.45 && lp.z < 0.85) || (lp.z < -1.04 && lp.z > -1.65))))) return 'thick'; // montants, encadrements
+    if (ax > 0.6 && lp.y < 0.98 && lp.z > -1.08 && lp.z < 0.56) return 'door';
+    return 'panel';
+  }
+  wheelNear(lp) { const P = this.S.prof, ax = P ? P.hw - 0.4 : 0.55, rr = P ? P.r * 0.68 : 0.2; for (const t of this.tyres) { const w = t.wd; if (Math.sign(lp.x) === Math.sign(w.cx) && Math.abs(lp.x) > ax && (lp.y - w.cy) ** 2 + (lp.z - w.cz) ** 2 < rr * rr) return t; } return null; }
+  /* écailles de peinture (couleur prise sur la texture) et étincelles seulement pour un noyau acier ou une balle très rapide */
+  chips(hit, b, c, n, out) {
+    const W = this.world, col = this.S.paint(hit.uv), fast = b.speed > 600, p = hit.point;
+    const nf = c === 'bird' ? (Math.random() < 0.3 ? 1 : 0) : fast ? 3 + ((Math.random() * 4) | 0) : Math.random() < 0.45 ? 1 + ((Math.random() * 2) | 0) : 0;
+    for (let i = 0; i < nf; i++) { const k = rnd(0.5, 2.2), dx = n.x * k + rnd(-0.8, 0.8), dy = n.y * k + rnd(0, 1.4), dz = n.z * k + rnd(-0.8, 0.8); W.fxN.spawn(p.x, p.y, p.z, dx, dy, dz, rnd(0.5, 1.1), rnd(0.007, 0.013), 0.006, 1, col[0] * 0.9, col[1] * 0.9, col[2] * 0.9, 0.9, 9); }
+    const steel = b.type && (b.type.ap || (b.ammoKey === '7.62x39' && b.type.id === 'fmj')); // M855 et balles perforantes à pénétrateur acier, 7,62×39 M43 à noyau d'acier doux
+    if ((steel && Math.random() < 0.6) || (b.speed > 880 && Math.random() < 0.25)) W.sparks(p, out || n, 4, 0.5);
+  }
+  onMetal(hit, b, part) {
+    const c = this.cls(b), dir = b.dir, n = hit.normal, nr = this.rawNormal(hit, _vA).clone();
+    if (part === 'Car_CarBody_0' && nr.dot(dir) > 0) { this.exitAt(hit.point, nr, dir, b, c, 1, 0); return 'Balle ressortie'; } // face intérieure de la coque : la balle vient de l'habitacle
+    const lp = this.toCar(hit.point, new THREE.Vector3()), ln = this.dirToCar(n, new THREE.Vector3()), cosI = clamp(-dir.dot(n), 0, 1), alpha = Math.asin(cosI) / DEG;
+    // incidence rasante : ricochet (angle critique 5-9° sur tôle automobile, AAFS 2018 ; une chance sur deux à l'angle critique)
+    if (c !== 'bird' && Math.random() < clamp(0.5 + (7 - alpha) / 4, 0, 1)) { this.ricochet(hit, b, c, n, alpha); return 'Ricochet sur la tôle'; }
+    const zone = this.zone(lp, ln, part), dist = hit.point.distanceTo(this.world.player.pos);
+    if (zone === 'rim') return this.onRim(hit, b, c, lp);
+    if (c === 'bird') { this.decal('misc', 1, hit.point, n, dir, 0.0045 / 0.24 * rnd(0.8, 1.3), 0.0045 / 0.24 * rnd(0.8, 1.3), false); this.pelSound(hit.point, c); this.chips(hit, b, c, n); return 'Grenaille sur la tôle'; }
+    const D = this.holeD(b, c), st = Math.min(2.2, 1 / Math.max(0.45, cosI)), q = D / 0.23, big = c === 'pistol' || c === 'slug' || c === 'buck';
+    this.decal('entry', big ? (Math.random() < 0.5 ? 0 : 1) : (Math.random() < 0.5 ? 2 : 3), hit.point, n, dir, q * st, q, st > 1.08); this.stats.holes++;
+    let pIn = CAR_PEN[c][0];
+    if (zone === 'thick') pIn *= c === 'r762' || c === 'slug' ? 0.85 : c === 'r556' ? 0.6 : 0.25; // montant, pare-chocs : il faut un fusil
+    if (zone === 'door' && c === 'pistol' && lp.y > 0.55 && lp.y < 0.92) pIn *= 0.75; // mécanisme de lève-vitre dans la portière
+    if (c === 'r556') pIn *= dist < 10 ? 0.6 : dist < 25 ? 0.85 : 1; // le 5,56 pénètre moins sous 25 m et se brise à 10 m (FM 3-06.11)
+    if (b.type && b.type.ap) pIn = Math.min(0.98, pIn * 1.15);
+    const into = Math.random() < pIn;
+    if (b.pellet) this.pelSound(hit.point, c);
+    else {
+      CarSnd.play(zone === 'thick' ? 'metal_thick' : zone === 'roof' ? 'metal_roof' : c === 'pistol' || c === 'slug' ? 'metal_pistol' : 'metal_rifle', hit.point, { vol: b.speed < 300 ? 0.8 : 1 });
+      CarSnd.rec('imp:metal', hit.point, { len: zone === 'thick' ? 0.035 : 0.05, lp: c === 'pistol' || c === 'slug' ? 9000 : 15000, rate: zone === 'roof' ? 0.92 : 1, vol: zone === 'thick' ? 0.8 : 1 }); // claquement réel, tête seulement
+      if (into && zone !== 'thick') CarSnd.play('tear', hit.point, { vol: c === 'pistol' ? 0.9 : 1.1 });
+      if (into && Math.random() < 0.75) CarSnd.play('rattle', hit.point);
+    }
+    this.chips(hit, b, c, n);
+    if (into) this.walk(hit.point, dir, b, c, CAR_KEEP[c], 0);
+    return into ? 'Tôle percée' : zone === 'thick' ? 'Balle arrêtée par un montant' : 'Balle restée dans la tôle';
+  }
+  /* sortie : pétales de tôle vers l'extérieur, trou plus grand que l'entrée ; la paroi opposée sonne aussi, un peu plus tard et plus bas */
+  exitAt(p, nOut, dir, b, c, k, delay) {
+    const D = this.holeD(b, c) * ({ pistol: rnd(1.3, 2.0), r556: rnd(1.6, 3.2), r762: rnd(1.4, 2.6), slug: rnd(1.3, 1.8), buck: rnd(1.2, 1.6) }[c] || 1.5), cosI = clamp(dir.dot(nOut), 0.2, 1), st = Math.min(2, 1 / Math.max(0.5, cosI)), q = D / 0.3;
+    this.decal('exit', c === 'r556' || c === 'r762' ? (Math.random() < 0.5 ? 2 : 3) : Math.random() < 0.5 ? 0 : 1, p, nOut, dir, q * st, q, st > 1.08); this.stats.exits++;
+    if (!b.pellet) { CarSnd.play(c === 'pistol' || c === 'slug' ? 'metal_pistol' : 'metal_rifle', p, { vol: 0.42, delay }); CarSnd.play('tear', p, { vol: 0.7, delay }); CarSnd.rec('imp:metal', p, { len: 0.035, vol: 0.4, delay, lp: 8000 }); }
+    const W = this.world; for (let i = 0; i < 4; i++) { const s = rnd(1, 3); W.fxN.spawn(p.x, p.y, p.z, dir.x * s + rnd(-0.6, 0.6), dir.y * s + rnd(0, 1), dir.z * s + rnd(-0.6, 0.6), rnd(0.4, 0.9), rnd(0.006, 0.012), 0.005, 1, 0.55, 0.55, 0.53, 0.8, 9); }
+    this.cont(p, dir, b, k);
+  }
+  /* trajet de la balle dans la voiture : vitres traversées de l'intérieur, sièges, paroi opposée (sortie ou balle arrêtée) */
+  walk(p0, dir, b, c, k, guard) {
+    if (guard > 2) return;
+    const ray = this.ray; ray.set(_vD.copy(p0).addScaledVector(dir, 0.004), dir); ray.far = 4.6;
+    const hits = ray.intersectObjects(this.pathMeshes, false); let last = p0, run = 0;
+    for (const h of hits) {
+      const o = h.object; if (!o.visible || h.distance < 0.003) continue;
+      const part = o.userData.part || o.name || ''; run = h.distance;
+      if (part.indexOf('win_') === 0) {
+        const P = this.panes[part]; if (!P || (P.broken && P.pd.tempered)) continue;
+        const nn = this.rawNormal(h, new THREE.Vector3()); if (nn.dot(dir) > 0) nn.negate();
+        this.onPane(P, h.point, nn, dir, b, true, run / Math.max(100, b.speed));
+        if (!P.pd.tempered) return this.walk(h.point, this.deflect(dir, false), b, c, k * 0.9, guard + 1);
+        k *= 0.92; last = h.point; continue;
+      }
+      if (part.indexOf('lamp_') === 0 || part.indexOf('mirror_') === 0) continue;
+      if (part === 'Car_Interior_0') { k *= 0.9; last = h.point; if ((c === 'buck' && Math.random() < 0.6) || (c === 'pistol' && Math.random() < 0.12)) return; continue; } // sièges et garnitures ralentissent la balle
+      const nr = this.rawNormal(h, new THREE.Vector3());
+      if (nr.dot(dir) > 0) { // paroi opposée vue de l'intérieur
+        let pOut = CAR_PEN[c][1]; if (b.type && b.type.ap) pOut = Math.min(0.97, pOut * 1.15);
+        if (Math.random() < pOut) this.exitAt(h.point, nr, dir, b, c, k * CAR_KEEP[c], run / Math.max(100, b.speed * k));
+        else { this.decal('misc', 0, h.point, nr, dir, rnd(0.016, 0.026) / 0.6, rnd(0.016, 0.026) / 0.6, false); } // bosse de l'intérieur, sans trou
+        return;
+      }
+      if (Math.random() < (c === 'r762' || c === 'slug' ? 0.7 : c === 'r556' ? 0.35 : 0.1)) { k *= 0.8; last = h.point; continue; } // plancher, tableau de bord : seul un fusil continue
+      return;
+    }
+    this.cont(last, dir, b, k); // ressort par une ouverture (vitre déjà cassée)
+  }
+  /* pare-brise feuilleté : la balle ressort déviée de ±5° au plus (vers le bas venant de l'extérieur, vers le haut depuis l'habitacle) */
+  deflect(dir, fromOutside) {
+    const th = rnd(1, 5) * DEG, px = _vF.set(0, fromOutside ? -1 : 1, 0); px.addScaledVector(dir, -px.dot(dir)); if (px.lengthSq() < 1e-6) px.set(1, 0, 0); px.normalize();
+    const r = _vE.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); r.addScaledVector(dir, -r.dot(dir)); if (r.lengthSq() > 1e-6) px.lerp(r.normalize(), 0.45).normalize();
+    return dir.clone().multiplyScalar(Math.cos(th)).addScaledVector(px, Math.sin(th)).normalize();
+  }
+  ricochet(hit, b, c, n, alpha) {
+    const dir = b.dir, W = this.world, a2 = (alpha * 0.5) * DEG, t = dir.clone().addScaledVector(n, -dir.dot(n)); if (t.lengthSq() < 1e-8) return; t.normalize();
+    const out = t.multiplyScalar(Math.cos(a2)).addScaledVector(n, Math.sin(a2)).normalize(); // repart à la moitié de l'angle d'arrivée (JSP 403)
+    const D = this.holeD(b, c), L = clamp(D * 0.5 / Math.max(0.06, Math.sin(alpha * DEG)), 0.02, 0.09);
+    this.decal('misc', 3, hit.point, n, dir, L / 0.86, Math.max(0.004, D * 1.1) / 0.12, true); this.stats.rico++;
+    if (!b.pellet) { CarSnd.play('rico', hit.point); if (Math.random() < 0.5) SFX.ricochet(hit.point.distanceTo(W.player.pos), W.pan(hit.point)); } else this.pelSound(hit.point, c);
+    this.chips(hit, b, c, n, out);
+    this.cont(hit.point, out, b, rnd(0.65, 0.9));
+  }
+  onRim(hit, b, c, lp) {
+    const t = this.wheelNear(lp); CarSnd.play('rim', hit.point); CarSnd.play('metal_thick', hit.point, { vol: 0.5 });
+    this.decal('misc', 1, hit.point, hit.normal, b.dir, 0.012 / 0.24, 0.012 / 0.24, false);
+    if (t && Math.random() < (c === 'r762' || c === 'slug' ? 0.7 : c === 'r556' ? 0.5 : 0.15)) this.puncture(t, hit.point, b, c, false, true); // la balle traverse le voile de la jante jusqu'à la chambre d'air
+    return 'Jante touchée';
+  }
+  onTyre(t, hit, b) {
+    if (!t) return null;
+    const c = this.cls(b), ln = this.dirToCar(hit.normal, new THREE.Vector3()), wall = Math.abs(ln.x) > 0.65;
+    this.puncture(t, hit.point, b, c, wall, false);
+    const W = this.world, back = b.dir.clone().negate(), p = hit.point;
+    for (let i = 0; i < 10; i++) { const d = back.clone().multiplyScalar(rnd(0.3, 1.6)).add(V3(rnd(-1, 1), rnd(-0.2, 1.2), rnd(-1, 1))); W.fxN.spawn(p.x, p.y, p.z, d.x, d.y, d.z, rnd(0.4, 0.9), rnd(0.01, 0.02), 0.008, 1, 0.07, 0.07, 0.07, 0.7, 9); }
+    W.puff(p, back, 0.25, [0.42, 0.4, 0.37], 2);
+    return 'Pneu crevé';
+  }
+  /* crevaison : le pneu se vide (pression exponentielle ; plusieurs trous additionnent leurs fuites) ; un flanc fuit plus vite que la bande de roulement */
+  puncture(t, p, b, c, wall, viaRim) {
+    const TT = { pistol: [9, 4.5], r556: [5, 3], r762: [5, 3], slug: [3, 2.5], buck: [7, 5], bird: [30, 18] }[c], tau = TT[wall ? 1 : 0] * rnd(0.85, 1.2);
+    t.leak += 1 / tau; t.holes++; this.car.flat[t.wd.name] = true;
+    if (!b.pellet || !this.pelTyre) { CarSnd.play('tyre', p, { vol: viaRim ? 0.6 : 1 }); if (!viaRim) CarSnd.rec('imp:wood', p, { len: 0.04, lp: 1600, hp: 120, rate: 0.8, vol: 0.6 }); /* « toc » sourd de la gomme */ if ((c === 'r556' || c === 'r762') && !viaRim && Math.random() < 0.3) CarSnd.play('rim', p, { vol: 0.8 }); if (b.pellet) this.pelTyre = true; }
+    if (t.hiss.length < 3) t.hiss.push(CarSnd.hiss(p, tau, wall ? 1 : c === 'pistol' ? 0.55 : c === 'bird' ? 0.25 : 0.8));
+  }
+  onPane(P, pW, nW, dir, b, fromPath, delay = 0) {
+    if (!P) return null;
+    const c = this.cls(b), W = this.world;
+    if (P.pd.tempered) {
+      if (P.broken) return null;
+      P.broken = true; P.m.visible = false; P.mat.map = P.pd.crazed; P.over.visible = true; P.phase = 1; P.t = 0;
+      const pc = this.toCar(pW, new THREE.Vector3()), dc = this.dirToCar(dir, new THREE.Vector3());
+      const n = this.glass.spawnPane(P.pd, pc, dc, c === 'r556' || c === 'r762' ? 4 : c === 'slug' ? 5 : 2.5);
+      if (!(b.pellet && this.pelGlass)) { CarSnd.play('glass', pW, { delay, vol: n > 600 ? 1.05 : 0.95, rev: 0.22 }); CarSnd.rec('imp:glass', pW, { len: 0.06, delay, hp: 600 }); if (b.pellet) this.pelGlass = true; }
+      for (let i = 0; i < 26; i++) { const s = rnd(0.5, 3), d = i < 18 ? 1 : -0.6; W.fxN.spawn(pW.x, pW.y, pW.z, dir.x * s * d + rnd(-0.8, 0.8), dir.y * s * d + rnd(-0.3, 1), dir.z * s * d + rnd(-0.8, 0.8), rnd(0.3, 0.8), rnd(0.006, 0.012), 0.004, 1, 0.85, 0.95, 0.92, 0.7, 9); }
+      W.puff(pW, nW, 0.12, [0.92, 0.96, 0.95], 2);
+      if (!fromPath) this.walk(pW, dir, b, c, 0.92, 0);
+      return 'Vitre éclatée';
+    }
+    this.web(P, pW, b, c);
+    if (!(b.pellet && this.pelGlass)) { CarSnd.play(P.hits > 1 ? 'windshield_rep' : 'windshield', pW, { delay }); CarSnd.rec('imp:glass', pW, { len: 0.025, delay, lp: 6500, vol: 0.7 }); if (b.pellet) this.pelGlass = true; } // feuilleté : claquement sec et étouffé, pas de cascade
+    W.puff(pW, nW, 0.1, [0.9, 0.93, 0.93], 2);
+    for (let i = 0; i < 6; i++) W.fxN.spawn(pW.x, pW.y, pW.z, nW.x * rnd(0.2, 1) + rnd(-0.3, 0.3), rnd(-0.2, 0.6), nW.z * rnd(0.2, 1) + rnd(-0.3, 0.3), rnd(0.3, 0.7), 0.005, 0.003, 1, 0.9, 0.95, 0.95, 0.6, 9);
+    if (!fromPath) this.walk(pW, this.deflect(dir, true), b, c, 0.88, 1);
+    return 'Pare-brise étoilé';
+  }
+  /* toile d'araignée dessinée dans la texture du pare-brise, à la taille de la balle */
+  web(P, pW, b, c) {
+    const pd = P.pd, q = this.toCar(pW, _vA).sub(pd.c), u = q.dot(pd.e1), v = q.dot(pd.e2), x = pd.ox + (u - pd.u0) * pd.s, y = pd.oy + (v - pd.v0) * pd.s;
+    const R = { pistol: rnd(0.07, 0.11), r556: rnd(0.08, 0.13), r762: rnd(0.09, 0.15), slug: rnd(0.14, 0.2), buck: rnd(0.03, 0.06), bird: rnd(0.012, 0.025) }[c] * pd.s;
+    CarTex.web(P.g, x, y, R, Math.max(1.5, this.holeD(b, c) * 0.5 * pd.s)); P.tex.needsUpdate = true; P.over.visible = true; P.hits++; this.stats.webs++;
+  }
+  onLamp(L, hit, b) {
+    if (!L || L.broken) return null;
+    L.broken = true; L.mesh.visible = false; const head = L.ld.head;
+    this.glass.spawnShards(this.toCar(hit.point, new THREE.Vector3()), this.dirToCar(b.dir, new THREE.Vector3()), head ? 26 : 18, head ? 0.85 : 0.75, head ? 0.9 : 0.08, head ? 0.92 : 0.05, 0.3);
+    CarSnd.play(head ? 'lamp' : 'tail', hit.point);
+    this.walk(hit.point, b.dir, b, this.cls(b), 0.9, 1);
+    return head ? 'Phare cassé' : 'Feu arrière cassé';
+  }
+  onMirror(M, hit, b) {
+    if (!M) return null;
+    this.decal('misc', 2, hit.point, hit.normal, b.dir, 0.008 / 0.23, 0.008 / 0.23, false);
+    if (M.broken) { CarSnd.play('tail', hit.point, { vol: 0.6 }); this.cont(hit.point, b.dir, b, 0.85); return 'Rétroviseur touché'; }
+    M.broken = true; if (M.glass) M.glass.visible = false; else M.shell.visible = false;
+    this.glass.spawnShards(this.toCar(hit.point, new THREE.Vector3()), this.dirToCar(b.dir, new THREE.Vector3()), 16, 0.8, 0.82, 0.85, 0.2);
+    CarSnd.play('mirror', hit.point); this.cont(hit.point, b.dir, b, 0.85);
+    return 'Rétroviseur cassé';
+  }
+  onSoft(hit, b) {
+    const W = this.world, c = this.cls(b);
+    this.decal('misc', 2, hit.point, hit.normal, b.dir, this.holeD(b, c) / 0.23, this.holeD(b, c) / 0.23, false);
+    if (!b.pellet) CarSnd.play('soft', hit.point);
+    W.puff(hit.point, hit.normal, 0.15, [0.62, 0.58, 0.52], 2);
+    this.walk(hit.point, b.dir, b, c, 0.85, 1);
+    return 'Habitacle touché';
+  }
+  /* plombs d'une même cartouche : un seul son pour la gerbe (ils arrivent en quelques millisecondes) */
+  pelSound(p, c) { const P = this.pel || (this.pel = { n: 0, x: 0, y: 0, z: 0, c }); P.n++; P.x += p.x; P.y += p.y; P.z += p.z; }
+  flushPel() {
+    const P = this.pel; this.pel = null; this.pelDone = false; this.pelGlass = false; this.pelTyre = false; if (!P) return;
+    _vA.set(P.x / P.n, P.y / P.n, P.z / P.n);
+    CarSnd.play(P.c === 'bird' ? 'bird' : P.n >= 3 ? 'buck' : 'metal_pellet', _vA, { vol: Math.min(1.2, 0.6 + P.n * 0.08) });
+    if (P.c !== 'bird') CarSnd.rec('imp:metal', _vA, { len: 0.04, vol: Math.min(1, 0.5 + P.n * 0.06), lp: 8000 });
+    if (P.c !== 'bird' && Math.random() < 0.6) CarSnd.play('rattle', _vA, { vol: 0.8 });
+  }
+  /* hauteur sous un granulé (repère du groupe) et pente de la voiture à cet endroit */
+  surf(x, z) {
+    const H = this.S.hm, ground = Math.abs(this.group.position.x + this.cosR * x + this.sinR * z) < 3.5 ? 0.012 : 0;
+    this._gx = 0; this._gz = 0; this._car = false;
+    const ix = Math.floor((x - H.x0) / H.cs), iz = Math.floor((z - H.z0) / H.cs);
+    if (ix < 1 || iz < 1 || ix >= H.nx - 1 || iz >= H.nz - 1) return ground;
+    const h = H.h[iz * H.nx + ix]; if (h < 0) return ground;
+    const sag = this.body.position.y, hh = h + sag; if (hh <= ground + 0.01) return ground;
+    const g0 = ground - sag, nx = H.nx, A = H.h, v1 = A[iz * nx + ix + 1], v0 = A[iz * nx + ix - 1], w1 = A[(iz + 1) * nx + ix], w0 = A[(iz - 1) * nx + ix];
+    this._gx = ((v1 < 0 ? g0 : v1) - (v0 < 0 ? g0 : v0)) / (2 * H.cs); this._gz = ((w1 < 0 ? g0 : w1) - (w0 < 0 ? g0 : w0)) / (2 * H.cs); this._car = true;
+    return hh;
+  }
+  /* assiette de la caisse : plan des quatre coins (moindres carrés) */
+  pose() {
+    let a = 0, bx = 0, cz = 0; for (const t of this.tyres) { a += t.drop; bx += Math.sign(t.wd.cx) * t.drop; cz += Math.sign(t.wd.cz) * t.drop; }
+    if (!this.tyres.length) return; const X = Math.abs(this.tyres[0].wd.cx), Z = Math.abs(this.tyres[0].wd.cz);
+    this.body.position.y = -a / 4; this.body.rotation.set(cz / (4 * Z), 0, -bx / (4 * X)); this.body.updateMatrix(); this.body.updateMatrixWorld(true);
+  }
+  /* pneu écrasé : la gomme qui passerait sous le sol est ramenée au sol et le flanc gonfle sur les côtés */
+  deform(t) {
+    const wd = t.wd, R = wd.rest, M = wd.toMesh.elements, e = this.body.matrix.elements, pos = t.geo.attributes.position.array, n = R.length / 3, k = t.drop / CAR_MAXDROP;
+    for (let i = 0; i < n; i++) {
+      let x = R[i * 3], y = R[i * 3 + 1]; const z = R[i * 3 + 2], h = e[1] * x + e[5] * y + e[9] * z + e[13], sd = x > wd.cx ? 1 : -1;
+      if (h < 0) { const dy = -h / e[5]; y += dy; x += sd * dy * 0.45; } else if (k > 0 && h < 0.07) { const s = 1 - h / 0.07; x += sd * 0.02 * k * s * s; }
+      pos[i * 3] = M[0] * x + M[4] * y + M[8] * z + M[12]; pos[i * 3 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; pos[i * 3 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+    }
+    t.geo.attributes.position.needsUpdate = true;
+    if ((t.nAcc = (t.nAcc + 1) % 6) === 0) t.geo.computeVertexNormals();
+  }
+  update(dt) {
+    if (this.warm > 0 && --this.warm === 0) this.endWarm();
+    this.flushPel();
+    for (const k in this.panes) { const P = this.panes[k]; if (P.phase === 1 && (P.t += dt) > 0.16) { P.phase = 2; P.mat.map = P.pd.fringe; } } // la mosaïque fissurée tombe : il reste la frange
+    let moved = false;
+    for (const t of this.tyres) if (t.leak > 0 && t.p > 0.003) { t.p *= Math.exp(-t.leak * dt); t.drop = CAR_MAXDROP * (1 - t.p) * (1 - t.p); moved = true; }
+    if (moved) { this.pose(); for (const t of this.tyres) this.deform(t); }
+    this.glass.update(dt);
+  }
+  silence() { const ctx = SFX.tools().ctx; for (const t of this.tyres) { if (ctx) t.hiss.forEach((h) => h && h.stop(ctx.currentTime)); t.hiss = []; } }
+  reset() {
+    this.silence(); if (this.warm > 0) { this.warm = 0; this.endWarm(); }
+    for (const t of this.tyres) { t.p = 1; t.leak = 0; t.drop = 0; t.holes = 0; t.geo.attributes.position.array.set(t.wd.geo.attributes.position.array); t.geo.attributes.position.needsUpdate = true; t.geo.attributes.normal.array.set(t.wd.geo.attributes.normal.array); t.geo.attributes.normal.needsUpdate = true; }
+    this.body.position.set(0, 0, 0); this.body.rotation.set(0, 0, 0); this.body.updateMatrix(); this.body.updateMatrixWorld(true);
+    for (const k in this.panes) { const P = this.panes[k]; P.broken = false; P.m.visible = true; P.over.visible = false; P.phase = 0; P.hits = 0; P.mat.map = P.pd.tempered ? P.pd.crazed : P.tex; if (P.g) { P.g.clearRect(0, 0, P.cv.width, P.cv.height); P.tex.needsUpdate = true; } }
+    this.lamps.forEach((l) => { l.broken = false; l.mesh.visible = true; });
+    this.mirrors.forEach((m) => { m.broken = false; m.shell.visible = true; if (m.glass) m.glass.visible = true; });
+    for (const k in this.dec) { const D = this.dec[k]; D.next = 0; D.used = 0; D.mesh.count = 0; }
+    this.glass.clear(); this.pel = null; this.stats = { holes: 0, exits: 0, webs: 0, rico: 0 };
+  }
+}
+
+/* ---------- garage : modèles CC-BY 4.0 (crédits complets dans assets/manifest.json, clé credits) ----------
+   box : emprise au sol [x0, x1, z0, z1] mesurée sur le modèle converti (tools/car_convert.mjs), pour la marche libre. */
+const CAR_MODELS = {
+  lada: { name: 'Lada 2107', short: 'Lada', file: 'web/car/car.json', box: null },
+  logan: { name: 'Logan 2004', short: 'Logan', file: 'web/car_logan/car_logan.json', box: [-0.99, 0.98, -2.15, 2.14] },
+  punto: { name: 'Punto GT 1995', short: 'Punto', file: 'web/car_punto/car_punto.json', box: [-0.97, 0.97, -1.77, 2.02] },
+  cutlass: { name: 'Cutlass 1971', short: 'Cutlass', file: 'web/car_cutlass/car_cutlass.json', box: [-0.99, 0.99, -2.71, 2.51] },
+  mazda: { name: 'Mazda E2200', short: 'Mazda', file: 'web/car_mazda/car_mazda.json', box: [-0.9, 0.9, -2.4, 2.16] },
+};
+(() => {
+  const cache = {}; CarAsset.next = null;
+  CarAsset.load = function () {
+    const id = CAR_MODELS[this.next] ? this.next : 'lada'; this.next = null; if (cache[id]) return cache[id];
+    const M = CAR_MODELS[id], dir = M.file.replace(/[^/]+$/, '');
+    return (cache[id] = (async () => { const r = await fetch(Assets.base + M.file); if (!r.ok) { delete cache[id]; throw new Error('HTTP ' + r.status); } const g = await Import.parse(await r.arrayBuffer(), Assets.base + dir); return g.scene; })());
+  };
+  const ob0 = CarTarget.prototype.obstacle;
+  CarTarget.prototype.obstacle = function () {
+    const M = CAR_MODELS[this.model]; if (!M || !M.box) return ob0.call(this);
+    const g = this.group, b = new THREE.Box3(), [x0, x1, z0, z1] = M.box; g.updateMatrixWorld(true);
+    [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].forEach(([x, z]) => b.expandByPoint(V3(x, 0, z).applyMatrix4(g.matrixWorld)));
+    return { x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z };
+  };
+})();
+
+/* ---------- branchement sur CarTarget et sur le mode « Voiture à cribler » ---------- */
+(() => {
+  const P = CarTarget.prototype, h0 = P.onHit, r0 = P.reset, u0 = P.update;
+  P.v21 = function () { if (this.dmg === undefined && this.hitMeshes.length >= 6) { try { this.dmg = new CarDamage(this); } catch (e) { console.warn('Voiture V21 :', e && e.message); this.dmg = null; } } return this.dmg; };
+  P.onHit = function (hit, b) { const d = this.v21(); return d ? d.hit(hit, b) : h0.call(this, hit, b); };
+  P.reset = function () { const d = this.dmg; if (!d) return r0.call(this); d.reset(); this.flat = {}; this.cracks = []; this.wob = 0; };
+  P.update = function (dt) { const d = this.v21(); if (!d) return u0.call(this, dt); this.t += dt; if (this.world !== Game.world) { d.silence(); return; } CarSnd.tick(); d.update(dt); };
+  const s0 = Game.stop; Game.stop = function () { CarSnd.stopAll(); return s0.apply(this, arguments); };
+  let key = '';
+  Object.assign(MODES.car, {
+    hint: 'Deux voitures sur le champ de tir (choix de la voiture en haut de l’écran) : la balle perce la tôle à son calibre et ressort souvent de l’autre côté en arrachant le métal, les vitres latérales éclatent en granulés, le pare-brise feuilleté s’étoile sans tomber, un pneu touché siffle et se dégonfle. Va voir les impacts de près avec CIBLES.',
+    tick(G) {
+      const cs = G.modeState.cars || []; let br = 0, ws = 0, fl = 0, ho = 0;
+      cs.forEach((c) => { const d = c.dmg; if (d) { for (const k in d.panes) { const p = d.panes[k]; if (p.pd.tempered) br += p.broken ? 1 : 0; else ws += p.hits; } ho += d.stats.holes; } else br += Object.values(c.panes).filter((p) => !p.m.visible).length; fl += Object.keys(c.flat).length; });
+      const k = br + '|' + ws + '|' + fl + '|' + ho; if (k === key) return; key = k;
+      HUD.objective(`Voitures : ${br} vitre(s) éclatée(s), ${ws} impact(s) au pare-brise, ${fl} pneu(s) crevé(s), ${ho} trou(s) dans la tôle`);
+    },
+  });
+  /* choix de la voiture : la voiture du premier plan est celle choisie, la seconde (plus loin) une autre du garage */
+  const mk = (W, id, o) => { CarAsset.next = id; const t = new CarTarget(W, o); t.model = id; return t; };
+  const choice = () => { const id = store.get('car_model', 'lada'); return CAR_MODELS[id] ? id : 'lada'; };
+  MODES.car.setup = function (G, W) {
+    key = ''; const id = choice(), ids = Object.keys(CAR_MODELS), other = ids[(ids.indexOf(id) + 1) % ids.length];
+    G.modeState.cars = [mk(W, id, { x: -1.6, z: -14, ry: Math.PI / 2 }), mk(W, other, { x: 4.2, z: -33, ry: -Math.PI / 2.6 })];
+    CarUI.show(true);
+  };
+  const CarUI = {
+    el: null,
+    make() {
+      if (this.el) return this.el; const h = document.getElementById('hud'); if (!h) return null;
+      if (!document.getElementById('carSelCss')) { const st = document.createElement('style'); st.id = 'carSelCss'; st.textContent = '#carSel{position:absolute;left:50%;top:64px;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:rgba(10,12,15,.72);border:1px solid var(--line);border-radius:10px;padding:4px 7px;font-size:11px;pointer-events:auto;z-index:12;white-space:nowrap;max-width:calc(100vw - 32px);overflow-x:auto}#carSel span{color:var(--mut);text-transform:uppercase;letter-spacing:.06em;font-weight:700}#carSel button{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}#carSel button.on{background:var(--acc);color:#111;border-color:var(--acc)}#carSel[hidden]{display:none}'; document.head.appendChild(st); }
+      const el = (this.el = document.createElement('div')); el.id = 'carSel'; el.hidden = true; h.appendChild(el);
+      el.addEventListener('pointerdown', (e) => { e.stopPropagation(); const b = e.target.closest('[data-car]'); if (b) { e.preventDefault(); this.swap(b.dataset.car); } });
+      return el;
+    },
+    render() { const el = this.make(); if (!el) return; const id = choice(); el.innerHTML = '<span>Voiture</span>' + Object.keys(CAR_MODELS).map((k) => `<button data-car="${k}" class="${k === id ? 'on' : ''}" title="${CAR_MODELS[k].name}">${CAR_MODELS[k].short || CAR_MODELS[k].name}</button>`).join(''); },
+    show(on) { const el = this.make(); if (!el) return; el.hidden = !on; if (on) this.render(); },
+    /* remplace la voiture du premier plan, au même endroit */
+    swap(id) {
+      const G = Game, W = G.world, cs = G.modeState && G.modeState.cars; if (!CAR_MODELS[id] || !cs || !cs[0] || G.modeCfg !== MODES.car) return;
+      store.set('car_model', id); const old = cs[0]; if (old.model === id) return this.render();
+      if (old.dmg) old.dmg.silence(); W.removeTarget(old); if (W.props) W.props = W.props.filter((x) => x !== old);
+      cs[0] = mk(W, id, { x: old.group.position.x, z: old.group.position.z, ry: old.group.rotation.y }); W._obsDirty = true; key = '';
+      this.render(); G.toast('Voiture : ' + CAR_MODELS[id].name);
+    },
+  };
+  window.CarUI = CarUI;
+  const gs0 = Game.start; Game.start = function () { const r = gs0.apply(this, arguments); if (this.modeCfg !== MODES.car) CarUI.show(false); return r; };
+  const gst = Game.stop; Game.stop = function () { CarUI.show(false); return gst.apply(this, arguments); };
+})();
+
+/* ============================================================
    V22 : son des armes façon jeux vidéo réalistes (couches, distances, réflexions du décor, queues selon le lieu,
    mixage). Enveloppes autour du moteur SFX existant. Inclus seulement avec BUILD_WITH=son tant qu'il n'est pas validé.
    ============================================================
@@ -13235,12 +14534,24 @@ const SON = (() => {
   // départ proche : enregistrement réel du calibre de l'arme (FFSL CC0 ; .357 : Freesound CC0). Les planches de certaines armes
   // portaient un autre calibre (MAC-10 : PPSh 7,62×25 ; RPK : Mosin 7,62×54R ; M14 : SKS 7,62×39 ; AK polymère : Arisaka).
   const VOICE = {
-    g17: 'g17', g34: 'g17', tec9: 'tec9', m1911: 'm1911', mac10: 'm1911', mp5: 'mp5', uzi: 'mp5',
-    m4a1: 'm4a1', hk416: 'm4a1', ak47: 'ak47', ak47poly: 'ak47', rpk: 'ak47', rem700: 'rem700', m14: 'rem700', m14dmr: 'rem700',
-    rem870: 'rem870', dbshotgun: 'rem870', saiga12: 'saiga12', rev357: 'son357', deagle: 'son357',
+    g17: 'g17', g34: 'g17', tec9: 'tec9', m1911: 'm1911', mac10: 'm1911', mp5: 'mp5', uzi: 'sonuzi',
+    // HK416 : même famille AR-15 en 5,56 ; la prise FFSL reste la meilleure trouvée (docs/sons-armes-sources.md)
+    m4a1: 'm4a1', hk416: 'm4a1', ak47: 'ak47', ak47poly: 'ak47', rpk: 'sonrpk', rem700: 'rem700', m14: 'rem700', m14dmr: 'rem700',
+    rem870: 'rem870', dbshotgun: 'rem870', saiga12: 'saiga12', rev357: 'son357', deagle: 'son50',
+    sks: 'm14', // planche « m14 » = vrais tirs de SKS Norinco (FFSL U_12 à U_15, CC0)
   };
+  /* bruitages mécaniques par arme : planche ou fichier propre à l'arme, essayé avant la planche empruntée (spec.sprite).
+     Extrait absent de cette source : on retombe sur la planche empruntée, extrait par extrait. */
+  const FOLEY_SPRITE = {
+    sks: 'm14', // levier d'armement du vrai SKS (U_3 à U_5) ; chargeur Tikka et départ de culasse AR-15 mêlés au SKS dans la planche d'origine
+    deagle: 'son50', uzi: 'sonuzi', hk416: 'son416', dbshotgun: 'sondb', // assets/audio/son (tools/prep_son_new.py)
+  };
+  // queue de plein air quand la prise de l'arme n'en a pas (enregistrée en salle) : celle de l'arme la plus proche
+  const TAIL = { sonuzi: 'mp5', sonrpk: 'ak47' }; // Uzi : Carl Gustav M45, autre pistolet-mitrailleur 9 mm à culasse ouverte
+  const OWN = new Set(['son50', 'sonuzi', 'sonrpk']); // prises propres à l'arme : jouées à leur vitesse (pas de spec.shotRate)
+  S.FOLEY_SPRITE = FOLEY_SPRITE;
   const BY_CAL = { '9x19': 'g17', '.45': 'm1911', '.357': 'son357', '.50': 'son357', '5.56': 'm4a1', '7.62x39': 'ak47', '.308': 'rem700', '12ga': 'rem870' };
-  const VOICE_RATE = { deagle: 0.9 }; // .50 AE : aucun enregistrement libre [à confirmer] ; le .357 joué plus grave
+  const VOICE_RATE = {}; // vitesse de lecture par arme (la Desert Eagle avait le .357 joué à 0,9 : remplacé par de vrais tirs de .50 AE)
   // protection auditive : réglages de jeu, pas des mesures d'atténuation (un vrai casque retire bien plus ; le mix garde le casque
   // passif ~4 dB sous « aucune » en sonie, surtout par les aigus, pour rester dans la cible de -18 à -16 LUFS du rapport)
   const EARS = {
@@ -13251,11 +14562,19 @@ const SON = (() => {
   /* casque (passif ou électronique) : le filtre étouffe surtout les aigus, si bien qu'un enregistrement plus brillant perd plus
      qu'un sourd et l'ordre des calibres se brouillait. Correction par prise, mesurée (sonie momentanée, prise 0, dehors et en salle) :
      l'écart entre « aucune » et le casque est ramené vers 2,3 dB pour chaque enregistrement. [plein air, salle] en dB. */
-  const EAR_TRIM = { g17: [0.9, 0.5], tec9: [0.8, 0.8], m1911: [-1.2, -1.4], mp5: [-0.5, -1.1], son357: [0, 0.7], m4a1: [0.3, -0.3], ak47: [1.3, 2.1], rem700: [-0.4, -0.4], rem870: [-1, -1.4], saiga12: [-0.2, -0.6] };
-  S.EARS = EARS; S.CAL = CAL; S.VOICE = VOICE; S.EAR_TRIM = EAR_TRIM;
-  const LIFT = 6; S.LIFT = LIFT;   // dB, tirs sans silencieux (voir S.shot)
+  const EAR_TRIM = { g17: [0.9, 0.5], tec9: [0.8, 0.8], m1911: [-1.2, -1.4], mp5: [-0.5, -1.1], son357: [0, 0.7], m4a1: [0.3, -0.3], ak47: [1.3, 2.1], rem700: [-0.4, -0.4], rem870: [-1, -1.4], saiga12: [-0.2, -0.6], son50: [-1.7, 0], sonuzi: [0, 0], sonrpk: [0, 0] }; // son50, sonuzi : mesurés le 05/12 (agent son) sous la chaîne plein air révisée
+  /* niveau propre à une prise (dB) : chaque prise est égalisée sur l'énergie de ses 10 premières ms au-dessus de 300 Hz, mais une
+     prise plus longue ou plus grave sonne plus fort à énergie égale. Mesuré (sonie momentanée, sans protection, plein air) pour
+     placer le .50 AE un peu au-dessus du .357 (énergie à la bouche ~1,8 fois celle d'un .357, resserrée comme les autres calibres)
+     et l'Uzi au niveau des autres 9 mm : réglage d'écoute, pas une mesure de pression. */
+  const VOICE_DB = { son50: -2.5, sonuzi: -3 };
+  // queue de plein air d'une prise brute (le tir entier après 60 ms, pas une réponse de forêt convoluée comme les planches FFSL) :
+  // l'écho direct du terrain y reste fort ; baissée pour que la sonie d'un tir dehors reste dans l'ordre des calibres (réglage mesuré)
+  const TAIL_DB = { son50: -8 };
+  S.EARS = EARS; S.CAL = CAL; S.VOICE = VOICE; S.EAR_TRIM = EAR_TRIM; S.VOICE_DB = VOICE_DB; S.TAIL_DB = TAIL_DB;
+  const LIFT = 8; S.LIFT = LIFT;   // dB, tirs sans silencieux (voir S.shot)
   const GUN = dbl(-1.5);   // niveau de référence d'un départ (énergie des 10 premières ms) : réglage de mix
-  const PUNCH = 0.45, MECH = dbl(-36), TAILK = 0.62, KAPPA = 0.6;
+  const PUNCH = 0.45, MECH = dbl(-36), TAILK = 0.35, KAPPA = 0.6;
   if (DEFAULTS.ears === undefined) DEFAULTS.ears = 'passif';
   if (!EARS[settings.ears]) settings.ears = 'passif';
 
@@ -13360,7 +14679,7 @@ const SON = (() => {
       this.prot = G(1);
       this.byp = G(1); hp.connect(this.byp); this.byp.connect(this.prot);
       // passif : aigus étouffés et niveau plus bas (réglage)
-      const p1 = F('highshelf', 1800), p2 = F('peaking', 3500, 0.9); p1.gain.value = -8; p2.gain.value = -3;
+      const p1 = F('highshelf', 1800), p2 = F('peaking', 3500, 0.9); p1.gain.value = -4; p2.gain.value = -1;
       this.pasDelay = c.createDelay(0.05); this.pas = G(0);
       hp.connect(p1); p1.connect(p2); p2.connect(this.pasDelay); this.pasDelay.connect(this.pas); this.pas.connect(this.prot);
       // électronique : micros bande 180-6500 Hz, sons faibles amplifiés, sons forts coupés (limiteur + coupure calée sur nos tirs)
@@ -13654,7 +14973,7 @@ const SON = (() => {
     // précoces au niveau physique (sinon des dizaines de petites réflexions gonfleraient la crête). Avec ce resserrement, l'écho du
     // sol revient 5 à 7 dB sous le départ (rapport : 3 à 6 dB plus bas, réglage).
     const add = (Pout, Pin, r, beta, fc, kind) => {
-      const a = beta * (rd / r) * dbl(dirDb(aim.dot(Pout.clone().sub(src).normalize()), back) - dD);
+      const a = (geo.kind === 'indoor' ? 1 : 0.5) * beta * (rd / r) * dbl(dirDb(aim.dot(Pout.clone().sub(src).normalize()), back) - dD); // plein air : réflexions précoces -6 dB (05/12, effet de peigne)
       if (!(a > 1e-7)) return;
       const t = (r - rd) / C_AIR, k = kind.startsWith('r1') ? KAPPA : 1 - (1 - KAPPA) * clamp((t - 0.04) / 0.04, 0, 1);
       taps.push({ t, a: Math.pow(a, k), fc: Math.min(fc, airFc(r)), pan: clamp(Pin.clone().sub(ear).normalize().dot(right), -1, 1) * 0.9, kind, r });
@@ -13681,7 +15000,7 @@ const SON = (() => {
     // second ordre (coins, sol-plafond, mur-mur) entre surfaces proches
     const near = ok.filter((x) => x.r < 40 && x.extra === 1).map((x) => x.f);
     for (const f1 of near) for (const f2 of near) {
-      if (f1 === f2) continue;
+      if (f1 === f2 || geo.kind !== 'indoor') continue; // second ordre : seulement en salle
       const I1 = img(src, f1), I2 = img(I1, f2), P2 = cross(I2, ear, f2); if (!P2 || !inFace(f2, P2, 0.05)) continue;
       const P1 = cross(I1, P2, f1); if (!P1 || !inFace(f1, P1, 0.05)) continue;
       const r = I2.distanceTo(ear); if (r > 70) continue;
@@ -13691,6 +15010,7 @@ const SON = (() => {
     }
     // écho flottant entre deux plans parallèles proches (ordres 3 à 8) : cloisons des postes, murs, sol et plafond
     for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+      if (geo.kind !== 'indoor') break; // plein air : pas d'écho flottant entre plans parallèles (stries et effet de boîte, 05/12)
       const f1 = near[i], f2 = near[j]; if (f1.n.dot(f2.n) > -0.97) continue;
       const w = Math.abs(f2.c.clone().sub(f1.c).dot(f1.n)); if (w > 14) continue;
       const loss = w < 3 ? 0.8 : 0.92; // plans finis : une part s'échappe par les bords à chaque aller-retour (réglage)
@@ -13761,7 +15081,7 @@ const SON = (() => {
       rt = room.rt; const rc = 0.057 * Math.sqrt(room.vol / rt);
       E = Math.pow(Math.pow(tp.rd / rc, 2) * Math.pow(10, -tp.dD / 10) * (o.avgDir ?? 0.39), KAPPA) * (o.tailK ?? 1);
       t0 = 0.012;
-    } else { rt = 0.9; E = 0.03 * (o.tailK ?? 1); t0 = 0.045; }
+    } else { rt = 0.4; E = 0.0015 * (o.tailK ?? 1); t0 = 0.045; } // plein air : plus de queue diffuse de 0,9 s (05/12 : elle donnait un son de pièce fermée) ; il ne reste que les échos distincts (berme, buttes, arbres)
     const tail = diffuse(sr, n, E, rt, t0, len), L = Float32Array.from(tail.L), R = Float32Array.from(tail.R);
     for (const k of tp.taps) {
       const i0 = Math.round(k.t * sr); if (i0 < 1 || i0 >= n - 8) continue;
@@ -13840,7 +15160,7 @@ const SON = (() => {
     const at = typeof ammoTypeOf === 'function' ? ammoTypeOf(w) : null;
     return { id: w.spec.id, spec: w.spec, muzzle: w.L && w.L.muzzle, slideLock: w.slideLock, ammo: at, ads: (typeof Game !== 'undefined' && Game.adsA) || 0, w };
   };
-  const foleyId = (W) => { const sp = W.spec || {}; if (W.id && bank[W.id + ':dry']) return W.id; if (sp.sprite && bank[sp.sprite + ':dry']) return sp.sprite; return W.id; };
+  const foleyId = (W, clip = 'dry') => { const sp = W.spec || {}; for (const x of [FOLEY_SPRITE[W.id], W.id, sp.sprite]) if (x && S.has(x + ':' + clip)) return x; return W.id; };
   S.voiceOf = (W, kind) => {
     let v = VOICE[W.id] || (W.spec && VOICE[W.spec.sprite]) || BY_CAL[kind] || W.id;
     if (!S.has(v + ':snap')) { const alt = BY_CAL[kind]; if (alt && S.has(alt + ':snap')) v = alt; else if (W.id && S.has(W.id + ':snap')) v = W.id; }
@@ -13860,8 +15180,8 @@ const SON = (() => {
     const base = cal.loud + (DEVICE[dev] || 0) + (W.ammo && AMMO_DB[W.ammo.id] || 0) + (supp ? 0 : LIFT);
     const indoor = o.env ? o.env === 'indoor' : (typeof Game !== 'undefined' && Game.active && Game.world ? Game.world.kind === 'indoor' : true);
     const ears = eng.ears, trim = ears !== 'aucune' && EAR_TRIM[voice] ? EAR_TRIM[voice][indoor ? 1 : 0] : 0;
-    const loud = base + trim + (o.fixed ? 0 : Math.random() * 2 - 1); // ±1 dB d'un tir à l'autre
-    const rate = (VOICE_RATE[W.id] || 1) * (spec.shotRate || 1) * (1 + (o.fixed ? 0 : (Math.random() * 2 - 1) * 0.03));
+    const loud = base + trim + (VOICE_DB[voice] || 0) + (o.fixed ? 0 : Math.random() * 2 - 1); // ±1 dB d'un tir à l'autre
+    const rate = (VOICE_RATE[W.id] || 1) * (OWN.has(voice) ? 1 : spec.shotRate || 1) * (1 + (o.fixed ? 0 : (Math.random() * 2 - 1) * 0.03));
     // silencieux : le souffle baisse sur toute la bande (low sous 2 kHz, hi au-dessus). Les aigus d'un départ enregistré sont
     // surtout du souffle : ils baissent presque autant (NIOSH, à l'oreille du tireur : .223 160 → 134 dB, .308 161 → 137 dB) ;
     // une balle supersonique en garde un peu plus (claquement de l'onde de choc, +2 dB au-dessus de 2 kHz : réglage)
@@ -13878,7 +15198,7 @@ const SON = (() => {
     // d'origine) ; un vrai souffle culmine entre 500 et 800 Hz, le .357 vers 2 kHz (Murphy & Tubbs 2007) : on retire le gros du
     // sub et on remonte la bande mesurée (réglage de la quantité)
     const mag = calK === '.357' || calK === '.50';
-    const eqF = [['lowshelf', 180, null, -12], ['peaking', mag ? 2000 : 650, 0.8, 3]].concat(suppF);
+    const eqF = [['lowshelf', 180, null, -12], ['peaking', mag ? 2000 : 650, 0.8, mag ? 3 : 1.5]].concat(suppF);
     const list = bank[snapKey];
     const vi = list && list.length ? (o.vi != null ? o.vi % list.length : pickIdx(snapKey, list.length)) : 0, e = list && list[vi];
     const norm = e ? GUN / Math.max(1e-4, e.e) : GUN / 0.15;
@@ -13892,11 +15212,13 @@ const SON = (() => {
     const pb = punchFor(c, calK);
     playBuf(eng, pb[o.fixed ? (o.vi || 0) % pb.length : (Math.random() * pb.length) | 0], { when: t + 0.0015, gain: GUN / 0.15 * PUNCH * cal.punch * dbl(loud + (supp ? low : 0)) * vol, rate: 1 + (o.fixed ? 0 : (Math.random() * 2 - 1) * 0.02), cap: 8 });
     // 3. queue enregistrée en plein air (FFSL : écho du terrain + forêt, OpenAIR CC BY 4.0) sans son début (déjà donné par le départ)
-    if (!indoor && S.has(voice + ':open')) {
-      S.play(eng, voice + ':open', { from: 0.06, when: t + 0.06 / rate, rate, gain: norm * dbl(loud + hi) * TAILK * vol, fadeIn: 0.03, fadeOut: 0.25, filters: [['lowshelf', 180, null, -9]].concat(suppF), bus: eng.tail, cat: 'tail', cap: 3, keep: true });
+    const tv = S.has(voice + ':open') ? voice : TAIL[voice] && S.has(TAIL[voice] + ':open') ? TAIL[voice] : null;
+    const tl = tv && tv !== voice && bank[tv + ':snap'] && bank[tv + ':snap'][0] ? GUN / Math.max(1e-4, bank[tv + ':snap'][0].e) : norm; // queue empruntée : au niveau de sa propre prise
+    if (!indoor && tv) {
+      S.play(eng, tv + ':open', { from: 0.06, when: t + 0.06 / rate, rate, gain: tl * dbl(loud + hi + (TAIL_DB[tv] || 0)) * TAILK * vol, fadeIn: 0.03, fadeOut: 0.25, filters: [['lowshelf', 180, null, -9]].concat(suppF), bus: eng.tail, cat: 'tail', cap: 3, keep: true });
     }
     // 4. mécanique : percuteur ou chien, culasse qui touche l'arrière puis revient en batterie à l'image près
-    const fid = foleyId(W), act = spec.action || 'semi', ads = W.ads > 0.6 && spec.cat !== 'Pistolet' && spec.cat !== 'Revolver' ? dbl(2) : 1;
+    const act = spec.action || 'semi', fid = foleyId(W, act === 'semi' || act === 'auto' ? 'bolt_release' : 'dry'), ads = W.ads > 0.6 && spec.cat !== 'Pistolet' && spec.cat !== 'Revolver' ? dbl(2) : 1;
     const mg = MECH * GUN / 0.03 * vol * ads; // à l'épaule en visée, l'oreille est plus près du boîtier (+2 dB, réglage)
     if (act === 'semi' || act === 'auto') {
       const T = clamp(60 / (spec.rpm || 600) * 0.8, 0.05, 0.1), rel = fid + ':bolt_release';
@@ -13973,13 +15295,17 @@ const SON = (() => {
     mag: { magStart: ['mag_in', 'seat'], seat: ['mag_in'], leaveRear: ['bolt_release', 'front'], front: ['bolt_release'] },
     rev: { cylOpen: ['cyl_open', null, 0.35], cylClose: ['cyl_close'] },
   };
-  // fusil à canons basculants (armes_new.js) : sons de synthèse du moteur, joués sur l'image où les canons arrivent en butée
+  // fusil à canons basculants (armes_new.js) : vrais sons d'un juxtaposé (Stoeger Coach Gun, assets/audio/son/son_dbshotgun.mp3)
+  // joués sur l'image où les canons arrivent en butée ; sons de synthèse du moteur si le fichier manque
   const BREAK = {
-    brkOpen: () => { SFX.clack(0.8); SFX.scrape(0.12, 0.3); },
-    brkClose: () => SFX.clack(1),
+    brkOpen: (w) => { if (S.hit(w, 'brk_open', 1, undefined, { cue: 'brkOpenRec' })) return; SFX.clack(0.8); SFX.scrape(0.12, 0.3); },
+    brkClose: (w) => {
+      if (S.hit(w, 'brk_close', 1, undefined, { cue: 'brkCloseRec' })) { setTimeout(() => S.hit(w, 'brk_release', 0.6, undefined, { cue: 'brkLever' }), 60); return; }
+      SFX.clack(1);
+    },
   };
   const clipKey = (w, clip) => {
-    const ids = [SFX.wid, w.spec.id, w.spec.sprite].filter(Boolean);
+    const ids = [FOLEY_SPRITE[w.spec.id], SFX.wid, w.spec.id, w.spec.sprite].filter(Boolean);
     for (const id of ids) if (S.has(id + ':' + clip)) return id + ':' + clip;
     const gen = { charge: 'rack_' + SFX.cls, bolt_release: 'bolt_fwd_' + SFX.cls, mag_in: 'mag_in', cyl_open: 'cyl_open', cyl_close: 'cyl_close', bolt_up: 'bolt_back_bolt', bolt_back: 'bolt_back_bolt', bolt_forward: 'bolt_fwd_bolt', bolt_down: 'bolt_fwd_bolt', pump_back: 'pump', pump_forward: 'pump', shell_in: 'shell_in', mag_out: 'mag_out', dry: 'dry_fire' }[clip];
     return gen && S.has(gen) ? gen : null;
@@ -14011,7 +15337,7 @@ const SON = (() => {
     if (s.kind === 'break') {
       if (!BREAK[name] || s.done[name]) return;
       s.done[name] = true; if (s.due) delete s.due[name];
-      BREAK[name]();
+      BREAK[name](w);
       S.journal.push({ foley: name, cue: name, kind: 'break', at: 'hit', u: w.act ? w.act.t / w.act.dur : null, t: w.act ? w.act.t : null, ok: true });
       if (S.journal.length > 300) S.journal.shift();
       return;
@@ -14072,6 +15398,12 @@ const SON = (() => {
       const ev = a.ev.find((x) => !x.son && Math.abs(x.u - u) < 1e-3); if (!ev || ev.done) return;
       ev.f = quiet(names, ev.f, () => { if (!s.done[name]) s.due[name] = performance.now() + 250; });
     });
+    // clé d'ouverture (0,05), étuis tirés (0,27) et cartouches glissées dans les canons (0,66 et 0,74) : vrais enregistrements s'ils sont chargés
+    const ev = (u) => a.ev.find((x) => !x.son && Math.abs(x.u - u) < 1e-3 && !x.done);
+    const e05 = ev(0.05), e27 = ev(0.27);
+    if (e05 && clipKey(w, 'brk_press')) e05.f = quiet(['click'], e05.f, () => S.hit(w, 'brk_press', 1, undefined, { cue: 'brkPress' }));
+    if (e27 && clipKey(w, 'shell_out')) { const f = e27.f; e27.f = function () { S.hit(w, 'shell_out', 0.8, undefined, { cue: 'shellOut' }); return f.apply(this, arguments); }; }
+    if (clipKey(w, 'shell_in') && /^sondb:/.test(clipKey(w, 'shell_in'))) [0.66, 0.74].forEach((u) => { const e = ev(u); if (e) e.f = quiet(['shellIn'], e.f, () => S.hit(w, 'shell_in', 1, undefined, { cue: 'shell' })); });
   };
   // pendant un événement d'action, on fait taire les sons qu'il déclenche (ils sont joués à la butée)
   let hush = null;
@@ -14214,7 +15546,9 @@ const SON = (() => {
         const spec = WEAPONS[id], v = VOICE[id] || (spec && spec.sprite);
         if (S.live && spec) setTimeout(() => { try { punchFor(S.live.ctx, CAL[spec.ammo] ? spec.ammo : '9x19'); } catch (e) { /* calculé au tir */ } }, 0); // grave précalculé hors de l'image du tir
         if (v && v !== 'son357' && (Assets.manifest.sprites || {})[v]) Assets.loadSprite(v);
-        if (spec && spec.sprite && (Assets.manifest.sprites || {})[spec.sprite]) Assets.loadSprite(spec.sprite);
+        const fs = FOLEY_SPRITE[id];
+        if (fs && (Assets.manifest.sprites || {})[fs]) Assets.loadSprite(fs);
+        else if (spec && spec.sprite && (Assets.manifest.sprites || {})[spec.sprite]) Assets.loadSprite(spec.sprite);
       } catch (e) { /* planche absente : départ par calibre */ }
       return r;
     };
@@ -14271,7 +15605,8 @@ const SON = (() => {
   S._pre = {};
   const spriteIds = (id) => {
     const spec = WEAPONS[id], v = VOICE[id] || (spec && VOICE[spec.sprite]), sp = (Assets.manifest && Assets.manifest.sprites) || {};
-    return [v, spec && spec.sprite].filter((x, i, a) => x && x !== 'son357' && a.indexOf(x) === i && sp[x]);
+    const fs = FOLEY_SPRITE[id] && sp[FOLEY_SPRITE[id]] ? FOLEY_SPRITE[id] : spec && spec.sprite; // bruitages : la source propre à l'arme si c'est une planche
+    return [v, fs].filter((x, i, a) => x && x !== 'son357' && a.indexOf(x) === i && sp[x]);
   };
   const noWait = /[?&]nosonwait\b/.test(location.search); // tests : démarrer tout de suite, sans attendre les planches
   S.spritesPending = (id) => !!id && !noWait && !S._pre[id] && SFX.ready() && spriteIds(id).some((x) => Assets.sprites[x] !== 'ok' && Assets.sprites[x] !== null);
