@@ -10810,7 +10810,8 @@ class GelDummy {
     // coupes anatomiques sobres : moignon (peau, graisse, muscle, os et moelle) et face de la partie détachée
     const rr = clamp(gelClear(A.x, A.y, A.z) * 0.92, 0.02, def.r), D = this.limbDiscs[L.slot]; D.prox.visible = D.dist.visible = true; D.prox.position.copy(As).addScaledVector(a, 0.004); D.prox.lookAt(D.prox.position.clone().add(a)); D.prox.scale.setScalar(rr);
     D.dist.position.copy(As).addScaledVector(a, 0.012); D.dist.lookAt(D.dist.position.clone().sub(a)); D.dist.scale.setScalar(rr); D.grp.matrix = L.M;
-    { const vv = V3().crossVectors(a, fl).normalize(); D.strips.forEach((x, k) => { const th = (k / 5 - 0.5) * 2.0 + rnd(-0.15, 0.15), rad2 = rr * (k < 4 ? rnd(0.55, 0.85) : rnd(0.3, 0.6)); x.p.copy(As).addScaledVector(fl, Math.cos(th) * rad2).addScaledVector(vv, Math.sin(th) * rad2).addScaledVector(a, -0.004); x.q.copy(x.p).addScaledVector(a, 0.016).addScaledVector(fl, rnd(-0.006, 0.006)).addScaledVector(vv, rnd(-0.006, 0.006)); x.m.visible = mode === 1; }); L.strips = D.strips; }
+    { const vv = V3().crossVectors(a, fl).normalize(); D.strips.forEach((x, k) => { const th = (k / (D.strips.length - 1) - 0.5) * 2.4 + rnd(-0.3, 0.3), rad2 = rr * rnd(0.3, 0.85); x.p.copy(As).addScaledVector(fl, Math.cos(th) * rad2).addScaledVector(vv, Math.sin(th) * rad2).addScaledVector(a, rnd(-0.006, 0.002)); x.q.copy(x.p).addScaledVector(a, rnd(0.012, 0.022)).addScaledVector(fl, rnd(-0.008, 0.008)).addScaledVector(vv, rnd(-0.008, 0.008)); x.len = rnd(0.025, 0.05); x.ph = rnd(0, TAU); x.m.visible = mode === 1 || (mode === 2 && x.br); }); L.strips = D.strips; L.stripT = 0; } // lambeaux : seules les lanières rompues restent au moignon d'un membre arraché
+    this.boneSpikes(L, root);
     // hémorragie : le moignon saigne (artère sectionnée : jet pulsé)
     this.bindFragsToLimb(L); L.As = As; WoundCam.aim(this, A, a, mode === 2 ? 3.2 : 2.6);
     if (mode === 2) { const M = this.body.matrixWorld, w = A.clone().applyMatrix4(M), n = a.clone().transformDirection(M); for (let i = 0; i < 12; i++) { const dv = n.clone().add(V3(rnd(-0.7, 0.7), rnd(-0.2, 0.6), rnd(-0.7, 0.7))).normalize(), sp = rnd(0.6, 2.2); this.spawnDrop(w.x, w.y, w.z, dv.x * sp, dv.y * sp, dv.z * sp, rnd(0.2, 0.6)); } } /* éclaboussure à l arrachement */
@@ -10822,7 +10823,7 @@ class GelDummy {
     for (const k in this.limbs) { const L = this.limbs[k]; if (!L.mode || !L.M) continue; const t = this.t - L.t0;
       if (L.mode === 1) { const Fp = L.A.clone().addScaledVector(L.fl, L.r), h = V3().crossVectors(L.a, L.fl).normalize(), th = (L.r > 0.07 ? 0.38 : 0.62) * (1 - Math.exp(-t * 3) * Math.cos(t * 8)), drop = 0.03 * (1 - Math.exp(-t * 5));
         q.setFromAxisAngle(h, th); L.M.makeTranslation(Fp.x + L.a.x * drop, Fp.y + L.a.y * drop, Fp.z + L.a.z * drop).multiply(T1.makeRotationFromQuaternion(q)).multiply(T2.makeTranslation(-Fp.x, -Fp.y, -Fp.z));
-        if (L.strips) { const e = this._sv || (this._sv = V3()), yy = this._sy || (this._sy = V3(0, 1, 0)); for (const x of L.strips) { if (!x.m.visible) continue; e.copy(x.q).applyMatrix4(L.M).sub(x.p); const len = Math.max(0.002, e.length()); x.m.position.copy(x.p); x.m.quaternion.setFromUnitVectors(yy, e.multiplyScalar(1 / len)); x.m.scale.set(x.r, len, x.r); } }
+        this.stepStrips(L, t);
         continue; }
       // arraché : pose finale couchée au sol (repère du corps : sol à y = 0 sous les pieds), axe à l'horizontale dans le sens du tir
       if (!L.rest) { const hz = V3(L.dir.x, 0, L.dir.z); if (hz.lengthSq() < 1e-4) hz.set(1, 0, 0); hz.normalize().applyAxisAngle(V3(0, 1, 0), rnd(-0.8, 0.8));
@@ -10841,9 +10842,33 @@ class GelDummy {
       else if ((L.trailT = (L.trailT || 0) + dt) > 0.05) { L.trailT = 0; const tip = L.As.clone().applyMatrix4(L.M).applyMatrix4(this.body.matrixWorld); this.spawnDrop(tip.x, tip.y, tip.z, rnd(-0.1, 0.1), -0.2, rnd(-0.1, 0.1), 0.35); }
       L.M.makeTranslation(pos.x, pos.y, pos.z).multiply(T1.makeRotationFromQuaternion(q)).multiply(T2.makeTranslation(-L.rest.mid.x, -L.rest.mid.y, -L.rest.mid.z));
       if (u >= 1 && !L.land) { L.land = true; SFX.thud(0.5, 70); } }
+    for (const k in this.limbs) { const L = this.limbs[k]; if (L.mode === 2 && L.strips) this.stepStrips(L, this.t - L.t0); }
     for (const F of this.frags || []) if (F.on && F.limb && F.limb.M) F.m.matrix.multiplyMatrices(F.limb.M, F.base);
   }
   /* chaque sommet de la peau reçoit le code du segment de membre de l'os le plus proche (0 = tronc, tête) : grille de 3 cm, calcul unique au chargement */
+  /* lanières : courbe de Bézier (ancre au moignon -> ancre sur le segment, ou bout libre qui pend), affaissement par la gravité, balancement amorti, aminci aux deux bouts */
+  stepStrips(L, t) {
+    if (!L.strips || t > 6) return; const gL = this.gL, P0 = this._s0 || (this._s0 = V3()), P1 = this._s1 || (this._s1 = V3()), P2 = this._s2 || (this._s2 = V3()), T = this._s3 || (this._s3 = V3()), U = this._s4 || (this._s4 = V3()), W = this._s5 || (this._s5 = V3()), Q = this._s6 || (this._s6 = V3()), up = this._s7 || (this._s7 = V3(0, 1, 0));
+    const NS2 = 8, NR2 = 5, sway = Math.exp(-t * 1.2);
+    for (const x of L.strips) { if (!x.m.visible) continue; P0.copy(x.p);
+      if (x.br || L.mode === 2) P2.copy(x.p).addScaledVector(L.a, x.len * 0.5).addScaledVector(gL, x.len * 0.6).addScaledVector(L.fl, Math.sin(t * 5 + x.ph) * 0.006 * sway); // rompue : bout libre qui pend
+      else P2.copy(x.q).applyMatrix4(L.M);
+      const len = P0.distanceTo(P2); P1.copy(P0).add(P2).multiplyScalar(0.5).addScaledVector(gL, len * x.sag + 0.004).addScaledVector(L.fl, Math.sin(t * 4.3 + x.ph) * 0.008 * sway);
+      const pa = x.g.attributes.position.array;
+      for (let i = 0; i <= NS2; i++) { const s = i / NS2, a0 = (1 - s) * (1 - s), a1 = 2 * (1 - s) * s, a2 = s * s; Q.set(P0.x * a0 + P1.x * a1 + P2.x * a2, P0.y * a0 + P1.y * a1 + P2.y * a2, P0.z * a0 + P1.z * a1 + P2.z * a2);
+        T.set(2 * (1 - s) * (P1.x - P0.x) + 2 * s * (P2.x - P1.x), 2 * (1 - s) * (P1.y - P0.y) + 2 * s * (P2.y - P1.y), 2 * (1 - s) * (P1.z - P0.z) + 2 * s * (P2.z - P1.z)).normalize();
+        U.crossVectors(T, up); if (U.lengthSq() < 1e-6) U.set(1, 0, 0); U.normalize(); W.crossVectors(T, U);
+        const r = x.r * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, s * (x.br ? 0.75 : 1) + 0.04))) * (x.br && s > 0.8 ? 0.6 : 1), tw = x.tw * s;
+        for (let j = 0; j < NR2; j++) { const an = (j / NR2) * TAU + tw, cs = Math.cos(an) * r * 1.3, sn = Math.sin(an) * r * 0.75, o = (i * NR2 + j) * 3; pa[o] = Q.x + U.x * cs + W.x * sn; pa[o + 1] = Q.y + U.y * cs + W.y * sn; pa[o + 2] = Q.z + U.z * cs + W.z * sn; } } // section aplatie : lanière, pas tuyau
+      x.g.attributes.position.needsUpdate = true; if (!x.nrm || t < 0.1) { x.g.computeVertexNormals(); x.nrm = true; } else if (((t * 10) | 0) % 3 === 0) x.g.computeVertexNormals(); }
+  }
+  /* bout d'os cassé en pointes : 3 éclats en couronne au moignon, 2 sur le segment (réserve de fragments) */
+  boneSpikes(L, root) {
+    if (!this.frags) return; const up = V3(0, 1, 0), q = new THREE.Quaternion(), u = V3().crossVectors(L.a, L.fl).normalize(), r0 = Math.min(0.008, L.r * 0.18);
+    for (let k = 0; k < 5; k++) { const prox = k < 3, F = this.frags[this.fragIdx2]; this.fragIdx2 = (this.fragIdx2 + 1) % FRAG2.N; const an = (k / 5) * TAU + rnd(-0.4, 0.4), off = L.fl.clone().multiplyScalar(Math.cos(an) * r0).addScaledVector(u, Math.sin(an) * r0);
+      const pos = L.A.clone().add(off).addScaledVector(L.a, prox ? 0.004 : 0.016), dir = L.a.clone().multiplyScalar(prox ? 1 : -1).addScaledVector(off.clone().normalize(), rnd(0.15, 0.45)).normalize();
+      F.m.geometry = FRAG_GEO.wedge; F.o.geometry = FRAG_GEO.wedge; q.setFromUnitVectors(up, dir); F.base.compose(pos, q, V3(0.0042, rnd(0.012, 0.02), 0.0032)); F.m.matrix.copy(F.base); F.m.visible = true; F.on = true; F.r = 0.006; F.pos.copy(pos); F.ev = -1; F.limb = prox ? null : L; }
+  }
   buildSkinLimbCodes() {
     const code = (n) => { const m = n.match(/^(humerus|radius|cubitus|main|femur|tibia|perone|rotule|pied)_(L|R)$/); if (!m) return 0; const base = { humerus: 1, radius: 2, cubitus: 2, main: 3, femur: 4, tibia: 5, perone: 5, rotule: 5, pied: 6 }[m[1]]; return base + (m[2] === 'R' ? 10 : 0); };
     this.limbCode = code; const cell = 0.03, grid = new Map(), key = (x, y, z) => ((Math.floor(x / cell) + 512) * 1048576) + ((Math.floor(y / cell) + 512) * 1024) + (Math.floor(z / cell) + 512);
@@ -10857,10 +10882,26 @@ class GelDummy {
       ring(c * 0.98, 'rgba(206,190,182,0.75)'); ring(c * 0.93, 'rgba(200,184,132,0.85)'); ring(c * 0.86, 'rgba(112,58,52,0.95)'); // planche d'anatomie : peau, graisse, muscle (teintes désaturées)
       g.strokeStyle = 'rgba(220,190,180,0.45)'; g.lineWidth = 1.2; for (let i = 0; i < 26; i++) { const a = Math.random() * TAU; g.beginPath(); g.moveTo(c + Math.cos(a) * c * 0.3, c + Math.sin(a) * c * 0.3); g.lineTo(c + Math.cos(a + 0.2) * c * 0.84, c + Math.sin(a + 0.2) * c * 0.84); g.stroke(); } // fascias entre les muscles
       ring(c * 0.27, '#ece4d2'); ring(c * 0.17, '#d4a094'); g.fillStyle = '#8a3a36'; g.beginPath(); g.arc(c + c * 0.36, c - c * 0.2, c * 0.07, 0, TAU); g.fill(); }); // os, moelle, artère
-    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.55, color: C(0xd8c8c0), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); // teinte atténuée : coupe d'atlas, pas de rouge vif
-    const sg = new THREE.CylinderGeometry(1, 0.8, 1, 6, 1); sg.translate(0, 0.5, 0); const mus = new THREE.MeshStandardMaterial({ color: C(0x6e2c26), roughness: 0.55 }), ten = new THREE.MeshStandardMaterial({ color: C(0xe2dacb), roughness: 0.45 });
-    this.limbDiscs = [0, 1, 2, 3].map(() => { const grp = new THREE.Group(); grp.matrixAutoUpdate = false; this.body.add(grp); const rag = () => { const g = new THREE.CircleGeometry(1, 28), pa = g.attributes.position; for (let i = 1; i < pa.count; i++) { const k = 0.9 + 0.12 * Math.abs(Math.sin(i * 2.3)) * (i % 3 ? 1 : 0.5); pa.setXY(i, pa.getX(i) * k, pa.getY(i) * k); } return g; }, prox = new THREE.Mesh(rag(), mat), dist = new THREE.Mesh(rag(), mat); /* bord déchiqueté */ prox.visible = dist.visible = false; prox.renderOrder = dist.renderOrder = 6; this.body.add(prox); grp.add(dist);
-      const strips = [0, 1, 2, 3, 4, 5].map((k) => { const m = new THREE.Mesh(sg, k < 4 ? mus : ten); m.visible = false; m.frustumCulled = false; this.body.add(m); return { m, p: V3(), q: V3(), r: k < 4 ? 0.0022 + k * 0.0004 : 0.0011 }; }); // lambeaux : brins de muscle et de tendons entre le moignon et le segment pendant
+    // moignon en relief (06/12) : surface polaire déformée, couleurs par sommet ; deux variantes (moignon, face du segment), partagées par les 4 emplacements
+    const stumpGeo = (seed) => { const NR = 9, NS = 30, RR = [0, 0.08, 0.14, 0.22, 0.3, 0.55, 0.8, 0.88, 0.95, 1.05], pos = [], col = [], idx = [], h = (a) => { const v = Math.sin(a * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v); };
+      for (let i = 0; i <= NR; i++) for (let j = 0; j < (i ? NS : 1); j++) { const th = (j / NS) * TAU, r0 = RR[i], tear = i >= 8 ? 0.88 + 0.22 * h(j * 3.1) : 1, r = r0 * tear, n1 = h(i * 17 + j * 3.7); let z = 0, c;
+        if (r0 <= 0.08) { z = -0.16; c = [0.62, 0.24, 0.22]; }                                                        // moelle (creux)
+        else if (r0 <= 0.22) { z = 0.12 + (r0 > 0.12 ? 0.22 * h(j * 1.7) * h(j * 5.3) : 0); c = [0.94, 0.91, 0.84]; }    // os : cratère à arêtes vives et pointes
+        else if (r0 <= 0.8) { z = 0.03 * Math.sin(th * 9 + seed) + 0.045 * (n1 - 0.5) + 0.02 * Math.sin(r0 * 30); const k = 0.82 + 0.3 * n1; c = [0.5 * k, 0.15 * k, 0.12 * k]; } // muscle en fibres
+        else if (r0 <= 0.88) { z = 0.02; c = [0.86, 0.78, 0.5]; }                                                    // graisse
+        else { z = -0.18 * (r0 - 0.85) / 0.2 - 0.05 * h(j * 7.7); c = i >= 9 ? [0.52, 0.16, 0.13] : [0.78, 0.6, 0.52]; } // collerette de peau retroussée, bord déchiré rouge
+        pos.push(Math.cos(th) * r, Math.sin(th) * r, z); col.push(c[0], c[1], c[2]); }
+      for (let j = 0; j < NS; j++) idx.push(0, 1 + j, 1 + (j + 1) % NS);
+      for (let i = 1; i < NR; i++) for (let j = 0; j < NS; j++) { const a = 1 + (i - 1) * NS + j, b = 1 + (i - 1) * NS + (j + 1) % NS, c2 = a + NS, d2 = b + NS; idx.push(a, c2, b, b, c2, d2); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return g; };
+    const gProx = stumpGeo(1.3), gDist = stumpGeo(4.7), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+    // lanières : tubes de 9 anneaux x 5 côtés, sommets recalculés en place (aucune allocation) ; teintes : muscle rose, rouge sombre, tendon nacré, graisse jaune pâle
+    const SM = { mr: new THREE.MeshStandardMaterial({ color: C(0xa85a50), roughness: 0.45 }), md: new THREE.MeshStandardMaterial({ color: C(0x652420), roughness: 0.5 }), te: new THREE.MeshStandardMaterial({ color: C(0xe6e1d6), roughness: 0.28 }), fa: new THREE.MeshStandardMaterial({ color: C(0xdccf98), roughness: 0.6 }) };
+    const STRIP = [['md', 0.0034, 0], ['mr', 0.0026, 0], ['md', 0.0022, 1], ['te', 0.0012, 0], ['te', 0.001, 1], ['fa', 0.0028, 0], ['mr', 0.0018, 1]]; // [teinte, rayon, rompue]
+    const NS2 = 8, NR2 = 5, sIdx = []; for (let i = 0; i < NS2; i++) for (let j = 0; j < NR2; j++) { const a = i * NR2 + j, b = i * NR2 + (j + 1) % NR2; sIdx.push(a, a + NR2, b, b, a + NR2, b + NR2); }
+    this.limbDiscs = [0, 1, 2, 3].map(() => { const grp = new THREE.Group(); grp.matrixAutoUpdate = false; this.body.add(grp); const prox = new THREE.Mesh(gProx, mat), dist = new THREE.Mesh(gDist, mat);
+      prox.visible = dist.visible = false; prox.renderOrder = dist.renderOrder = 6; this.body.add(prox); grp.add(dist);
+      const strips = STRIP.map(([c, r, br]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((NS2 + 1) * NR2 * 3), 3)); g.setIndex(sIdx); const m = new THREE.Mesh(g, SM[c]); m.visible = false; m.frustumCulled = false; this.body.add(m); return { m, g, p: V3(), q: V3(), r, br, ph: rnd(0, TAU), tw: rnd(-3, 3), len: 0, sag: rnd(0.2, 0.45) }; });
       return { grp, prox, dist, strips }; });
   }
   resetLimbs() {
