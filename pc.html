@@ -10016,8 +10016,16 @@ const LIMB = {
   humerus: { chain: ['radius', 'cubitus', 'main'], cut: [], r: 0.058, k: 1, fr: 'bras', art: 'artère brachiale' },
   radius: { chain: ['main'], cut: ['cubitus'], r: 0.045, k: 0.7, fr: 'avant-bras', art: 'artères radiale et ulnaire' },
   ulna: { root: 'radius' },
+  hand: { chain: [], cut: [], r: 0.042, k: 0.45, fr: 'main', art: 'arcade palmaire' },
 };
 const LIMB_T = { pend: 1300, off: 2400, tau: 3, comm: 0.6 }; // J rapportés au membre ; décroissance du cumul en 3 s [à confirmer]
+/* fragments d'os visibles (06/12, demande de William : « que les fractures soient visibles, pas qu'écrites ») : réserve fixe, géométries partagées.
+   Nombre et déplacement tirés de l'énergie qui atteint l'os (pas de hasard sans cause : seul l'angle varie). Tailles indicatives [à confirmer]. */
+const FRAG2 = { N: 28, PLAN: { comminutive: [3, 7], papillon: [1, 2], trou: [0, 1], cassure: [0, 3], fêlure: [0, 0], fracture: [0, 3], 'éclatement': [4, 5] } }; // [gros fragments, éclats]
+const FRAG_GEO = (() => { // trois formes : coin allongé (os long), éclat, plaque (crâne, bassin, omoplate) ; sommets bousculés une fois pour toutes
+  const jit = (g, k) => { const pa = g.attributes.position; for (let i = 0; i < pa.count; i++) pa.setXYZ(i, pa.getX(i) * (1 + Math.sin(i * 12.9898) * k), pa.getY(i) * (1 + Math.sin(i * 78.233) * k * 0.6), pa.getZ(i) * (1 + Math.sin(i * 39.425) * k)); g.computeVertexNormals(); return g; };
+  return { wedge: jit(new THREE.CylinderGeometry(0.5, 0.22, 1, 5, 2).toNonIndexed(), 0.25), shard: jit(new THREE.OctahedronGeometry(0.5, 0).toNonIndexed(), 0.35), plate: jit(new THREE.CylinderGeometry(0.5, 0.45, 0.16, 6, 1).toNonIndexed(), 0.22) };
+})();
 const FRAC_FR = { 'fêlure': 'fêlure', cassure: 'cassure franche', trou: 'trou net', papillon: 'fracture en aile de papillon', comminutive: 'fracture comminutive', fracture: 'fracture', 'éclatement': 'éclatement' };
 const GS2 = { RIV: 40, RP: 40, DROPS: 160, G: 5 };
 const GLSL_VN = 'float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }\n' +
@@ -10176,8 +10184,8 @@ class GelDummy {
     // qui enjambent la section sont retirés (arrachement complet) ou gardés seulement du côté du lambeau (membre pendant)
     const LU = this.limbU = { uLP: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLN: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLB: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLM: { value: [0, 1, 2, 3].map(() => new THREE.Matrix4()) } };
     this.gelMat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, LU);
-      sh.vertexShader = 'uniform vec4 uLP[4]; uniform vec4 uLN[4]; uniform vec4 uLB[4]; uniform mat4 uLM[4]; varying float vLs; varying float vLf; varying float vLm;\n' + GLSL_VN + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLs = 0.0; vLf = 1.0; vLm = 0.0;\nfor (int i = 0; i < 4; i++) { vec4 P = uLP[i]; if (P.w < 0.5) continue; vec3 a = uLN[i].xyz; vec3 q = position - P.xyz; float t = dot(q, a); if (t < -0.03 || t > uLB[i].w) continue; vec3 rv = q - a * t; if (length(rv) > uLN[i].w) continue; vLm = P.w; vLf = dot(normalize(rv + vec3(1e-5)), uLB[i].xyz); if (t + (h3(floor(position * 140.0)) - 0.5) * 0.014 > 0.0) { vLs = 1.0; transformed = (uLM[i] * vec4(transformed, 1.0)).xyz; } }');
-      sh.fragmentShader = 'varying float vLs; varying float vLf; varying float vLm;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLs > 0.03 && vLs < 0.97 && (vLm > 1.5 || vLf < 0.45)) discard;').replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'float fr = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.6); gl_FragColor = vec4(outgoingLight + vec3(0.10, 0.17, 0.22) * fr, diffuseColor.a + 0.42 * fr);'); };
+      sh.vertexShader = 'uniform vec4 uLP[4]; uniform vec4 uLN[4]; uniform vec4 uLB[4]; uniform mat4 uLM[4]; varying float vLs; varying float vLf; varying float vLm; varying float vLd;\n' + GLSL_VN + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLs = 0.0; vLf = 1.0; vLm = 0.0; vLd = 0.0;\nfor (int i = 0; i < 4; i++) { vec4 P = uLP[i]; if (P.w < 0.5) continue; vec3 a = uLN[i].xyz; vec3 q = position - P.xyz; float t = dot(q, a); if (t < -0.03 || t > uLB[i].w) continue; vec3 rv = q - a * t; if (length(rv) > uLN[i].w) continue; vLm = P.w; vLd = P.w > 1.5 ? 1.0 : 0.0; vLf = dot(normalize(rv + vec3(1e-5)), uLB[i].xyz); if (t + (h3(floor(position * 140.0)) - 0.5) * 0.014 > 0.0) { vLs = 1.0; transformed = (uLM[i] * vec4(transformed, 1.0)).xyz; } }');
+      sh.fragmentShader = 'varying float vLs; varying float vLf; varying float vLm; varying float vLd;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLs > 0.03 && vLs < 0.97 && (vLd > 0.01 || vLf < 0.45)) discard; /* pas de peau étirée entre le moignon et le segment détaché */').replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'float fr = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.6); gl_FragColor = vec4(outgoingLight + vec3(0.10, 0.17, 0.22) * fr, diffuseColor.a + 0.42 * fr);'); };
     this.gelMat.customProgramCacheKey = () => 'gelfresnel2';
     const skin = this.skin = new THREE.Mesh(d.skin, this.gelMat); skin.renderOrder = 5; skin.userData = { surface: 'gel', owner: this }; B.add(skin);
     this.hitMeshes.push(skin); if (!this.world.colliders.includes(skin)) this.world.colliders.push(skin); this.world._obsDirty = true; this.shells = [skin]; this.headGel = skin;
@@ -10397,7 +10405,7 @@ class GelDummy {
     this.emit = []; for (let i = 0; i < GS.EMIT; i++) this.emit.push({ on: false, t: 0, t0: 0, t1: 0, next: 0, rate: 0, p: V3(), d: V3(), sp: 0, cone: 0, r: 0, g: 0, b: 0, size: 0.012 });
     this.cs = []; this.sn = []; for (let j = 0; j < GS.NRT; j++) { this.cs.push(Math.cos((j / GS.NRT) * TAU)); this.sn.push(Math.sin((j / GS.NRT) * TAU)); }
     this.cs8 = []; this.sn8 = []; for (let j = 0; j < GS.NRP; j++) { this.cs8.push(Math.cos((j / GS.NRP) * TAU)); this.sn8.push(Math.sin((j / GS.NRP) * TAU)); }
-    this.buildDrops(); this.resetRanges();
+    this.buildDrops(); this.resetRanges(); this.buildFragPool();
   }
   obstacle() { this.group.updateMatrixWorld(true); const p = this.group.position; return this.bust ? { x0: p.x - 0.31, x1: p.x + 0.31, z0: p.z - 0.25, z1: p.z + 0.25 } : { x0: p.x - 0.4, x1: p.x + 0.4, z0: p.z - 0.34, z1: p.z + 0.28 }; }
   /* ---------- outils de trajet (repère local du buste) ---------- */
@@ -10516,6 +10524,7 @@ class GelDummy {
     // 4. organes et os touchés (trajet réel et cavité)
     const hitParts = { bones: [], organs: [] }, burst = [];
     const fractures = []; for (const bn of tr.bones) { hitParts.bones.push(bn.part); bn.Eb = B.E0 * (1 - profAt(P, P.F, bn.rho || 0, B.pen)); bn.frac = this.breakBone(bn.m, B, bn); if (bn.frac) fractures.push({ part: bn.part, label: bn.m.userData.label, type: bn.frac.type, Eb: Math.round(bn.Eb) }); }
+    { const worst = tr.bones.find((x) => x.frac && x.frac.type !== 'trou' && x.frac.type !== 'fêlure'); if (worst && depth === 0) WoundCam.aim(this, worst.p, d0, 2.6); } // loupe automatique sur la fracture
     const limbEv = this.full ? this.limbHit(tr, B, Edep, d0) : null;
     const organHit = new Set(orgIn.keys()), cavAt = new Map(), nearP = new Map();
     for (const m of this.organs) {
@@ -10713,8 +10722,47 @@ class GelDummy {
       this.addDecal(bn.p, d.clone().negate(), rad * (type === 'trou' ? 1.6 : 1.4), 15, { lift: 0.0012, alpha: type === 'trou' ? 0.7 : 1 }); // traits de fracture
     }
     if (part !== 'skull' && bn && bn.p) this.spot(m, bn.p, 0.014 + rad, 0.7, 2);
+    if (bn && bn.p) this.boneFragments(m, part, type, bn, d, Eb, long);
     return { type, n };
   }
+  buildFragPool() {
+    const low = this.lowQ(), bm = this.fragBoneMat = new THREE.MeshStandardMaterial({ color: C(0xf3ead6), roughness: 0.55, metalness: 0, emissive: C(0x2a2216), emissiveIntensity: 0.25 }), om = new THREE.MeshBasicMaterial({ color: C(0x3a160f), side: THREE.BackSide });
+    this.frags = []; for (let i = 0; i < FRAG2.N; i++) { const m = new THREE.Mesh(FRAG_GEO.shard, bm); m.matrixAutoUpdate = false; m.visible = false; m.renderOrder = 2; m.frustumCulled = false; const o = new THREE.Mesh(FRAG_GEO.shard, om); o.scale.setScalar(1.22); o.visible = !low; m.add(o); this.wounds.add(m); this.frags.push({ m, o, on: false, base: new THREE.Matrix4(), limb: null, r: 0, pos: V3(), ev: 0 }); }
+    this.fragIdx2 = 0; this.fragEv = 0;
+  }
+  /* mode RADIO (bouton rond) : gel et organes presque transparents, os et fragments éclairés ; tout revient comme avant à l'arrêt */
+  setXray(on, silent) {
+    this.xray = on; if (!this.full) return; const S0 = this._xr || (this._xr = { skin: this.gelMat.opacity, skull: this.skullMat.opacity, mats: new Map() });
+    this.gelMat.opacity = on ? 0.05 : S0.skin; this.skullMat.opacity = on ? 0.8 : S0.skull; if (this.fragBoneMat) this.fragBoneMat.emissiveIntensity = on ? 0.7 : 0.25;
+    for (const m of this.inner) { const mt = m.material, u = m.userData; if (!mt) continue;
+      if (u.kind === 'organ') { if (on) { if (!S0.mats.has(mt)) S0.mats.set(mt, [mt.transparent, mt.opacity, mt.depthWrite]); mt.transparent = true; mt.opacity = 0.13; mt.depthWrite = false; mt.needsUpdate = true; } else if (S0.mats.has(mt)) { const v = S0.mats.get(mt); mt.transparent = v[0]; mt.opacity = v[1]; mt.depthWrite = v[2]; mt.needsUpdate = true; } }
+      else if (u.kind === 'bone' && mt.emissive) { mt.emissive.set(on ? 0x5a4a32 : 0x000000); mt.emissiveIntensity = on ? 0.55 : 1; } }
+    if (!on) S0.mats.clear(); void silent;
+  }
+  lowQ() { try { return (typeof Rendu !== 'undefined' ? Rendu.level() : settings.quality | 0) === 0; } catch (e) { return false; } }
+  /* fragments selon le type de fracture : os long = gros coins décalés du côté de la sortie + éclats dans le canal ; côte = éclats ; crâne, bassin = plaques */
+  boneFragments(m, part, type, bn, d, Eb, long) {
+    if (!this.frags) return; const plan = FRAG2.PLAN[type] || [0, 1], low = this.lowQ(), kE = clamp(Math.sqrt(Math.max(Eb, 0) / 1000), 0.4, 2.2); let nBig = plan[0], nSm = Math.round(plan[1] * clamp(kE, 0.6, 1.4)); if (low) nSm = Math.ceil(nSm / 2);
+    const flat = part === 'skull' || part === 'pelvis' || part === 'scapula' || part === 'spine', ax = long ? this.boneAxis(m) : V3(0, 1, 0), side = V3().crossVectors(ax, d); if (side.lengthSq() < 1e-6) side.set(1, 0, 0); side.normalize();
+    const ev = ++this.fragEv, placed = [], q = new THREE.Quaternion(), sc = V3(), up = V3(0, 1, 0), P = bn.p;
+    const put = (geo, size, sx, sy, sz, off) => {
+      for (let tr = 0; tr < 7; tr++) { const pos = P.clone().add(off(tr)), r = size * Math.max(sx, sy, sz) * 0.5; if (gelClear(pos.x, pos.y, pos.z) < r * 0.4) continue; if (placed.some((x) => x.pos.distanceTo(pos) < 0.85 * (x.r + r))) continue;
+        const F = this.frags[this.fragIdx2]; this.fragIdx2 = (this.fragIdx2 + 1) % FRAG2.N; F.m.geometry = geo; F.o.geometry = geo; const dir = long && geo === FRAG_GEO.wedge ? ax.clone().applyAxisAngle(side, rnd(-0.7, 0.7)) : V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize();
+        q.setFromUnitVectors(up, dir); sc.set(size * sx, size * sy, size * sz); F.base.compose(pos, q, sc); F.m.matrix.copy(F.base); F.m.visible = true; F.on = true; F.limb = null; F.r = r; F.pos.copy(pos); F.ev = ev; F.bone = m.userData.name; placed.push(F); return F; }
+      return null; };
+    const big = low ? 1.25 : 1; // en Basse, un peu plus gros pour rester lisibles sur petit écran
+    for (let i = 0; i < nBig; i++) {
+      if (flat) put(FRAG_GEO.plate, (part === 'skull' ? 0.017 : 0.014) * big, 1, 1, 1, (tr) => d.clone().multiplyScalar(0.006 + 0.004 * kE + tr * 0.002).addScaledVector(V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)), 0.012 + tr * 0.002));
+      else if (long) put(FRAG_GEO.wedge, 0.01 * big, 1, type === 'papillon' ? 2.2 : 3.2, 0.9, (tr) => side.clone().multiplyScalar((i % 2 ? 1 : -1) * (0.009 + 0.004 * kE + tr * 0.002)).addScaledVector(d, 0.006 + 0.006 * kE).addScaledVector(ax, (i - 1) * 0.012));
+      else put(FRAG_GEO.shard, 0.008 * big, 1.4, 0.8, 1, (tr) => d.clone().multiplyScalar(0.008 + 0.005 * kE + tr * 0.002).addScaledVector(side, rnd(-0.01, 0.01)));
+    }
+    for (let i = 0; i < nSm; i++) put(FRAG_GEO.shard, (0.0045 + rnd(0, 0.002)) * big, 1, 1.3, 0.8, (tr) => d.clone().multiplyScalar(0.012 + (i / Math.max(1, nSm)) * 0.04 * kE + tr * 0.003).addScaledVector(V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)), 0.008 + 0.006 * kE)); // éclats secondaires dans le canal, du côté de la sortie
+    (this._fragLog = this._fragLog || []).push({ ev, part, type, n: placed.length, big: placed.filter((F) => F.m.geometry !== FRAG_GEO.shard).length }); if (this._fragLog.length > 20) this._fragLog.shift();
+    return placed.length;
+  }
+  /* fragments du côté d'un membre qui se détache : ils suivent sa matrice */
+  bindFragsToLimb(L) { for (const F of this.frags || []) if (F.on && !F.limb && F.pos.clone().sub(L.A).dot(L.a) > 0.005) { const t = F.pos.clone().sub(L.A), rr = t.clone().addScaledVector(L.a, -t.dot(L.a)).length(); if (rr < L.r * 1.3) F.limb = L; } }
+  resetFrags() { for (const F of this.frags || []) { F.on = false; F.m.visible = false; F.limb = null; } this.fragIdx2 = 0; this._fragLog = []; }
   /* ---------- membres pendants ou arrachés ---------- */
   limbHit(tr, B, Edep, d0) {
     const now = this.t; let ev = null; this.limbs = this.limbs || {};
@@ -10741,12 +10789,14 @@ class GelDummy {
     const tie = (m, w) => { const u = m.userData; if (!u.mat0) u.mat0 = m.material; if (m.material === u.mat0) m.material = tissuePatch(m.material.clone(), this.uNow); u.moved = true; const U = m.material.userData, lp = A.clone().sub(m.position); U.uBrk.value.set(lp.x, lp.y, lp.z, U.uBrk.value.w); U.uCut.value.set(ax.x, ax.y, ax.z, w); U.uXf.value = L.M; U.uPos.value.copy(m.position); };
     bones.forEach((m) => tie(m, 3)); chain.forEach((m) => tie(m, 4));
     const art = this.inner.find((x) => x.userData.name === (def.art === 'artère fémorale' ? 'femorale' : '__') + sfx); if (art) tie(art, 3);
-    const LU = this.limbU; if (LU) { LU.uLP.value[L.slot].set(A.x, A.y, A.z, mode); LU.uLN.value[L.slot].set(a.x, a.y, a.z, def.r * 1.25); LU.uLB.value[L.slot].set(fl.x, fl.y, fl.z, Ld + 0.06); LU.uLM.value[L.slot] = L.M; }
+    const LU = this.limbU, As = A.clone().addScaledVector(a, -0.025); if (LU) { LU.uLP.value[L.slot].set(As.x, As.y, As.z, mode); /* peau coupée 2,5 cm au-dessus de l os : l os dépasse du moignon */ LU.uLN.value[L.slot].set(a.x, a.y, a.z, def.r * 1.25); LU.uLB.value[L.slot].set(fl.x, fl.y, fl.z, Ld + 0.085); LU.uLM.value[L.slot] = L.M; }
     // coupes anatomiques sobres : moignon (peau, graisse, muscle, os et moelle) et face de la partie détachée
-    const rr = clamp(gelClear(A.x, A.y, A.z) * 0.92, 0.02, def.r), D = this.limbDiscs[L.slot]; D.prox.visible = D.dist.visible = true; D.prox.position.copy(A).addScaledVector(a, 0.004); D.prox.lookAt(D.prox.position.clone().add(a)); D.prox.scale.setScalar(rr);
-    D.dist.position.copy(A).addScaledVector(a, 0.012); D.dist.lookAt(D.dist.position.clone().sub(a)); D.dist.scale.setScalar(rr); D.grp.matrix = L.M;
+    const rr = clamp(gelClear(A.x, A.y, A.z) * 0.92, 0.02, def.r), D = this.limbDiscs[L.slot]; D.prox.visible = D.dist.visible = true; D.prox.position.copy(As).addScaledVector(a, 0.004); D.prox.lookAt(D.prox.position.clone().add(a)); D.prox.scale.setScalar(rr);
+    D.dist.position.copy(As).addScaledVector(a, 0.012); D.dist.lookAt(D.dist.position.clone().sub(a)); D.dist.scale.setScalar(rr); D.grp.matrix = L.M;
     // hémorragie : le moignon saigne (artère sectionnée : jet pulsé)
-    const sk = A.clone().addScaledVector(a, 0.01); this.addSource({ kind: 'out', p: sk, n: a.clone(), r: def.r * 0.4, Q: BLEED.ART_Q, tau: 0, art: { name: def.art, label: def.art + ' sectionnée' } }); this.lastArtery = def.art + ' sectionnée';
+    this.bindFragsToLimb(L); L.As = As; WoundCam.aim(this, A, a, mode === 2 ? 3.2 : 2.6);
+    if (mode === 2) { const M = this.body.matrixWorld, w = A.clone().applyMatrix4(M), n = a.clone().transformDirection(M); for (let i = 0; i < 12; i++) { const dv = n.clone().add(V3(rnd(-0.7, 0.7), rnd(-0.2, 0.6), rnd(-0.7, 0.7))).normalize(), sp = rnd(0.6, 2.2); this.spawnDrop(w.x, w.y, w.z, dv.x * sp, dv.y * sp, dv.z * sp, rnd(0.2, 0.6)); } } /* éclaboussure à l arrachement */
+    const sk = As.clone().addScaledVector(a, 0.01); this.addSource({ kind: 'out', p: sk, n: a.clone(), r: def.r * 0.4, Q: BLEED.ART_Q, tau: 0, art: { name: def.art, label: def.art + ' sectionnée' } }); this.lastArtery = def.art + ' sectionnée';
   }
   /* matrice du membre : pendant (bascule vers le lambeau, oscillation amortie, étirement) ou arraché (chute, rotation, repos au sol) */
   stepLimbs(dt) {
@@ -10763,19 +10813,23 @@ class GelDummy {
         // posé, pas enfoncé : le point le plus bas du membre (os en aval) touche le sol
         let minY = 1e9; const sfx = L.side, Mt = new THREE.Matrix4().makeTranslation(end.x, end.y, end.z).multiply(new THREE.Matrix4().makeRotationFromQuaternion(qf)).multiply(new THREE.Matrix4().makeTranslation(-mid.x, -mid.y, -mid.z)), pv = V3();
         for (const m of this.inner) { if (!m.material.userData.uXf || m.material.userData.uXf.value !== L.M) continue; const pa = m.geometry.attributes.position; for (let i = 0; i < pa.count; i += 11) { pv.set(pa.getX(i) + m.position.x, pa.getY(i) + m.position.y, pa.getZ(i) + m.position.z); if (m.material.userData.uCut.value.w < 3.5 && pv.clone().sub(L.A).dot(L.a) < 0) continue; pv.applyMatrix4(Mt); minY = Math.min(minY, pv.y); } }
-        if (minY < 1e8) end.y += 0.012 - minY; void sfx; L.rest = { qf, mid, end }; }
+        if (minY < 1e8) end.y += 0.012 - minY; void sfx; const rd = V3(-hz.z, 0, hz.x).multiplyScalar(Math.random() < 0.5 ? 1 : -1); L.rest = { qf, mid, end, hz, rd, roll: rnd(1.2, 2.6) * Math.sign(rd.x + rd.z + 1e-6) }; }
       const u = clamp(t / 0.75, 0, 1), k2 = u * u, bounce = u >= 1 ? Math.exp(-(t - 0.75) * 9) * Math.abs(Math.sin((t - 0.75) * 22)) * 0.02 : 0; q.identity().slerp(L.rest.qf, Math.min(1, u * 1.15));
       const pos = L.rest.mid.clone().lerp(L.rest.end, u); pos.y = lerp(L.rest.mid.y, L.rest.end.y, k2) + bounce;
+      // une fois au sol, le segment roule un peu autour de son axe (amorti) ; traînée de gouttes pendant la chute
+      if (u >= 1) { const tr2 = t - 0.75, phi = L.rest.roll * (1 - Math.exp(-tr2 * 2.5)), hz = L.rest.hz; this._lq2 = this._lq2 || new THREE.Quaternion(); this._lq2.setFromAxisAngle(hz, phi); q.premultiply(this._lq2); pos.addScaledVector(L.rest.rd, phi * L.r * 0.8); }
+      else if ((L.trailT = (L.trailT || 0) + dt) > 0.05) { L.trailT = 0; const tip = L.As.clone().applyMatrix4(L.M).applyMatrix4(this.body.matrixWorld); this.spawnDrop(tip.x, tip.y, tip.z, rnd(-0.1, 0.1), -0.2, rnd(-0.1, 0.1), 0.35); }
       L.M.makeTranslation(pos.x, pos.y, pos.z).multiply(T1.makeRotationFromQuaternion(q)).multiply(T2.makeTranslation(-L.rest.mid.x, -L.rest.mid.y, -L.rest.mid.z));
       if (u >= 1 && !L.land) { L.land = true; SFX.thud(0.5, 70); } }
+    for (const F of this.frags || []) if (F.on && F.limb && F.limb.M) F.m.matrix.multiplyMatrices(F.limb.M, F.base);
   }
   buildLimbDiscs() { // 4 paires de coupes (moignon + face détachée), cachées tant qu'elles ne servent pas
     const tex = canvasTex(256, 256, (g, W) => { const c = W / 2; g.clearRect(0, 0, W, W); const ring = (r, col) => { g.fillStyle = col; g.beginPath(); g.arc(c, c, r, 0, TAU); g.fill(); };
-      ring(c * 0.98, 'rgba(222,206,196,0.7)'); ring(c * 0.93, 'rgba(226,208,150,0.85)'); ring(c * 0.86, 'rgba(150,84,74,0.9)'); // planche d'anatomie : peau, graisse, muscle (teintes désaturées)
+      ring(c * 0.98, 'rgba(206,190,182,0.75)'); ring(c * 0.93, 'rgba(200,184,132,0.85)'); ring(c * 0.86, 'rgba(112,58,52,0.95)'); // planche d'anatomie : peau, graisse, muscle (teintes désaturées)
       g.strokeStyle = 'rgba(220,190,180,0.45)'; g.lineWidth = 1.2; for (let i = 0; i < 26; i++) { const a = Math.random() * TAU; g.beginPath(); g.moveTo(c + Math.cos(a) * c * 0.3, c + Math.sin(a) * c * 0.3); g.lineTo(c + Math.cos(a + 0.2) * c * 0.84, c + Math.sin(a + 0.2) * c * 0.84); g.stroke(); } // fascias entre les muscles
       ring(c * 0.27, '#ece4d2'); ring(c * 0.17, '#d4a094'); g.fillStyle = '#8a3a36'; g.beginPath(); g.arc(c + c * 0.36, c - c * 0.2, c * 0.07, 0, TAU); g.fill(); }); // os, moelle, artère
-    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
-    this.limbDiscs = [0, 1, 2, 3].map(() => { const grp = new THREE.Group(); grp.matrixAutoUpdate = false; this.body.add(grp); const prox = new THREE.Mesh(new THREE.CircleGeometry(1, 24), mat), dist = new THREE.Mesh(new THREE.CircleGeometry(1, 24), mat); prox.visible = dist.visible = false; prox.renderOrder = dist.renderOrder = 6; this.body.add(prox); grp.add(dist); return { grp, prox, dist }; });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.55, color: C(0xd8c8c0), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }); // teinte atténuée : coupe d'atlas, pas de rouge vif
+    this.limbDiscs = [0, 1, 2, 3].map(() => { const grp = new THREE.Group(); grp.matrixAutoUpdate = false; this.body.add(grp); const rag = () => { const g = new THREE.CircleGeometry(1, 28), pa = g.attributes.position; for (let i = 1; i < pa.count; i++) { const k = 0.9 + 0.12 * Math.abs(Math.sin(i * 2.3)) * (i % 3 ? 1 : 0.5); pa.setXY(i, pa.getX(i) * k, pa.getY(i) * k); } return g; }, prox = new THREE.Mesh(rag(), mat), dist = new THREE.Mesh(rag(), mat); /* bord déchiqueté */ prox.visible = dist.visible = false; prox.renderOrder = dist.renderOrder = 6; this.body.add(prox); grp.add(dist); return { grp, prox, dist }; });
   }
   resetLimbs() {
     this.limbs = {}; if (this.limbU) { this.limbU.uLP.value.forEach((v) => v.set(0, 0, 0, 0)); this.limbU.uLM.value.forEach((m) => m.identity()); }
@@ -10963,7 +11017,7 @@ class GelDummy {
     this.inner.forEach((m) => { const u = m.userData; if (u.hurt || u.moved) { u.hurt = false; u.moved = false; if (u.col0) { m.material.color.copy(u.col0); m.material.emissive.copy(u.em0); m.material.emissiveIntensity = u.ei0; m.scale.copy(u.s0); } if (u.mat0) { m.material.dispose(); m.material = u.mat0; u.mat0 = null; } }
       const U = m.material.userData; if (U.uSpot) { U.uSpot.value.forEach((v) => v.set(0, 0, 0, 0)); U.nSpot = 0; U.uEng.value = 0; U.uBrk.value.set(0, 0, 0, 0); U.uCut.value.set(0, 0, 0, 0); U.uCutO.value.set(0, 0, 0); } });
     if (this.headGel) this.headGel.visible = true; if (this.brain) this.brain.visible = true; this.anim = []; this.stains.forEach((s) => { s.visible = false; s.scale.setScalar(0.01); if (s.userData) s.userData.vol = 0; });
-    this.resetLimbs(); this.resetRanges(); this.sources.length = 0; this.leaks = this.sources; this.lostExt = 0; this.lostInt = 0; this.press = 1; this.lastArtery = null; this._dep = null;
+    this.resetLimbs(); this.resetFrags(); if (this.xray) this.setXray(false, true); this.resetRanges(); this.sources.length = 0; this.leaks = this.sources; this.lostExt = 0; this.lostInt = 0; this.press = 1; this.lastArtery = null; this._dep = null;
     this.haloGeo.attributes.position.array.fill(0); this.haloGeo.attributes.position.needsUpdate = true; this.rivGeo.attributes.position.array.fill(0); this.rivGeo.attributes.position.needsUpdate = true; this.rivs.forEach((r) => { r.on = false; r.done = true; r.drip = null; r.src = null; });
     if (this.drops) { this.drops.forEach((d) => (d.on = false)); this.dropSz.fill(0); this.dropPos.fill(0); this._dropsDirty = true; this.dropPts.geometry.attributes.size.needsUpdate = true; }
     if (this.cavs) for (const k in this.cavs) { this.cavs[k].vol = 0; this.cavs[k].m.visible = this.cavs[k].m2.visible = false; }
@@ -11015,6 +11069,26 @@ class GelDummy {
     this.bubGeo.attributes.position.needsUpdate = true;
   }
 }
+/* loupe automatique (image dans l'image, quelques secondes) sur la fracture ou le moignon : lisible sur un petit écran sans quitter la visée */
+const WoundCam = {
+  cam: null, until: 0, D: null, p: new THREE.Vector3(), box: null, _v: new THREE.Vector2(),
+  aim(D, pLocal, dLocal, dur) { if (!D || typeof Game === 'undefined' || D.world !== Game.world) return; this.D = D; this.p.copy(pLocal); this.until = performance.now() + dur * 1000; },
+  draw(G) {
+    const D = this.D, on = D && D.alive && G.world === D.world && performance.now() < this.until;
+    if (!on) { if (this.box && this.box.style.display !== 'none') this.box.style.display = 'none'; return; }
+    const R = G.R; if (!this.cam) this.cam = new THREE.PerspectiveCamera(24, 1.6, 0.02, 30);
+    const tg = this.p.clone().applyMatrix4(D.body.matrixWorld), pp = G.cam.position, dir = tg.clone().sub(pp); dir.y = 0; if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1); dir.normalize(); const side = V3(-dir.z, 0, dir.x);
+    this.cam.position.copy(tg).addScaledVector(dir, -0.5).addScaledVector(side, 0.16).add(V3(0, 0.07, 0)); this.cam.lookAt(tg);
+    R.getSize(this._v); const W = this._v.x, H = this._v.y, low = D.lowQ(), w = Math.floor(Math.min(W * (low ? 0.3 : 0.36), 330)), h = Math.floor(w * 0.62), x = Math.floor((W - w) / 2), yTop = Math.floor(H * 0.07), y = H - yTop - h;
+    this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+    R.setScissorTest(true); R.setScissor(x, y, w, h); R.setViewport(x, y, w, h); R.clear(); R.render(G.world.scene, this.cam); R.setScissorTest(false); R.setViewport(0, 0, W, H);
+    if (!this.box) { const b = this.box = document.createElement('div'); b.id = 'woundLoupe'; b.style.cssText = 'position:absolute;pointer-events:none;border:2px solid rgba(240,236,226,0.9);border-radius:6px;box-shadow:0 0 0 1px rgba(0,0,0,0.6);font:600 11px system-ui,sans-serif;color:#f4f0e6;z-index:5'; b.innerHTML = '<span style="position:absolute;left:6px;top:3px;text-shadow:0 1px 2px #000">LOUPE</span>'; (document.getElementById('hud') || document.body).appendChild(b); }
+    const bs = this.box.style; bs.display = 'block'; bs.left = x + 'px'; bs.top = yTop + 'px'; bs.width = w - 4 + 'px'; bs.height = h - 4 + 'px';
+  },
+  hide() { this.until = 0; if (this.box) this.box.style.display = 'none'; },
+};
+(() => { const r0 = Game.render; Game.render = function () { r0.call(this); try { WoundCam.draw(this); } catch (e) { WoundCam.hide(); } }; })();
+const wrapAppGo = () => { if (wrapAppGo.done || typeof App === 'undefined') return; wrapAppGo.done = true; const g0 = App.go; App.go = function (screen, p) { const r = g0.apply(this, arguments); try { const el = document.querySelector('[data-b="xray"]'); if (el && !(screen === 'range' && p && p.mode === 'dummy')) el.style.display = 'none'; if (!(screen === 'range' && p && p.mode === 'dummy')) WoundCam.hide(); } catch (e) { /* interface absente */ } return r; }; };
 GelDummy.v2 = true; GelDummy.v3 = true; GelDummy.asset = GelBodyAsset; GelDummy.cavF = cavF; GelDummy.GB = GB;
 MODES.dummy = {
   id: 'dummy', name: 'Mannequin balistique', icon: '◍', maps: ['indoor', 'outdoor'],
@@ -11023,9 +11097,10 @@ MODES.dummy = {
     const S = G.modeState; if (!GelBodyAsset.data) { G.toast('Chargement du mannequin…'); GelBodyAsset.load().catch(() => {}); }
     if (W.kind === 'indoor') { W.lanes[2].dist = 25; if (W.lanes[2].cmd) W.lanes[2].cmd('stop'); S.dummies = [new GelDummy(W, { x: 0, z: -5 }), new GelDummy(W, { x: 1.6, z: -9 })]; }
     else S.dummies = [new GelDummy(W, { x: 0, z: -7 }), new GelDummy(W, { x: 2.4, z: -15 })];
+    wrapAppGo(); const btn = window.hudBtn && window.hudBtn('xray', '◎', 'RADIO', 27, 26, 1, () => { const on = !(S.dummies[0] && S.dummies[0].xray); S.dummies.forEach((d) => d.setXray(on)); G.toast(on ? 'Radio : gel et organes transparents, os et fragments bien visibles' : 'Vue normale', 2200); }); if (btn) btn.style.display = '';
   },
   tick(G) { const a = ammoTypeOf(G.weapon); HUD.objective('Mannequin balistique · munition : ' + (a ? a.name : 'standard') + ' · cavité au ralenti x30 · saignement interne accéléré x' + BLEED.X_INT + ' · REMETTRE pour des mannequins neufs'); },
-  reset(G) { (G.modeState.dummies || []).forEach((d) => d.reset()); G.world.session.reset(); G.toast('Mannequins neufs en place'); },
+  reset(G) { WoundCam.hide(); (G.modeState.dummies || []).forEach((d) => d.reset()); G.world.session.reset(); G.toast('Mannequins neufs en place'); },
 };
 /* plus de musique de fond : ni au menu, ni en boucle d'ambiance au stand (réglable dans Réglages) */
 try { if (!store.get('mig_music_v16', false)) { settings.music = 0; saveSettings(); store.set('mig_music_v16', true); } } catch (e) { /* stockage indisponible */ }
